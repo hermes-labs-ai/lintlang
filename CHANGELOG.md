@@ -52,6 +52,11 @@
   publish` (H1.9). H1.9 notes that Claude Code supports a differing name.
   Severities are unchanged. Baseline fingerprints include message text:
   regenerate H1.7/H1.9 entries with `--write-baseline`.
+- The Claude Code hook no longer tells the agent that lintlang "is not
+  available" when the pinned version is installed but answered `--version`
+  late (a 3-second limit, easily exceeded on a busy machine), or when a
+  different version is installed. The message names what each candidate
+  reported.
 
 ## [0.8.3] - 2026-10-20
 
