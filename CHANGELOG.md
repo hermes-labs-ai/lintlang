@@ -24,6 +24,26 @@
   one-time resolved-and-new pair for each H1.7/H1.9 finding in merge request
   widgets.
 
+- H4.5 resolves a referenced path from every directory between the document
+  and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
+  that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.
+  Nothing above the repository root is read, and which directories anchor a
+  path is unchanged.
+- H4.5 treats a camelCase `your` placeholder (`src/lib/db/yourModule.ts`,
+  `src/YourComponent.tsx`) like the existing `your_`/`your-` placeholders.
+  Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
+  still reported when missing.
+- H4.5 no longer checks a referenced path that would leave the repository
+  through a `..` segment (`src/../../x.txt`) or a symlink. Before, such a
+  path was reported only when the file outside the repository was absent, so
+  the scan output disclosed which files exist outside it, for example on a CI
+  runner.
+- H1.7 and H1.9 messages now cite the sources that enforce them: the Agent
+  Skills specification, GitHub Copilot CLI (H1.7), VS Code and `gh skill
+  publish` (H1.9). H1.9 notes that Claude Code supports a differing name.
+  Severities are unchanged. Baseline fingerprints include message text:
+  regenerate H1.7/H1.9 entries with `--write-baseline`.
+
 ## [0.8.3] - 2026-10-20
 
 ### Added

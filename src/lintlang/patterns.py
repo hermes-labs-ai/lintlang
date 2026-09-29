@@ -810,7 +810,8 @@ _PATH_EXTENSION = re.compile(
     r"cs|php|sh|bash|zsh|ps1|sql|html|css|scss|vue|svelte|lock|env|proto|graphql|tf|gradle|xml|ipynb)$",
     re.IGNORECASE,
 )
-_NOT_A_LITERAL_PATH = re.compile(r"[\s*?\[\]{}<>$|=,;'\"\\%#]|\.\.\.|://|^[-~/@.]?$|^[-~/@]|^\.\./")
+# A `..` segment anywhere, not only leading, can leave the repository.
+_NOT_A_LITERAL_PATH = re.compile(r"[\s*?\[\]{}<>$|=,;'\"\\%#]|\.\.\.|://|^[-~/@.]?$|^[-~/@]|(?:^|/)\.\.(?:/|$)")
 _HYPOTHETICAL_LINE = re.compile(
     r"\b(?:e\.g\.|for example|examples?|such as|like|would|could|append(?:s|ed)?|create[sd]?|creating|generate[sd]?|generating|"
     r"will (?:be|write|create)|writes? (?:to|a|the)|written to|outputs?|produces?|add a|new file|rename[sd]?|"
@@ -846,7 +847,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
       (so it is a path into this project, not an illustration from another one);
     - that resolves from no directory between the document and the repository
       root, both included (a nested ``pkg/.claude/CLAUDE.md`` may name paths
-      relative to ``pkg/``); nothing above the repository root is read;
+      relative to ``pkg/``); nothing above the repository root is read, and a
+      path that would leave it (a ``..`` segment, a symlink out) is not checked;
     - on a line that does not talk about creating, renaming, removing or
       exemplifying it.
     """
@@ -868,6 +870,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     anchors = [base]
     roots = [base]
     repo = _repository_root(base)
+    boundary = repo if repo is not None else base
     if repo is not None and repo != base:
         anchors.append(repo)
         # Every directory from the document up to the repository root, never
@@ -915,7 +918,14 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 anchored = [root for root in anchors if (root / first).is_dir()]
                 if not anchored or any((root / token).exists() for root in roots):
                     continue
-            except OSError:
+                # A symlink out of the repository: reporting the path only when the
+                # target is absent would disclose what exists outside it. Resolved
+                # only here, before a finding, so each candidate is not walked.
+                if any(
+                    (root / token).resolve().parts[: len(boundary.parts)] != boundary.parts for root in roots
+                ):
+                    continue
+            except (OSError, RuntimeError):  # RuntimeError: resolve() on a symlink loop
                 continue
             seen.add(token)
             findings.append(

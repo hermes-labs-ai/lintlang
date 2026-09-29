@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -109,3 +110,56 @@ def test_real_file_names_near_the_placeholder_filter_are_still_reported(tmp_path
     # Beside the evidenced placeholder, so only the narrow camelCase `your` check is exercised.
     doc = placeholder_repo(tmp_path.resolve(), f"The adapter is `src/lib/db/yourModule.ts`.\nSee `{token}`.\n")
     assert h45(doc) == [f"reference:{token}"]
+
+
+def escape_repo(root: Path) -> Path:
+    """`root/repo` with `src/`; `root/outside/present.txt` exists above it."""
+    repo = root / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "src").mkdir()
+    write(root / "outside" / "present.txt")
+    return repo
+
+
+def test_dot_dot_reference_does_not_report_on_files_outside_the_repository(tmp_path):
+    # Reporting the absent file and not the present one would disclose what exists
+    # outside the repository, e.g. on a CI runner, in the scan output.
+    repo = escape_repo(tmp_path.resolve())
+    doc = write(repo / "AGENTS.md", "Read `src/../../outside/present.txt`.\nRead `src/../../outside/absent.txt`.\n")
+    assert h45(doc) == []
+
+
+def test_symlink_out_of_the_repository_does_not_report_on_files_outside_it(tmp_path):
+    repo = escape_repo(tmp_path.resolve())
+    (repo / "src" / "ext").symlink_to(tmp_path.resolve() / "outside", target_is_directory=True)
+    doc = write(repo / "AGENTS.md", "Read `src/ext/present.txt`.\nRead `src/ext/absent.txt`.\n")
+    assert h45(doc) == []
+
+
+def test_symlink_inside_the_repository_still_resolves(tmp_path):
+    repo = escape_repo(tmp_path.resolve())
+    write(repo / "lib" / "real.ts")
+    (repo / "src" / "alias").symlink_to(repo / "lib", target_is_directory=True)
+    doc = write(repo / "AGENTS.md", "See `src/alias/real.ts`.\nSee `src/alias/gone.ts`.\n")
+    assert h45(doc) == ["reference:src/alias/gone.ts"]
+
+
+def test_a_very_long_reference_is_not_resolved_component_by_component(tmp_path):
+    # A 40 KB backticked token of 20,000 segments took minutes when every
+    # candidate was resolved for containment before its existence was checked.
+    repo = escape_repo(tmp_path.resolve())
+    doc = write(repo / "AGENTS.md", "See `src/" + "a/" * 20000 + "x.ts`.\n")
+    started = time.monotonic()
+    h45(doc)
+    assert time.monotonic() - started < 10
+
+
+def test_a_reference_through_a_symlink_loop_does_not_crash_the_scan(tmp_path):
+    repo = escape_repo(tmp_path.resolve())
+    (repo / "src" / "loop").symlink_to(repo / "src" / "loop")
+    doc = write(repo / "AGENTS.md", "See `src/loop/x.ts`.\n")
+    # Path.resolve() raises RuntimeError, not OSError, on a loop; a crash here
+    # turned the whole document into an input error.
+    result = scan_file(doc)
+    assert result.input_error is None
+    assert [f for f in result.structural_findings if f.code == "H4.5"] == []
