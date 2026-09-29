@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- H4.5 resolves a referenced path from every directory between the document
+  and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
+  that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.
+  Nothing above the repository root is read, and which directories anchor a
+  path is unchanged.
+
 ## [0.8.3] - 2026-10-20
 
 ### Added

@@ -844,7 +844,9 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
       link, outside fenced code blocks;
     - whose FIRST segment exists beside the document or at the repository root
       (so it is a path into this project, not an illustration from another one);
-    - that resolves from neither place;
+    - that resolves from no directory between the document and the repository
+      root, both included (a nested ``pkg/.claude/CLAUDE.md`` may name paths
+      relative to ``pkg/``); nothing above the repository root is read;
     - on a line that does not talk about creating, renaming, removing or
       exemplifying it.
     """
@@ -863,10 +865,17 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
         base = source.resolve().parent
     except OSError:
         return []
+    anchors = [base]
     roots = [base]
     repo = _repository_root(base)
     if repo is not None and repo != base:
-        roots.append(repo)
+        anchors.append(repo)
+        # Every directory from the document up to the repository root, never
+        # above it: `repo` is an ancestor of `base`, so the walk ends there.
+        for parent in base.parents:
+            roots.append(parent)
+            if parent == repo:
+                break
 
     findings: list[Finding] = []
     seen: set[str] = set()
@@ -897,7 +906,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 continue
             first = token.split("/", 1)[0]
             try:
-                anchored = [root for root in roots if (root / first).is_dir()]
+                anchored = [root for root in anchors if (root / first).is_dir()]
                 if not anchored or any((root / token).exists() for root in roots):
                     continue
             except OSError:
