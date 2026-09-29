@@ -245,7 +245,7 @@ def _is_selection_metadata_path(source_file: str) -> bool:
     # Claude Code names every .md under .claude/commands/, at any depth, as a
     # namespaced command (commands/frontend/component.md -> /frontend:component);
     # its docs list no carve-out for asset folders, so commands/review/assets/x.md
-    # is /review:assets:x. https://docs.claude.com/en/docs/claude-code/slash-commands
+    # is /review:assets:x. https://code.claude.com/docs/en/slash-commands
     if path.suffix.lower() == ".md" and any(
         parts[index:index + 2] == (".claude", "commands") for index in range(len(parts) - 2)
     ):
