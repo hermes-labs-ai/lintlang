@@ -20,7 +20,10 @@
   H1.9's name/directory mismatch no longer says hosts resolve skills by
   directory: it cites the specification and notes that Claude Code resolves
   the command from the front matter name and supports a differing name.
-  Severities and the invalid-name message are unchanged.
+  Severities and the invalid-name message are unchanged. Because baseline
+  fingerprints include the finding message text, existing baseline entries
+  for H1.7 and H1.9 no longer match and must be regenerated with
+  `--write-baseline`.
 
 ## [0.8.3] - 2026-10-20
 
