@@ -42,6 +42,11 @@
   name the file (`Skill 'review' ...` for `.claude/commands/review.md`)
   instead of `Skill 'this file' ...`. Baseline entries for these findings
   must be regenerated.
+- `.lintlangignore` and `--exclude` patterns ending in `/` (`charts/`) now
+  filter everything below that directory, and a leading `/` anchors a pattern
+  to the scan directory, as in `.gitignore`. Before, both forms silently
+  matched nothing, so a Helm chart listed as `charts/` was still scanned and
+  its templates failed the run as YAML input errors.
 - H1.7 and H1.9 messages now cite the sources that enforce them: the Agent
   Skills specification, GitHub Copilot CLI (H1.7), VS Code and `gh skill
   publish` (H1.9). H1.9 notes that Claude Code supports a differing name.

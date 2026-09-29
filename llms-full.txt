@@ -280,7 +280,9 @@ Traversal errors remain input errors rather than disappearing as clean results.
 
 `.lintlangignore` is read at the root of each directory passed to the scanner.
 Its limited glob matching and `--exclude` operate on paths relative to that scan
-directory; blank/comment lines are ignored. They are not a promise of every
+directory; blank/comment lines are ignored. A trailing `/` names a directory at
+any depth (`charts/` filters everything below it); a leading `/` anchors a
+pattern to the scan directory. They are not a promise of every
 Git-ignore feature, nested ignore inheritance, or negation semantics. Use a
 known explicit input and inspect the report when scan coverage matters.
 

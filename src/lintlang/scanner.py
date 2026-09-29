@@ -121,7 +121,17 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
     match ``notdocs/a.md`` and ``*.md`` match ``myfoo.md.bak``. Following
     gitignore, a pattern containing no ``/`` matches at any depth, so
     ``CHANGELOG.md`` and ``*.md`` keep excluding nested files as before.
+
+    Also following gitignore, a trailing ``/`` names a directory and filters
+    everything below it (``charts/``), and a leading ``/`` anchors the pattern
+    to the scan directory. Both forms used to compile to a pattern no relative
+    file path can match, so they silently filtered nothing.
     """
+    directory = pattern.endswith("/")
+    anchored = "/" in pattern.rstrip("/")
+    pattern = pattern.strip("/")
+    if not pattern:
+        return None
     parts: list[str] = []
     index = 0
     while index < len(pattern):
@@ -142,9 +152,10 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
             index += 1
 
     body = "".join(parts)
-    prefix = "" if "/" in pattern else "(?:.*/)?"
+    prefix = "" if anchored else "(?:.*/)?"
+    suffix = "/.*" if directory else ""
     try:
-        return re.compile(rf"\A{prefix}{body}\Z")
+        return re.compile(rf"\A{prefix}{body}{suffix}\Z")
     except re.error:
         return None
 
