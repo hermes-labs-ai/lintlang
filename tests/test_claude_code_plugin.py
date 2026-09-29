@@ -334,3 +334,53 @@ def test_isolated_env_drops_relative_pythonpath_entries(monkeypatch) -> None:
 
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([".", "relative/dir"]))
     assert "PYTHONPATH" not in handler._isolated_env()
+
+
+def _fake_lintlang(directory: Path, body: str) -> None:
+    """Put a stand-in `lintlang` executable first on a test PATH."""
+    script = directory / "lintlang"
+    script.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    script.chmod(0o755)
+
+
+def test_slow_version_probe_is_not_reported_as_a_missing_install(tmp_path, monkeypatch) -> None:
+    """A loaded machine can answer `--version` late; the fix is not a reinstall."""
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, "import time\ntime.sleep(5)\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "VERSION_PROBE_TIMEOUT", 0.2)
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    message = handler._unavailable_message(observed)
+
+    assert "did not answer `--version` within 0.2 seconds" in message
+    assert "is not available" not in message
+    assert "Install it with" not in message
+
+
+def test_other_installed_version_is_named_in_the_hook_message(tmp_path, monkeypatch) -> None:
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, "print('lintlang 0.0.1')\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    message = handler._unavailable_message(observed)
+
+    assert "reported 'lintlang 0.0.1'" in message
+    assert f"requires lintlang {handler.PINNED_VERSION}" in message
+    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message
+
+
+def test_missing_lintlang_keeps_the_install_instruction() -> None:
+    handler = _handler_module()
+
+    message = handler._unavailable_message([])
+
+    assert message.startswith(
+        f"LintLang could not check the changed file because no lintlang {handler.PINNED_VERSION} or newer is available."
+    )
+    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message

@@ -21,6 +21,7 @@ PINNED_VERSION = "0.8.3"
 # downgrade. The strict `==` pin applies only to the fetch/install guidance
 # (uvx / pip), never to an executable the user already has.
 _MINIMUM_VERSION = (0, 8, 3)
+VERSION_PROBE_TIMEOUT = 3
 
 # Claude Code runs hooks with the user's project directory as the working
 # directory, and `python3 -m lintlang` prepends the working directory to the
@@ -82,6 +83,37 @@ def _parse_version(text: str) -> tuple[int, ...] | None:
         return None
 
 
+def _probe(command: list[str]) -> tuple[bool, str]:
+    """Probe `command --version`; return (meets minimum, what was observed).
+
+    A slow start on a loaded machine is not a missing install, and an old
+    version is not a broken one, so the observation distinguishes them for
+    the message the agent relays to the user (the FP-sprint dogfood fix,
+    reconciled with the minimum-version gate).
+    """
+    try:
+        completed = subprocess.run(
+            [*command, "--version"],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=VERSION_PROBE_TIMEOUT,
+            cwd=NEUTRAL_CWD,
+            env=_isolated_env(),
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"did not answer `--version` within {VERSION_PROBE_TIMEOUT:g} seconds"
+    except OSError as error:
+        return False, f"could not be run ({error.strerror or error})"
+    reported = completed.stdout.strip()
+    if completed.returncode != 0 or not reported:
+        return False, f"exited with status {completed.returncode} on `--version`"
+    version = _parse_version(reported)
+    if version is None:
+        return False, f"reported '{reported}'"
+    return version >= _MINIMUM_VERSION, f"reported '{reported}'"
+
+
 def _is_pinned(command: list[str]) -> bool:
     """True when the installed runner meets the minimum version (>= pinned).
 
@@ -90,22 +122,7 @@ def _is_pinned(command: list[str]) -> bool:
     exact-match pin. The exact `==` pin lives only in the install/fetch
     guidance the hook emits when no usable runner is found.
     """
-    try:
-        completed = subprocess.run(
-            [*command, "--version"],
-            capture_output=True,
-            check=False,
-            text=True,
-            timeout=3,
-            cwd=NEUTRAL_CWD,
-            env=_isolated_env(),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    if completed.returncode != 0:
-        return False
-    version = _parse_version(completed.stdout)
-    return version is not None and version >= _MINIMUM_VERSION
+    return _probe(command)[0]
 
 
 def _module_command() -> list[str] | None:
@@ -115,16 +132,41 @@ def _module_command() -> list[str] | None:
     return [sys.executable, *SAFE_PATH_ARGS, "-m", "lintlang"]
 
 
-def _lintlang_command() -> list[str] | None:
+def _lintlang_command(observed: list[str] | None = None) -> list[str] | None:
+    """Return a usable LintLang command, recording each rejected candidate.
+
+    When `observed` is given, every candidate that was probed and rejected
+    appends what the probe saw, so the unavailable message can say why.
+    """
     # The installed executable is preferred: its sys.path[0] is its own
     # directory, never the project the hook was invoked in.
     executable = shutil.which("lintlang")
-    if executable and _is_pinned([executable]):
-        return [executable]
+    if executable:
+        if _is_pinned([executable]):
+            return [executable]
+        if observed is not None:
+            observed.append(f"the installed `lintlang` executable {_probe([executable])[1]}")
     module_command = _module_command()
-    if module_command is not None and _is_pinned(module_command):
-        return module_command
+    if module_command is not None:
+        if _is_pinned(module_command):
+            return module_command
+        if observed is not None:
+            observed.append(f"the Python module route {_probe(module_command)[1]}")
     return None
+
+
+def _unavailable_message(observed: list[str]) -> str:
+    if not observed:
+        return (
+            f"LintLang could not check the changed file because no lintlang {PINNED_VERSION} or newer is available. "
+            f"Install it with `pipx install lintlang=={PINNED_VERSION}`, then retry the edit or run "
+            "`lintlang scan <file>`."
+        )
+    return (
+        f"LintLang could not check the changed file: this hook requires lintlang {PINNED_VERSION} or newer, and "
+        f"{'; '.join(observed)}. If a probe was only slow, retry the edit or run `lintlang scan <file>`; "
+        f"otherwise install the pinned version with `pipx install lintlang=={PINNED_VERSION}`."
+    )
 
 
 def _format_result(path: Path, result: dict[str, Any]) -> str | None:
@@ -182,13 +224,10 @@ def main() -> int:
         _emit()
         return 0
 
-    command = _lintlang_command()
+    observed: list[str] = []
+    command = _lintlang_command(observed)
     if command is None:
-        _emit(
-            f"LintLang could not check the changed file because no lintlang {PINNED_VERSION} or newer is available. "
-            f"Install it with `pipx install lintlang=={PINNED_VERSION}`, then retry the edit or run "
-            "`lintlang scan <file>`."
-        )
+        _emit(_unavailable_message(observed))
         return 0
 
     try:
