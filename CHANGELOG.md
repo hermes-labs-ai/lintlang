@@ -14,6 +14,14 @@
   Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
   still reported when missing.
 
+- H1.7 and H1.9 messages now claim only what their sources establish. H1.7
+  cites the Agent Skills specification's 1024-character description
+  requirement and no longer says hosts reject or truncate longer descriptions.
+  H1.9's name/directory mismatch no longer says hosts resolve skills by
+  directory: it cites the specification and notes that Claude Code resolves
+  the command from the front matter name and supports a differing name.
+  Severities and the invalid-name message are unchanged.
+
 ## [0.8.3] - 2026-10-20
 
 ### Added

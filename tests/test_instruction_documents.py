@@ -107,17 +107,45 @@ class TestSkillFrontMatter:
         )
 
     def test_description_over_the_limit(self, tmp_path):
-        assert "H1.7" in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1100)
+        found = self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1100)
+        finding = found["H1.7"]
+        assert finding.severity.value == "high"
+        assert finding.description == (
+            "Skill 'pdf-tools' description is 1109 characters; the Agent Skills specification "
+            "requires a description of at most 1024 characters."
+        )
+        assert finding.suggestion.startswith("Move detail into the body.")
+        # The rule cites the specification; it makes no claim about host behaviour.
+        assert "reject" not in finding.description.lower()
+        assert "truncate" not in finding.description.lower()
+
+    def test_description_at_the_limit(self, tmp_path):
+        assert "H1.7" not in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1015)
 
     def test_name_must_match_directory(self, tmp_path):
         found = self.codes(tmp_path, "name: pdf-helper\ndescription: Use when the user mentions a PDF file.")
-        assert "does not match its directory" in found["H1.9"].description
+        finding = found["H1.9"]
+        assert finding.severity.value == "medium"
+        assert finding.description == (
+            "Skill name 'pdf-helper' does not match its directory 'pdf-tools'. The Agent Skills "
+            "specification requires the name to match the parent directory name. Claude Code resolves "
+            "the command from the front matter name when present and supports a differing name, so "
+            "this is a specification-compliance note, not proof that the skill is broken."
+        )
+        assert finding.suggestion == "Set 'name: pdf-tools' or rename the directory."
+        assert "resolve the skill by directory" not in finding.description
 
     def test_invalid_name(self, tmp_path):
         found = self.codes(
             tmp_path, "name: PDF_Tools\ndescription: Use when the user mentions a PDF file.", "PDF_Tools"
         )
-        assert "not a valid" in found["H1.9"].description
+        finding = found["H1.9"]
+        assert finding.severity.value == "medium"
+        assert finding.description == (
+            "Skill name 'PDF_Tools' is not a valid Agent Skills name (1-64 characters: "
+            "lowercase letters, digits and single hyphens)."
+        )
+        assert finding.suggestion == "Rename it, for example 'pdf-form-filler'."
 
 
 class TestDanglingReferences:
