@@ -38,6 +38,10 @@
   path was reported only when the file outside the repository was absent, so
   the scan output disclosed which files exist outside it, for example on a CI
   runner.
+- H1 findings on a command, sub-agent or Cursor rule without a `name:` key
+  name the file (`Skill 'review' ...` for `.claude/commands/review.md`)
+  instead of `Skill 'this file' ...`. Baseline entries for these findings
+  must be regenerated.
 - H1.7 and H1.9 messages now cite the sources that enforce them: the Agent
   Skills specification, GitHub Copilot CLI (H1.7), VS Code and `gh skill
   publish` (H1.9). H1.9 notes that Claude Code supports a differing name.

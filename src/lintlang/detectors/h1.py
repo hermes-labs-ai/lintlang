@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from ..models import AgentConfig, Finding, Severity, SourceRegion, ToolDef, is_localization_reference
 
@@ -473,7 +474,8 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             )
         )
 
-    label = skill.name or skill.dir_name or "this file"
+    # An unnamed command, sub-agent or rule is called after its file by the host.
+    label = skill.name or skill.dir_name or Path(config.source_file).stem or "this file"
     description = skill.description.strip()
     if not description:
         add(
