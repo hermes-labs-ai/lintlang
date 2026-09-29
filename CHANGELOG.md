@@ -31,6 +31,16 @@
   Severities are unchanged. Baseline fingerprints include message text:
   regenerate H1.7/H1.9 entries with `--write-baseline`.
 
+- H1.7 and H1.9 messages now cite the sources that set their limits: the
+  Agent Skills specification and VS Code (H1.7, H1.9) and `gh skill publish`
+  (H1.9). H1.9 notes that Claude Code supports a differing name. Severities
+  are unchanged. Baseline fingerprints include message text, so existing
+  H1.7/H1.9 baseline entries no longer match: write a fresh baseline to a new
+  path with `--write-baseline` and review it before replacing the old one.
+  GitLab Code Quality fingerprints also include message text, so expect a
+  one-time resolved-and-new pair for each H1.7/H1.9 finding in merge request
+  widgets.
+
 ## [0.8.3] - 2026-10-20
 
 ### Added

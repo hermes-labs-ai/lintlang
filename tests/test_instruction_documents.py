@@ -112,13 +112,13 @@ class TestSkillFrontMatter:
         assert finding.severity.value == "high"
         assert finding.description == (
             "Skill 'pdf-tools' description is 1109 characters; the Agent Skills specification "
-            "allows at most 1024. GitHub Copilot CLI 1.0.36 silently skips skills over this "
-            "limit (github/copilot-cli#3494)."
+            "and VS Code allow at most 1024."
         )
         assert finding.suggestion.startswith("Move detail into the body.")
-        # The rule cites the specification plus the one host with documented enforcement
-        # (Copilot CLI 1.0.36); it claims nothing about other hosts.
+        # The rule cites the documented limit; it claims nothing about how hosts enforce it.
+        assert "reject" not in finding.description.lower()
         assert "truncate" not in finding.description.lower()
+        assert "silently" not in finding.description.lower()
 
     def test_description_at_the_limit(self, tmp_path):
         assert "H1.7" not in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1015)

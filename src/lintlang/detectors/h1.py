@@ -487,14 +487,16 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             # The 1024-character maximum is a field requirement of the Agent
             # Skills specification
             # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
-            # "Field requirements"). It is also enforced by shipping hosts: GitHub
-            # Copilot CLI 1.0.36 silently skips skills over this limit
-            # (github/copilot-cli#3494), and VS Code documents the 1024 maximum.
+            # "Field requirements"). VS Code documents the same maximum
+            # (https://code.visualstudio.com/docs/agent-customization/agent-skills),
+            # so the message cites it as the durable host source. GitHub Copilot
+            # CLI 1.0.36 was reported to drop such skills without a warning
+            # (https://github.com/github/copilot-cli/issues/3494), but 1.0.69
+            # surfaces skill loading warnings, so the message does not cite it.
             add(
                 "H1.7", Severity.HIGH, "description", skill.description_line,
                 f"Skill '{label}' description is {len(description)} characters; the Agent Skills "
-                f"specification allows at most {_SKILL_DESCRIPTION_LIMIT}. GitHub Copilot CLI 1.0.36 "
-                "silently skips skills over this limit (github/copilot-cli#3494).",
+                f"specification and VS Code allow at most {_SKILL_DESCRIPTION_LIMIT}.",
                 "Move detail into the body. Keep the description to what the skill does and when to use it.",
             )
         if len(description) < 20:
@@ -531,8 +533,9 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         elif name != skill.dir_name:
             # The Agent Skills specification (https://agentskills.io/specification)
             # says `name` must match the parent directory name. VS Code requires
-            # the match, and `gh skill publish` rejects the mismatch with an
-            # error-level diagnostic. Claude Code
+            # the match (https://code.visualstudio.com/docs/agent-customization/agent-skills),
+            # and `gh skill publish` (https://cli.github.com/manual/gh_skill_publish)
+            # rejects the mismatch with an error-level diagnostic. Claude Code
             # (https://code.claude.com/docs/en/skills) resolves the command from
             # the front matter `name` when present and supports a differing name,
             # so a mismatch may be deliberate in a Claude Code-only skill.
