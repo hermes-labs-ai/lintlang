@@ -227,7 +227,13 @@ def _is_documented_instruction_path(source_file: str) -> bool:
 
 
 def _is_selection_metadata_path(source_file: str) -> bool:
-    """Recognize selection definitions, without inheriting a directory's assets."""
+    """Recognize selection definition paths.
+
+    - ``SKILL.md`` in any directory.
+    - ``.claude/agents/<name>.md``: direct children only, not subdirectories.
+    - ``.claude/commands/**/*.md``: at any depth.
+    - ``.cursor/rules/<name>.mdc``: direct children only.
+    """
     path = Path(source_file)
     if path.name == "SKILL.md":
         return True
@@ -236,6 +242,10 @@ def _is_selection_metadata_path(source_file: str) -> bool:
     parts = path.parts
     if path.suffix.lower() == ".md" and parts[-3:-1] == (".claude", "agents"):
         return True
+    # Claude Code names every .md under .claude/commands/, at any depth, as a
+    # namespaced command (commands/frontend/component.md -> /frontend:component);
+    # its docs list no carve-out for asset folders, so commands/review/assets/x.md
+    # is /review:assets:x. https://docs.claude.com/en/docs/claude-code/slash-commands
     if path.suffix.lower() == ".md" and any(
         parts[index:index + 2] == (".claude", "commands") for index in range(len(parts) - 2)
     ):
