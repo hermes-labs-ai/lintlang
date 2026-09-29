@@ -487,12 +487,14 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             # The 1024-character maximum is a field requirement of the Agent
             # Skills specification
             # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
-            # "Field requirements"). Host enforcement varies, so the message
-            # cites the specification and claims nothing about hosts.
+            # "Field requirements"). It is also enforced by shipping hosts: GitHub
+            # Copilot CLI 1.0.36 silently skips skills over this limit
+            # (github/copilot-cli#3494), and VS Code documents the 1024 maximum.
             add(
                 "H1.7", Severity.HIGH, "description", skill.description_line,
                 f"Skill '{label}' description is {len(description)} characters; the Agent Skills "
-                f"specification requires a description of at most {_SKILL_DESCRIPTION_LIMIT} characters.",
+                f"specification allows at most {_SKILL_DESCRIPTION_LIMIT}. GitHub Copilot CLI 1.0.36 "
+                "silently skips skills over this limit (github/copilot-cli#3494).",
                 "Move detail into the body. Keep the description to what the skill does and when to use it.",
             )
         if len(description) < 20:
@@ -528,17 +530,18 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             )
         elif name != skill.dir_name:
             # The Agent Skills specification (https://agentskills.io/specification)
-            # says `name` must match the parent directory name. Claude Code
+            # says `name` must match the parent directory name. VS Code requires
+            # the match, and `gh skill publish` rejects the mismatch with an
+            # error-level diagnostic. Claude Code
             # (https://code.claude.com/docs/en/skills) resolves the command from
             # the front matter `name` when present and supports a differing name,
-            # so a mismatch may be deliberate: this is a specification note, not
-            # evidence that the skill fails to load.
+            # so a mismatch may be deliberate in a Claude Code-only skill.
             add(
                 "H1.9", Severity.MEDIUM, "name", skill.name_line,
                 f"Skill name '{name}' does not match its directory '{skill.dir_name}'. The Agent Skills "
-                "specification requires the name to match the parent directory name. Claude Code resolves "
-                "the command from the front matter name when present and supports a differing name, so "
-                "this is a specification-compliance note, not proof that the skill is broken.",
+                "specification and VS Code require them to match, and `gh skill publish` rejects the "
+                "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
+                "in a Claude Code-only skill.",
                 f"Set 'name: {skill.dir_name}' or rename the directory.",
                 evidence=name,
             )

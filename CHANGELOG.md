@@ -25,6 +25,12 @@
   for H1.7 and H1.9 no longer match and must be regenerated with
   `--write-baseline`.
 
+- H1.7 and H1.9 messages now cite the sources that enforce them: the Agent
+  Skills specification, GitHub Copilot CLI (H1.7), VS Code and `gh skill
+  publish` (H1.9). H1.9 notes that Claude Code supports a differing name.
+  Severities are unchanged. Baseline fingerprints include message text:
+  regenerate H1.7/H1.9 entries with `--write-baseline`.
+
 ## [0.8.3] - 2026-10-20
 
 ### Added

@@ -112,11 +112,12 @@ class TestSkillFrontMatter:
         assert finding.severity.value == "high"
         assert finding.description == (
             "Skill 'pdf-tools' description is 1109 characters; the Agent Skills specification "
-            "requires a description of at most 1024 characters."
+            "allows at most 1024. GitHub Copilot CLI 1.0.36 silently skips skills over this "
+            "limit (github/copilot-cli#3494)."
         )
         assert finding.suggestion.startswith("Move detail into the body.")
-        # The rule cites the specification; it makes no claim about host behaviour.
-        assert "reject" not in finding.description.lower()
+        # The rule cites the specification plus the one host with documented enforcement
+        # (Copilot CLI 1.0.36); it claims nothing about other hosts.
         assert "truncate" not in finding.description.lower()
 
     def test_description_at_the_limit(self, tmp_path):
@@ -128,9 +129,9 @@ class TestSkillFrontMatter:
         assert finding.severity.value == "medium"
         assert finding.description == (
             "Skill name 'pdf-helper' does not match its directory 'pdf-tools'. The Agent Skills "
-            "specification requires the name to match the parent directory name. Claude Code resolves "
-            "the command from the front matter name when present and supports a differing name, so "
-            "this is a specification-compliance note, not proof that the skill is broken."
+            "specification and VS Code require them to match, and `gh skill publish` rejects the "
+            "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
+            "in a Claude Code-only skill."
         )
         assert finding.suggestion == "Set 'name: pdf-tools' or rename the directory."
         assert "resolve the skill by directory" not in finding.description
