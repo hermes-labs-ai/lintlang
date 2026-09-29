@@ -9,6 +9,10 @@
   that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.
   Nothing above the repository root is read, and which directories anchor a
   path is unchanged.
+- H4.5 treats a camelCase `your` placeholder (`src/lib/db/yourModule.ts`,
+  `src/YourComponent.tsx`) like the existing `your_`/`your-` placeholders.
+  Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
+  still reported when missing.
 
 ## [0.8.3] - 2026-10-20
 

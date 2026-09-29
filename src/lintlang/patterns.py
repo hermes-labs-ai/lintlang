@@ -902,6 +902,12 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 continue
             if re.search(r"(?:^|[/_.-])(?:your|my|foo|bar|baz|example|sample|name|xxx|placeholder)(?:[/_.-]|$)", token, re.I):
                 continue
+            # camelCase `yourModule.ts` / `YourComponent.tsx`. The re.I boundary above
+            # cannot express a camelCase boundary without matching every letter, so a
+            # separate case-sensitive check covers the evidenced token narrowly. `my`,
+            # `bar`, `name` etc. stay out: `MySQLClient.ts`, `barChart.tsx` are real.
+            if re.search(r"(?:^|[/_.-])[Yy]our(?=[A-Z])", token):
+                continue
             if token in seen:
                 continue
             first = token.split("/", 1)[0]

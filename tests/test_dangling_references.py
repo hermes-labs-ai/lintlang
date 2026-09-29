@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from lintlang import patterns
 from lintlang.scanner import scan_file
 
@@ -85,3 +87,25 @@ def test_without_a_repository_only_the_document_directory_is_used(tmp_path, monk
     write(root / "docs" / "src" / "app.py")
     doc = write(root / "docs" / "AGENTS.md", "See `src/app.py`, `src/gone.py` and `src/other.py`.\n")
     assert h45(doc) == ["reference:src/gone.py", "reference:src/other.py"]
+
+
+def placeholder_repo(root: Path, body: str) -> Path:
+    (root / ".git").mkdir()
+    (root / "src" / "lib" / "db").mkdir(parents=True)
+    return write(root / "AGENTS.md", body)
+
+
+@pytest.mark.parametrize("token", ["src/lib/db/yourModule.ts", "src/YourComponent.tsx"])
+def test_camel_case_your_placeholder_is_not_reported(tmp_path, token):
+    doc = placeholder_repo(tmp_path.resolve(), f"Put the code in `{token}`.\n")
+    assert h45(doc) == []
+
+
+@pytest.mark.parametrize("token", [
+    "src/yourself.ts", "src/yours.ts", "src/barChart.tsx", "src/nameFormatter.ts", "src/sampleRate.ts",
+    "src/MySQLClient.ts",
+])
+def test_real_file_names_near_the_placeholder_filter_are_still_reported(tmp_path, token):
+    # Beside the evidenced placeholder, so only the narrow camelCase `your` check is exercised.
+    doc = placeholder_repo(tmp_path.resolve(), f"The adapter is `src/lib/db/yourModule.ts`.\nSee `{token}`.\n")
+    assert h45(doc) == [f"reference:{token}"]
