@@ -140,18 +140,24 @@ def _lintlang_command(observed: list[str] | None = None) -> list[str] | None:
     """
     # The installed executable is preferred: its sys.path[0] is its own
     # directory, never the project the hook was invoked in.
+    # Each candidate is probed exactly once: the same probe decides and, on
+    # rejection, supplies the observation for the message. Probing twice
+    # would double the worst-case wait on a loaded machine and could report
+    # a different result than the one that decided.
     executable = shutil.which("lintlang")
     if executable:
-        if _is_pinned([executable]):
+        meets, report = _probe([executable])
+        if meets:
             return [executable]
         if observed is not None:
-            observed.append(f"the installed `lintlang` executable {_probe([executable])[1]}")
+            observed.append(f"the installed `lintlang` executable {report}")
     module_command = _module_command()
     if module_command is not None:
-        if _is_pinned(module_command):
+        meets, report = _probe(module_command)
+        if meets:
             return module_command
         if observed is not None:
-            observed.append(f"the Python module route {_probe(module_command)[1]}")
+            observed.append(f"the Python module route {report}")
     return None
 
 
