@@ -31,7 +31,7 @@ package. Review descriptor changes separately from package upgrades; those are
 different parts of the installation chain.
 
 MegaLinter's loader runs the descriptor's installation step at run time
-(`pip install --no-cache-dir lintlang==0.8.3`) inside the existing image, then invokes:
+(`pip install --no-cache-dir lintlang==0.8.4`) inside the existing image, then invokes:
 
 ```console
 lintlang scan --fail-on fail <selected files>

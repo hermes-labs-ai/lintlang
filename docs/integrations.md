@@ -51,7 +51,7 @@ other hooks:
 ```yaml
 repos:
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v0.8.3
+    rev: v0.8.4
     hooks:
       - id: lintlang
 ```
@@ -154,7 +154,7 @@ Install the skill as a Pi package directly from this repository, pinned to a
 release tag:
 
 ```bash
-pi install git:github.com/hermes-labs-ai/lintlang@v0.8.3
+pi install git:github.com/hermes-labs-ai/lintlang@v0.8.4
 pi list
 ```
 
@@ -165,7 +165,7 @@ package or a Pi gallery listing. Add `--local` to declare the package in project
 settings instead. In a new Pi session, `/skill:lintlang` runs it on request.
 
 The skill does not install the scanner. It uses `lintlang` from `PATH`, then
-`uvx --from lintlang==0.8.3`, and otherwise relays a pip command. It reports an
+`uvx --from lintlang==0.8.4`, and otherwise relays a pip command. It reports an
 advisory verdict for a file you name and does not rewrite files. Its
 [verification step](../skills/lintlang/SKILL.md#verify-the-runner-without-a-checkout)
 checks the runner without a checkout. Recorded installation: Pi 0.99.2
@@ -179,7 +179,7 @@ Install LintLang with the Python interpreter for the environment that runs
 Hermes Agent, then check plugin discovery:
 
 ```bash
-python -m pip install lintlang==0.8.3
+python -m pip install lintlang==0.8.4
 hermes plugins list
 ```
 

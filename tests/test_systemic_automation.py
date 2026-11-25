@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PROOF_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "proof-benchmark.yml"
 RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 RETIRED_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-sync.yml"
-RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.8.3.md"
+RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.8.4.md"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
 SYNC_SCRIPT = REPO_ROOT / "scripts" / "sync-version-docs.py"
@@ -110,25 +110,16 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert all(re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]) for step in action_steps)
 
 
-def test_curated_release_notes_match_the_083_public_contract():
+def test_curated_release_notes_match_the_084_public_contract():
     notes = RELEASE_NOTES.read_text(encoding="utf-8")
 
-    assert notes.startswith("# LintLang v0.8.3 — Better agent-file discovery and diagnostics\n")
-    assert "`.cursor/rules/*.mdc`" in notes
-    assert "Invalid YAML tool names" in notes
-    assert "which return a coverage error" in notes
-    assert "supported CrewAI" not in notes
-    assert "uvx --from lintlang==0.8.3 lintlang scan ." in notes
+    assert notes.startswith("# LintLang v0.8.4 — Fewer wrong flags on real projects\n")
+    assert "uvx --from lintlang==0.8.4 lintlang scan ." in notes
     assert "No LLM calls during scanning" in notes
-    assert "v0.8.2...v0.8.3" in notes
-    assert "false positive" not in notes.lower()
-    assert "[@Soham-o](https://github.com/Soham-o)" in notes
-    assert "/pull/170" in notes
-    assert "/pull/174" in notes
-    assert "[@yunaremaia](https://github.com/yunaremaia)" in notes
-    assert "/pull/179" in notes
-    assert "/pull/180" in notes
-    assert "bounded NUL-density input-integrity guard" in notes
+    assert "v0.8.3...v0.8.4" in notes
+    assert "26.9%" in notes
+    assert "--write-baseline" in notes
+    assert "probed exactly once" in notes
 
 
 def test_changelog_keeps_the_encoding_guard_claim_bounded():
