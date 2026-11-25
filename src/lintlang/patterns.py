@@ -810,8 +810,11 @@ _PATH_EXTENSION = re.compile(
     r"cs|php|sh|bash|zsh|ps1|sql|html|css|scss|vue|svelte|lock|env|proto|graphql|tf|gradle|xml|ipynb)$",
     re.IGNORECASE,
 )
-# A `..` segment anywhere, not only leading, can leave the repository.
-_NOT_A_LITERAL_PATH = re.compile(r"[\s*?\[\]{}<>$|=,;'\"\\%#]|\.\.\.|://|^[-~/@.]?$|^[-~/@]|(?:^|/)\.\.(?:/|$)")
+# A leading `../` is not a literal in-repo path. Interior `..` segments are
+# allowed through: the containment check below resolves them and suppresses
+# only paths whose resolved location actually leaves the repository, so a
+# staying-inside reference (`docs/../src/missing.ts`) is still reported.
+_NOT_A_LITERAL_PATH = re.compile(r"[\s*?\[\]{}<>$|=,;'\"\\%#]|\.\.\.|://|^[-~/@.]?$|^[-~/@]|^\.\./")
 _HYPOTHETICAL_LINE = re.compile(
     r"\b(?:e\.g\.|for example|examples?|such as|like|would|could|append(?:s|ed)?|create[sd]?|creating|generate[sd]?|generating|"
     r"will (?:be|write|create)|writes? (?:to|a|the)|written to|outputs?|produces?|add a|new file|rename[sd]?|"
@@ -848,7 +851,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     - that resolves from no directory between the document and the repository
       root, both included (a nested ``pkg/.claude/CLAUDE.md`` may name paths
       relative to ``pkg/``); nothing above the repository root is read, and a
-      path that would leave it (a ``..`` segment, a symlink out) is not checked;
+      path whose resolved location would leave it (through ``..`` segments
+      or a symlink out) is not checked;
     - on a line that does not talk about creating, renaming, removing or
       exemplifying it.
     """

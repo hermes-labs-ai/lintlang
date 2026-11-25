@@ -446,7 +446,8 @@ and the repository root, both included (nothing above the root is read); and a
 line that does not talk about creating, renaming, removing or exemplifying it. It
 reads the filesystem, so it does not run on standard input, and it is deliberately quiet:
 directories, globs, placeholders and paths into other projects are never reported,
-nor is a path that would leave the repository through a `..` segment or a symlink.
+nor is a path whose resolved location would leave the repository, through
+`..` segments or a symlink.
 
 ### H5: Implicit Instruction Failure
 

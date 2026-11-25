@@ -129,6 +129,16 @@ def test_dot_dot_reference_does_not_report_on_files_outside_the_repository(tmp_p
     assert h45(doc) == []
 
 
+def test_dot_dot_reference_that_stays_inside_the_repository_is_still_reported(tmp_path):
+    # Only a path whose resolved location leaves the repository is suppressed;
+    # `docs/../src/...` never leaves it, so a missing target is still a finding.
+    repo = escape_repo(tmp_path.resolve())
+    (repo / "docs").mkdir()
+    write(repo / "src" / "real.ts")
+    doc = write(repo / "AGENTS.md", "Read `docs/../src/missing.ts`.\\nRead `docs/../src/real.ts`.\\n")
+    assert h45(doc) == ["reference:docs/../src/missing.ts"]
+
+
 def test_symlink_out_of_the_repository_does_not_report_on_files_outside_it(tmp_path):
     repo = escape_repo(tmp_path.resolve())
     (repo / "src" / "ext").symlink_to(tmp_path.resolve() / "outside", target_is_directory=True)
