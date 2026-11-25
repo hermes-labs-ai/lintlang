@@ -13,26 +13,6 @@
   `src/YourComponent.tsx`) like the existing `your_`/`your-` placeholders.
   Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
   still reported when missing.
-
-- H1.7 and H1.9 messages now cite the sources that set their limits: the
-  Agent Skills specification and VS Code (H1.7, H1.9) and `gh skill publish`
-  (H1.9). H1.9 notes that Claude Code supports a differing name. Severities
-  are unchanged. Baseline fingerprints include message text, so existing
-  H1.7/H1.9 baseline entries no longer match: write a fresh baseline to a new
-  path with `--write-baseline` and review it before replacing the old one.
-  GitLab Code Quality fingerprints also include message text, so expect a
-  one-time resolved-and-new pair for each H1.7/H1.9 finding in merge request
-  widgets.
-
-- H4.5 resolves a referenced path from every directory between the document
-  and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
-  that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.
-  Nothing above the repository root is read, and which directories anchor a
-  path is unchanged.
-- H4.5 treats a camelCase `your` placeholder (`src/lib/db/yourModule.ts`,
-  `src/YourComponent.tsx`) like the existing `your_`/`your-` placeholders.
-  Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
-  still reported when missing.
 - H4.5 no longer checks a referenced path that would leave the repository
   through a `..` segment (`src/../../x.txt`) or a symlink. Before, such a
   path was reported only when the file outside the repository was absent, so
@@ -47,15 +27,19 @@
   to the scan directory, as in `.gitignore`. Before, both forms silently
   matched nothing, so a Helm chart listed as `charts/` was still scanned and
   its templates failed the run as YAML input errors.
-- H1.7 and H1.9 messages now cite the sources that enforce them: the Agent
-  Skills specification, GitHub Copilot CLI (H1.7), VS Code and `gh skill
-  publish` (H1.9). H1.9 notes that Claude Code supports a differing name.
-  Severities are unchanged. Baseline fingerprints include message text:
-  regenerate H1.7/H1.9 entries with `--write-baseline`.
+- H1.7 and H1.9 messages now cite the sources that set their limits: the
+  Agent Skills specification and VS Code (H1.7, H1.9) and `gh skill publish`
+  (H1.9). H1.9 notes that Claude Code supports a differing name. Severities
+  are unchanged. Baseline fingerprints include message text, so existing
+  H1.7/H1.9 baseline entries no longer match: write a fresh baseline to a new
+  path with `--write-baseline` and review it before replacing the old one.
+  GitLab Code Quality fingerprints also include message text, so expect a
+  one-time resolved-and-new pair for each H1.7/H1.9 finding in merge request
+  widgets.
 - The Claude Code hook no longer tells the agent that lintlang "is not
-  available" when the pinned version is installed but answered `--version`
-  late (a 3-second limit, easily exceeded on a busy machine), or when a
-  different version is installed. The message names what each candidate
+  available" when a usable lintlang is installed but answered `--version`
+  late (a 3-second limit, easily exceeded on a busy machine), or when only
+  an older version is installed. The message names what each candidate
   reported.
 
 ## [0.8.3] - 2026-10-20
