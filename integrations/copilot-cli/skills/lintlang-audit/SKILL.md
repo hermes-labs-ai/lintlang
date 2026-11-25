@@ -39,12 +39,12 @@ and does not rewrite the file or block a tool call.
      ```
 
      Use `uvx --from lintlang==0.8.4 lintlang` for the scan too. Keep the
-     `==0.8.3` pin so an unreviewed newer release is never fetched.
+     `==0.8.4` pin so an unreviewed newer release is never fetched.
      This downloads the package into uv's cache once; the scan itself still
      makes no network call.
    - Otherwise, if `lintlang --version` succeeded with another version,
      use that installed `lintlang` command and report its version with the
-     result; available checks and findings may differ from 0.8.3.
+     result; available checks and findings may differ from 0.8.4.
    - If neither runner works, stop and relay the install line:
      `python -m pip install lintlang==0.8.4`. Do not install anything
      persistently on the user's machine yourself.

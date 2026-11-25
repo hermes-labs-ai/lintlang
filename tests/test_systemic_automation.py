@@ -208,6 +208,37 @@ def test_version_sync_updates_known_current_surfaces_and_preserves_held_pins():
     )
 
 
+def test_managed_files_state_the_current_version_in_prose_pins():
+    """Prose next to a pin must name the same version as the pin.
+
+    At the 0.8.4 bump the sync updated the machine-readable pins but left
+    the sentences explaining them at 0.8.3 ("Keep the `==0.8.3` pin" under a
+    `lintlang==0.8.4` command, a "0.8.3 or newer" acceptance floor under a
+    hook whose minimum version had moved). The sync patterns now cover
+    these shapes in the managed files; this test is the tripwire if a new
+    prose shape drifts.
+    """
+    sync = load_sync_script()
+    current = project_version()
+    shapes = (
+        re.compile(r"==(\d+\.\d+\.\d+)"),
+        re.compile(r"(\d+\.\d+\.\d+)\s+or newer"),
+        re.compile(r"differ from\s+(\d+\.\d+\.\d+)"),
+        re.compile(r"current\s+(\d+\.\d+\.\d+)\s+package"),
+    )
+    stale = []
+    for relative in sorted(sync.CURRENT_PIN_FILES):
+        path = REPO_ROOT / relative
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for shape in shapes:
+            for found in shape.findall(text):
+                if found != current:
+                    stale.append(f"{relative}: prose states {found}, current is {current}")
+    assert stale == []
+
+
 def test_version_sync_checks_the_tag_specific_release_notes(tmp_path):
     sync = load_sync_script()
     notes = tmp_path / ".github" / "releases" / "v0.8.4.md"

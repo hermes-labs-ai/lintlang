@@ -32,7 +32,7 @@ rewrites a file or blocks a tool call.
 
 2. **Resolve a runner, in this order.** Stop at the first that works.
 
-   - `lintlang --version` prints `lintlang` 0.8.3 or newer → use `lintlang`.
+   - `lintlang --version` prints `lintlang` 0.8.4 or newer → use `lintlang`.
      A newer installed release is fine — report which version produced the
      result, because counts and codes can differ between releases.
    - Otherwise, if `uvx` is available, use the pinned release with no install
@@ -42,7 +42,7 @@ rewrites a file or blocks a tool call.
      uvx --from lintlang==0.8.4 lintlang --version
      ```
 
-     Keep the `==0.8.3` pin so an unreviewed newer release is never fetched.
+     Keep the `==0.8.4` pin so an unreviewed newer release is never fetched.
      This downloads the package into uv's cache once; the scan itself still
      makes no network call.
    - Otherwise stop and relay the install line:

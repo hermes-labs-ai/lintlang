@@ -104,7 +104,7 @@ unrelated metadata. It initialized `AI_LINTLANG` and selected only the two
 conventionally named instruction surfaces. The bad fixture produced FAIL; after
 removing it, only `AGENTS.md` was selected and the process exited 0. This is
 historical loader/selector evidence, not a new real-container test of the current
-0.8.3 package, nor a claim about agent behavior or adoption.
+0.8.4 package, nor a claim about agent behavior or adoption.
 
 The descriptor also validates against MegaLinter's published
 [descriptor JSON schema](https://github.com/oxsecurity/megalinter/blob/main/megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json).

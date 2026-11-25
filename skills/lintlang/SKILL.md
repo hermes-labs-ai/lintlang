@@ -40,7 +40,7 @@ Stop at the first that works.
    uvx --from lintlang==0.8.4 lintlang --version
    ```
 
-   Keep the `==0.8.3` pin so an unreviewed newer release is never fetched.
+   Keep the `==0.8.4` pin so an unreviewed newer release is never fetched.
    The download happens once into uv's cache; the scan itself still makes no
    network call.
 3. Otherwise stop and relay the install line:

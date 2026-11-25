@@ -20,6 +20,13 @@ CURRENT_PIN_REPLACEMENTS = (
     (re.compile(rf"(PINNED_VERSION\s*=\s*[\"']){VERSION}([\"'])"), r"\g<1>{version}\g<2>"),
     (re.compile(rf"(\bLintLang\s+v?){VERSION}(?=\s+package\b)"), r"\g<1>{version}"),
     (re.compile(rf"(\bversion\s+){VERSION}(?=\s+or newer\b)"), r"\g<1>{version}"),
+    # Prose pins in the managed files below: the same current version stated
+    # in words next to the pin it explains. These drifted silently at the
+    # 0.8.4 bump because no pattern covered them.
+    (re.compile(r"(==)([0-9]+\.[0-9]+\.[0-9]+)"), r"\g<1>{version}"),
+    (re.compile(rf"(\blintlang`?\s+v?){VERSION}(?=\s+or newer\b)"), r"\g<1>{version}"),
+    (re.compile(r"(differ from\s+)([0-9]+\.[0-9]+\.[0-9]+)"), r"\g<1>{version}"),
+    (re.compile(rf"(\bcurrent\s+){VERSION}(?=\s+package\b)"), r"\g<1>{version}"),
 )
 
 COMMAND_PIN_REPLACEMENTS = (
