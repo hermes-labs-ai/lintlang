@@ -14,23 +14,6 @@
   Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
   still reported when missing.
 
-- H1.7 and H1.9 messages now claim only what their sources establish. H1.7
-  cites the Agent Skills specification's 1024-character description
-  requirement and no longer says hosts reject or truncate longer descriptions.
-  H1.9's name/directory mismatch no longer says hosts resolve skills by
-  directory: it cites the specification and notes that Claude Code resolves
-  the command from the front matter name and supports a differing name.
-  Severities and the invalid-name message are unchanged. Because baseline
-  fingerprints include the finding message text, existing baseline entries
-  for H1.7 and H1.9 no longer match and must be regenerated with
-  `--write-baseline`.
-
-- H1.7 and H1.9 messages now cite the sources that enforce them: the Agent
-  Skills specification, GitHub Copilot CLI (H1.7), VS Code and `gh skill
-  publish` (H1.9). H1.9 notes that Claude Code supports a differing name.
-  Severities are unchanged. Baseline fingerprints include message text:
-  regenerate H1.7/H1.9 entries with `--write-baseline`.
-
 - H1.7 and H1.9 messages now cite the sources that set their limits: the
   Agent Skills specification and VS Code (H1.7, H1.9) and `gh skill publish`
   (H1.9). H1.9 notes that Claude Code supports a differing name. Severities
