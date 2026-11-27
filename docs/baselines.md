@@ -14,7 +14,7 @@ unchanged until you pass `--baseline`.
 later. Install the release:
 
 ```bash
-python -m pip install lintlang==0.8.4
+python -m pip install lintlang==0.9.0
 ```
 
 ## Create and review the starting set
