@@ -308,6 +308,167 @@ class TestParameterSchemaShapes:
         }
 
 
+class TestParameterSchemaGenericDescent:
+    """Regression tests for F1 round 2: the round-1 fix enumerated
+    schema keywords, and the enumeration still missed shapes the
+    generic walker now reaches by descending every node —
+    ``additionalProperties`` as a schema (the standard free-form map
+    shape) and ``$defs`` / ``definitions`` entries (where generated
+    Pydantic/FastMCP-style schemas carry their field descriptions),
+    plus the lower-frequency schema-bearing keywords. Each shape test
+    FAILs on the keyword-enumeration walker (verdict PASS, no segment)
+    and PASSes on generic descent."""
+
+    def test_additional_properties_schema_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "labels": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string", "description": UNBOUNDED_RETRY_POISON},
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.labels.additionalProperties.description"
+        }
+
+    def test_additional_properties_nested_property_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "labels": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object",
+                            "properties": {"note": {"type": "string", "description": UNBOUNDED_RETRY_POISON}},
+                        },
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.labels.additionalProperties.note.description"
+        }
+
+    def test_defs_entry_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {"entry": {"$ref": "#/$defs/Entry"}},
+                "$defs": {
+                    "Entry": {
+                        "type": "object",
+                        "properties": {"note": {"type": "string", "description": UNBOUNDED_RETRY_POISON}},
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.$defs.Entry.note.description"
+        }
+
+    def test_definitions_entry_own_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {"entry": {"$ref": "#/definitions/Entry"}},
+                "definitions": {"Entry": {"type": "object", "description": UNBOUNDED_RETRY_POISON}},
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.definitions.Entry.description"
+        }
+
+    @pytest.mark.parametrize(
+        "keyword", ["contains", "not", "if", "then", "else", "additionalItems", "propertyNames"]
+    )
+    def test_subschema_keyword_description_is_screened(self, keyword):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {"choice": {keyword: {"description": UNBOUNDED_RETRY_POISON}}},
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            f"tool:probe_tool.parameters.choice.{keyword}.description"
+        }
+
+    @pytest.mark.parametrize("keyword", ["patternProperties", "dependentSchemas"])
+    def test_named_subschema_map_description_is_screened(self, keyword):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "attrs": {
+                        "type": "object",
+                        keyword: {"flag": {"description": UNBOUNDED_RETRY_POISON}},
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            f"tool:probe_tool.parameters.attrs.{keyword}.flag.description"
+        }
+
+    def test_self_referential_defs_entry_is_screened_and_terminates(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {"root": {"$ref": "#/$defs/Node"}},
+                "$defs": {
+                    "Node": {
+                        "type": "object",
+                        "description": UNBOUNDED_RETRY_POISON,
+                        "properties": {"next": {"$ref": "#/$defs/Node"}},
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.$defs.Node.description"
+        }
+
+    def test_cyclic_schema_object_terminates_the_walker(self):
+        # The walker's own cycle guard, unit-level: a programmatically
+        # self-referential schema dict must not loop the descent.
+        # (A whole-config scan of such an object is out of scope —
+        # H3's property walk already recurses on this shape, on base
+        # and fix alike; parsers never produce it from a document.)
+        from lintlang.scanner import _parameter_description_segments
+
+        schema: dict = {"type": "object", "properties": {"name": {"type": "string"}}}
+        schema["properties"]["self"] = schema
+        assert list(_parameter_description_segments(schema, "", "")) == []
+
+    def test_instance_data_descriptions_are_not_screened(self):
+        # Boundary pin (not an F1 regression): a ``description`` key
+        # inside a default value or an example payload is instance
+        # data the parameter carries, not a description of the
+        # parameter, so generic descent does not register it.
+        for carrier in ("default", "examples"):
+            value = {"description": UNBOUNDED_RETRY_POISON}
+            config = _as_parameter_schema(
+                {
+                    "type": "object",
+                    "properties": {
+                        "template": {"type": "object", carrier: value if carrier == "default" else [value]}
+                    },
+                }
+            )
+            assert _content_findings(config) == []
+
+
 class TestPoisonedFixture:
     def test_fixture_file_fails(self):
         result = scan_file(SAMPLES_DIR / "poisoned_tool_descriptions.yaml")

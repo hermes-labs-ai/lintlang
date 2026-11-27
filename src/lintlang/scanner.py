@@ -358,54 +358,89 @@ def _build_scoring_text(config: AgentConfig) -> str:
 _DESCRIPTION_CONTENT_PATTERNS = ("H2", "H4", "H5")
 
 
+# Keys whose values are instance data, not subschemas: text under a
+# ``default``, an ``examples`` payload, or an ``enum`` member is a value
+# the parameter carries, not a description of the parameter, so generic
+# descent stops at these keys instead of screening data as prose.
+_INSTANCE_DATA_KEYS = frozenset({"const", "default", "enum", "example", "examples"})
+
+
 def _parameter_description_segments(
     schema: object, display_prefix: str, source_base: str
 ) -> Iterator[tuple[str, str, str]]:
     """Yield (display path, source path, text) per description in a schema.
 
-    Every description-bearing schema shape is visited: the schema's own
-    ``description`` (at the top call this is the root parameters object
-    itself, which is screened like any other parameter description),
-    ``properties`` under dotted display paths, ``items`` in both forms —
-    a single schema addressed through a ``[]`` step, and the tuple form,
-    a list of schemas addressed by index — and ``allOf`` / ``anyOf`` /
-    ``oneOf`` subschemas. The source path is the node's path inside the
-    source document (rooted at the tool's schema path), for source-map
-    region lookup; list steps use the source map's ``[i]`` spelling.
+    Generic descent, not a keyword list: every mapping and sequence
+    node of the parameters tree is visited, and every string
+    ``description`` found is yielded — the schema's own (at the top
+    call this is the root parameters object itself, which is screened
+    like any other parameter description) plus descriptions under any
+    schema-bearing key, named or not: ``properties``, ``items`` in both
+    forms, composition subschemas, ``additionalProperties`` as a
+    schema, ``$defs`` / ``definitions`` entries, and shapes no keyword
+    list has named yet. ``$ref`` targets are not chased: a referenced
+    definition is screened where it lives in the tree, and a ``$ref``
+    node's own sibling ``description`` is screened at the reference
+    site. The walk is guarded against cyclic structures (recursive
+    YAML aliases, self-referential dicts) by the set of containers on
+    the current path; a container shared by two branches is visited at
+    both, as before.
+
+    Display paths follow the established spelling — a property name is
+    a bare step, an ``items`` schema is a ``[]`` step, tuple elements
+    and other sequence members are ``[i]`` steps, every other key is a
+    dotted step. The source path is the node's path inside the source
+    document (rooted at the tool's schema path), for source-map region
+    lookup; the source map spells mapping steps dotted and sequence
+    steps ``[i]``, the same convention.
     """
-    if not isinstance(schema, dict):
-        return
-    text = schema.get("description")
-    if isinstance(text, str) and text.strip() and not is_localization_reference(text):
-        yield display_prefix, f"{source_base}.description" if source_base else "", text
-    properties = schema.get("properties")
-    if isinstance(properties, dict):
-        for name, sub in properties.items():
-            if not isinstance(sub, dict):
-                continue
-            display = f"{display_prefix}.{name}" if display_prefix else f"{name}"
-            source = f"{source_base}.properties.{name}" if source_base else ""
-            yield from _parameter_description_segments(sub, display, source)
-    items = schema.get("items")
-    if isinstance(items, dict):
-        source = f"{source_base}.items" if source_base else ""
-        yield from _parameter_description_segments(items, f"{display_prefix}[]", source)
-    elif isinstance(items, list):
-        for index, element in enumerate(items):
-            if not isinstance(element, dict):
-                continue
-            source = f"{source_base}.items[{index}]" if source_base else ""
-            yield from _parameter_description_segments(element, f"{display_prefix}[][{index}]", source)
-    for key in ("allOf", "anyOf", "oneOf"):
-        variants = schema.get(key)
-        if not isinstance(variants, list):
-            continue
-        for index, variant in enumerate(variants):
-            if not isinstance(variant, dict):
-                continue
-            display = f"{display_prefix}.{key}[{index}]" if display_prefix else f"{key}[{index}]"
-            source = f"{source_base}.{key}[{index}]" if source_base else ""
-            yield from _parameter_description_segments(variant, display, source)
+    yield from _walk_schema_descriptions(schema, display_prefix, source_base, set())
+
+
+def _walk_schema_descriptions(
+    node: object, display: str, source: str, active: set[int]
+) -> Iterator[tuple[str, str, str]]:
+    if isinstance(node, dict):
+        if id(node) in active:
+            return
+        active.add(id(node))
+        try:
+            text = node.get("description")
+            if isinstance(text, str) and text.strip() and not is_localization_reference(text):
+                yield display, f"{source}.description" if source else "", text
+            for key, value in node.items():
+                if key == "description" or key in _INSTANCE_DATA_KEYS:
+                    continue
+                if key == "properties" and isinstance(value, dict):
+                    for name, sub in value.items():
+                        child_display = f"{display}.{name}" if display else f"{name}"
+                        child_source = f"{source}.properties.{name}" if source else ""
+                        yield from _walk_schema_descriptions(sub, child_display, child_source, active)
+                elif key == "items" and isinstance(value, dict):
+                    child_source = f"{source}.items" if source else ""
+                    yield from _walk_schema_descriptions(value, f"{display}[]", child_source, active)
+                elif key == "items" and isinstance(value, list):
+                    for index, element in enumerate(value):
+                        child_source = f"{source}.items[{index}]" if source else ""
+                        yield from _walk_schema_descriptions(
+                            element, f"{display}[][{index}]", child_source, active
+                        )
+                elif isinstance(value, (dict, list)):
+                    child_display = f"{display}.{key}" if display else f"{key}"
+                    child_source = f"{source}.{key}" if source else ""
+                    yield from _walk_schema_descriptions(value, child_display, child_source, active)
+        finally:
+            active.discard(id(node))
+    elif isinstance(node, list):
+        if id(node) in active:
+            return
+        active.add(id(node))
+        try:
+            for index, element in enumerate(node):
+                child_source = f"{source}[{index}]" if source else ""
+                yield from _walk_schema_descriptions(element, f"{display}[{index}]", child_source, active)
+        finally:
+            active.discard(id(node))
 
 
 def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, SourceRegion | None]]:
