@@ -631,6 +631,74 @@ class TestCLI:
         assert by_file[str(malformed)]["herm"] is None
         assert f"Input error: {malformed}: Failed to parse" in captured.err
 
+    def test_directory_parse_error_without_fail_on_does_not_abort_scan(self, tmp_path, capsys):
+        """Without a --fail-on gate, one malformed file swept in by a directory
+        scan is reported on that file and the rest of the scan still counts."""
+        valid = tmp_path / "valid.yaml"
+        valid.write_text("system_prompt: You are helpful.")
+        malformed = tmp_path / "broken.json"
+        malformed.write_text('{"system_prompt": "unterminated"')
+
+        exit_code = main(["scan", str(tmp_path), "--format", "json"])
+
+        assert exit_code == 0
+        captured = capsys.readouterr()
+        data = json.loads(captured.out)
+        by_file = {item["file"]: item for item in data}
+        assert by_file[str(valid)]["verdict"] == "PASS"
+        assert by_file[str(valid)]["input_error"] is None
+        assert by_file[str(malformed)]["verdict"] == "ERROR"
+        assert "Failed to parse" in by_file[str(malformed)]["input_error"]
+        assert f"Input error: {malformed}: Failed to parse" in captured.err
+
+    def test_directory_parse_error_terminal_without_fail_on_exits_zero(self, tmp_path, capsys):
+        (tmp_path / "valid.yaml").write_text("system_prompt: You are helpful.")
+        malformed = tmp_path / "broken.json"
+        malformed.write_text('{"system_prompt": "unterminated"')
+
+        exit_code = main(["scan", str(tmp_path)])
+
+        assert exit_code == 0
+        captured = capsys.readouterr()
+        assert "1 ERROR" in captured.out
+        assert "Input error" in captured.err
+
+    def test_directory_with_only_unparseable_files_still_fails(self, tmp_path, capsys):
+        """A directory scan that could not read a single file is not a pass,
+        gate or no gate: nothing was inspected."""
+        (tmp_path / "broken.json").write_text('{"system_prompt": "unterminated"')
+
+        exit_code = main(["scan", str(tmp_path), "--format", "json"])
+
+        assert exit_code == 1
+
+    def test_discovered_parse_error_without_fail_on_does_not_abort_scan(self, tmp_path, capsys):
+        """Files --discover sweeps in get the same tolerance as directory
+        scans: a malformed discovered config is an ERROR on that file only."""
+        (tmp_path / "CLAUDE.md").write_text("You are a helpful assistant.\n")
+        malformed = tmp_path / "agent.json"
+        malformed.write_text('{"system_prompt": "unterminated"')
+
+        exit_code = main(["scan", "--discover", str(tmp_path), "--format", "json"])
+
+        assert exit_code == 0
+        captured = capsys.readouterr()
+        data = json.loads(captured.out)
+        by_file = {item["file"]: item for item in data}
+        assert by_file[str(malformed)]["verdict"] == "ERROR"
+        assert "Failed to parse" in by_file[str(malformed)]["input_error"]
+
+    def test_directory_parse_error_blocks_baseline_write(self, tmp_path, capsys):
+        """A baseline must never silently omit a file the scan could not read."""
+        (tmp_path / "valid.yaml").write_text("system_prompt: You are helpful.")
+        (tmp_path / "broken.json").write_text('{"system_prompt": "unterminated"')
+        baseline = tmp_path / "baseline.json"
+
+        exit_code = main(["scan", str(tmp_path), "--write-baseline", str(baseline)])
+
+        assert exit_code == 1
+        assert not baseline.exists()
+
     def test_min_severity_filter(self, capsys):
         exit_code = main(
             [

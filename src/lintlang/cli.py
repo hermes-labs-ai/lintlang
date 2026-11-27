@@ -344,6 +344,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     min_sev = severity_order.get(args.min_severity, 4)
 
     results: dict[str, ScanResult] = {}
+    # Keys of results that a directory scan or --discover swept in, as
+    # opposed to inputs the user named. The distinction decides whether a
+    # per-file input error is fatal to the whole run (see the exit block).
+    swept: set[str] = set()
 
     inputs = list(args.files)
     if args.discover is not None:
@@ -383,6 +387,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     continue
                 seen.add(resolved)
                 inputs.append(str(discovered))
+                swept.add(str(discovered))
             for link in skipped_symlinks:
                 if is_filtered(link):
                     continue
@@ -437,6 +442,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev
                 ]
                 results[fpath] = result
+                swept.add(fpath)
             continue
 
         try:
@@ -731,10 +737,36 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         print("No matching files found to scan.", file=sys.stderr)
         return 0
 
-    # Input integrity is a fatal channel, independent of lint severity and
-    # --fail-on. Never let another valid input mask a requested input error.
-    if input_errors or sarif_output_errors:
+    # Input integrity for inputs the user named is a fatal channel,
+    # independent of lint severity and --fail-on. Never let another valid
+    # input mask a requested input error.
+    requested_errors = [
+        result for key, result in results.items() if result.input_error is not None and key not in swept
+    ]
+    swept_errors = [result for key, result in results.items() if result.input_error is not None and key in swept]
+    if requested_errors or sarif_output_errors:
         return 1
+    if swept_errors:
+        # A file a directory scan or --discover swept in could not be read.
+        # Its input error stays attached to that file (an ERROR verdict in
+        # every output format, and the stderr lines above); the rest of the
+        # scan stands and produces its verdicts. The run still fails when a
+        # gate was actually requested — --fail-on cannot certify a file it
+        # could not read, and a baseline must never silently omit one — and
+        # when nothing in the scan could be read at all.
+        if args.write_baseline:
+            print(
+                f"Error: Baseline {args.write_baseline} was not written: "
+                f"{len(swept_errors)} swept-in input(s) could not be read.",
+                file=sys.stderr,
+            )
+            return 1
+        if args.fail_on:
+            return 1
+        if all(
+            result.input_error is not None or result.skipped is not None for result in results.values()
+        ):
+            return 1
 
     if pending_baseline is not None:
         from .baseline import BaselineError, write_baseline

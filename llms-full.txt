@@ -128,8 +128,15 @@ defaults its `fail-on` input to empty and only passes `--fail-on` when it is
 set, so it is advisory by default too; set `fail-on: fail` or `fail-on: review`
 to enforce.
 
-Input errors remain exit 1 regardless of severity filtering, a baseline, or the
-presence of another valid input. Baseline validation/write errors and SARIF
+Input errors on requested inputs remain exit 1 regardless of severity filtering,
+a baseline, or the presence of another valid input. A file swept in by a
+directory scan or `--discover` that cannot be parsed is reported as an `ERROR`
+result on that file and does not by itself change the exit status: the rest of
+the scan stands and produces its verdicts. It still exits 1 when a `--fail-on`
+threshold is set (a gate cannot certify a file it could not read), when
+`--write-baseline` is requested (a baseline never silently omits an unread
+file), or when no file in the scan could be inspected at all. Baseline
+validation/write errors and SARIF
 location/output errors are also nonzero. Invalid CLI arguments use argparse's
 nonzero usage-error exit (2). A positive `--fail-under` threshold can independently
 produce exit 1 when the HERM score is below it; baselines do not change that score.
