@@ -270,7 +270,7 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
         inspected["tools"] = len(config.tools)
         inspected["tools_described"] = sum(1 for t in config.tools if t.description.strip() and not is_localization_reference(t.description))
         inspected["tools_with_schema"] = sum(1 for t in config.tools if t.has_schema or t.parameters)
-    if config.skill is not None:
+    if config.skill is not None or config.rule_description is not None:
         inspected["skill_description"] = 1
     if config.system_prompt.strip():
         key = "instructions" if config.kind == "instructions" else "system_prompt"
@@ -458,6 +458,15 @@ def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, Sour
         text = config.skill.description
         if text.strip() and not is_localization_reference(text):
             line = config.skill.description_line
+            region = SourceRegion(line, line) if line >= 1 else None
+            segments.append(("skill", text, "skill.description", region))
+    elif config.rule_description is not None:
+        # A Cursor rule outside a selection definition path: its
+        # front-matter description is screened under the same location
+        # and calibration treatment as a skill description.
+        text = config.rule_description.description
+        if text.strip() and not is_localization_reference(text):
+            line = config.rule_description.description_line
             region = SourceRegion(line, line) if line >= 1 else None
             segments.append(("skill", text, "skill.description", region))
     for tool in config.tools:

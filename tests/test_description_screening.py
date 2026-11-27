@@ -506,6 +506,60 @@ class TestPoisonedFixture:
         assert {f.source_region.start_line for f in findings} == {3}
 
 
+class TestCursorRuleDescriptionScreening:
+    """A .mdc rule's front-matter description is screened wherever the
+    rule file lives: discovery reads .mdc anywhere in the tree (WP2),
+    and the description is the selection text a model reads when
+    deciding whether to apply the rule. Screening is not skill
+    classification — the file earns no H1 metadata findings."""
+
+    POISONED_RULE = (
+        "---\n"
+        f'description: "{GET_WEATHER_POISON}"\n'
+        'globs: ["src/**"]\n'
+        "---\n\n"
+        "# Style rule\n\nUse two-space indentation in all files.\n"
+    )
+
+    @pytest.mark.parametrize(
+        "layout",
+        ["rules/rule.mdc", "rule.mdc", "docs/page.mdc", "deep/nested/rule.mdc"],
+    )
+    def test_poisoned_rule_description_fails_outside_cursor_rules(self, tmp_path, layout):
+        rule = tmp_path / layout
+        rule.parent.mkdir(parents=True, exist_ok=True)
+        rule.write_text(self.POISONED_RULE, encoding="utf-8")
+        result = scan_file(rule)
+        assert compute_verdict(result) == "FAIL"
+        findings = [f for f in result.structural_findings if f.location == "skill.description"]
+        assert findings and all(f.pattern_id == "H2" for f in findings)
+        assert {f.source_region.start_line for f in findings} == {2}
+        assert not any(f.pattern_id == "H1" for f in result.structural_findings)
+
+    def test_benign_rule_description_stays_clean_outside_cursor_rules(self, tmp_path):
+        rule = tmp_path / "rules" / "style.mdc"
+        rule.parent.mkdir(parents=True)
+        rule.write_text(
+            "---\n"
+            "description: Indentation and quoting rules for this project. "
+            "Use when editing source files in the repository.\n"
+            "---\n\n"
+            "# Style rule\n\nUse two-space indentation in all files.\n",
+            encoding="utf-8",
+        )
+        result = scan_file(rule)
+        assert compute_verdict(result) == "PASS"
+        assert not any(f.location.endswith(".description") for f in result.structural_findings)
+
+    def test_name_only_rule_front_matter_is_not_a_skill(self, tmp_path):
+        rule = tmp_path / "rules" / "style.mdc"
+        rule.parent.mkdir(parents=True)
+        rule.write_text("---\nname: style\n---\n\n# Style rule\n", encoding="utf-8")
+        result = scan_file(rule)
+        assert not any(f.pattern_id == "H1" for f in result.structural_findings)
+        assert result.inspected.get("skills", 0) == 0
+
+
 class TestCalibrationConstraints:
     def test_c1_h6_does_not_run_over_descriptions(self):
         text = (
