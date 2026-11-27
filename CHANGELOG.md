@@ -25,6 +25,13 @@
   public collection keeps its 257 rules under `rules/`, and discovery
   previously found none of them.
 
+### Changed
+
+- The PyYAML requirement is now `>=6.0.3,<6.0.4`. PyYAML 6.0.4 changed
+  YAML merge-key semantics, composing a merge list second-wins where the
+  specification is first-wins; the requirement stays bounded until the
+  loader owns its merge semantics.
+
 ### Fixed
 
 - H4.5 judges whether a referenced path exists against the repository's

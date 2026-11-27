@@ -11,7 +11,7 @@ This reference describes the software contract, not a runtime-safety guarantee.
 
 ## Install
 
-Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3`.
+Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3,<6.0.4`.
 
 ```bash
 uvx lintlang scan AGENTS.md
