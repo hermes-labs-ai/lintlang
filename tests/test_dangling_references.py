@@ -404,6 +404,60 @@ def test_write_target_path_recorded_into_another_file_still_reports(tmp_path):
     assert h45(doc) == ["reference:src/ghost.ts"]
 
 
+def test_write_target_source_after_a_governed_destination_still_reports(tmp_path):
+    # The verb's destination is `src/summary.md`; `src/raw-data.json` is
+    # the source the summary is made from ("from the raw data in ..."),
+    # not a second write target. The last-preposition reach must not
+    # claim it through the already-governed destination.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the summary into `src/summary.md` from the raw data in `src/raw-data.json` at the end.\n",
+    )
+    assert h45(doc) == ["reference:src/raw-data.json"]
+
+
+def test_write_target_source_container_without_an_earlier_destination_still_reports(tmp_path):
+    # "from the raw data in `path`": the locative phrase makes the path
+    # the container the source lives in, not the verb's output.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the summary from the raw data in `src/raw-data.json` at the end.\n",
+    )
+    assert h45(doc) == ["reference:src/raw-data.json"]
+
+
+def test_write_target_directional_preposition_after_a_source_phrase_still_excused(tmp_path):
+    # Control: a directional preposition after a "from ..." phrase still
+    # names the destination the verb writes to.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the extract from the database into `src/extract.json` before the run.\n",
+    )
+    assert h45(doc) == []
+
+
+def test_write_target_locative_without_a_source_phrase_still_excused(tmp_path):
+    # Control: "save the output in `path`" — the locative governs the
+    # path directly when no source phrase intervenes.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the output in `src/output.md` before the run.\n",
+    )
+    assert h45(doc) == []
+
+
 def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
     # F1/P3: a referenced data file followed by a shell block - the block
     # holds commands, not the file's contents. (The yaml-fence control is

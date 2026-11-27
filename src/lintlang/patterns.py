@@ -857,7 +857,10 @@ _HYPOTHETICAL_LINE = re.compile(
 #   to `...`", "maintain `...`") and the sentence names no other
 #   destination for it, or the path ends its line and the contents it
 #   should hold follow in a fenced block of a plausible kind: the file
-#   is an output, not a lookup.
+#   is an output, not a lookup. Governance reaches the path only from
+#   the verb itself: a preposition whose phrase the verb already spent
+#   on an earlier object, or a locative opening a "from ..." source
+#   phrase, makes the path an input, not the target.
 # * illustrative: the sentence marks the path as one example among
 #   equivalents ("... or similar"), offers it as one of several locations
 #   for the same file (one path the tail of the other), or the section
@@ -877,6 +880,11 @@ _CREATION_VERB = re.compile(
     r"\b(?:save|write|record|maintain|create|generate|produce|store|output)\b", re.IGNORECASE
 )
 _GOVERNING_PREPOSITION = re.compile(r"\b(?:to|into|in|as|at)\b")
+_SOURCE_MARKER = re.compile(r"\bfrom\b", re.IGNORECASE)
+# Locative prepositions name the container a thing sits in; directional
+# ones (to / into / as) name where output goes. Only a locative claimed
+# through a "from ..." source phrase makes the path a source.
+_LOCATIVE_PREPOSITION = frozenset({"in", "at"})
 # All that may sit between a governing preposition and the path it
 # governs: whitespace, backticks, emphasis, and a colon ("save to: `x`").
 _PREPOSITION_GAP_GLUE = re.compile(r"^[\s`*_:(]*$")
@@ -1368,9 +1376,11 @@ def _is_named_context(
             preposition = None
             for candidate in _GOVERNING_PREPOSITION.finditer(between):
                 preposition = candidate
-            governed = preposition is not None and _PREPOSITION_GAP_GLUE.match(
-                between[preposition.end() :]
-            ) is not None
+            governed = (
+                preposition is not None
+                and _PREPOSITION_GAP_GLUE.match(between[preposition.end() :]) is not None
+                and not _governance_claimed_through_a_source(between, preposition)
+            )
         # A destination phrase right after the path ("record `x` in the
         # manifest") names the container the path's content is placed
         # into: the path is the input, not the target.
@@ -1420,6 +1430,33 @@ def _is_named_context(
             ):
                 return True
     return False
+
+
+def _governance_claimed_through_a_source(between: str, preposition: re.Match) -> bool:
+    """The last preposition does not reach back to the creation verb.
+
+    Two shapes break the reach. The verb already governed a backticked
+    object through an earlier preposition ("save the summary into
+    `src/summary.md` from the raw data in `src/raw-data.json`": the
+    summary file is the output; the later path is the source it is made
+    from). Or the preposition is a locative opening the container phrase
+    of a "from ..." source ("from the raw data in `src/raw-data.json`":
+    the path is where the source lives, not where output goes). A
+    directional preposition after a source phrase still names the
+    destination ("save the extract from the database into `out.json`").
+    """
+    head = between[: preposition.start()]
+    for span in _BACKTICK_SPAN.finditer(head):
+        before = head[: span.start()]
+        earlier = None
+        for candidate in _GOVERNING_PREPOSITION.finditer(before):
+            earlier = candidate
+        if earlier is not None and _PREPOSITION_GAP_GLUE.match(before[earlier.end() :]):
+            return True
+    return (
+        preposition.group(0).casefold() in _LOCATIVE_PREPOSITION
+        and _SOURCE_MARKER.search(head) is not None
+    )
 
 
 def _names_another_destination(suffix: str, token: str) -> bool:
