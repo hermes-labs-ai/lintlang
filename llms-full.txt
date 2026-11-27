@@ -61,10 +61,11 @@ lintlang init --github --path AGENTS.md
 
 `--discover [ROOT]` (default `.`) additionally scans every recognized
 agent-instruction file found anywhere under `ROOT`: `AGENTS.md`, `CLAUDE.md`,
-`GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`,
+`GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`, `.mcp.json`/`mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
-`.github/instructions/`, and `*.mdc` under `.cursor/rules/`, matched
-case-sensitively. Plain Markdown files kept in either directory are not
+`.github/instructions/`, and `*.mdc` (Cursor rules) anywhere in the tree,
+matched
+case-sensitively. Plain Markdown files kept in `.github/instructions/` are not
 instruction surfaces. Editor and host layouts that remain out of discovery are
 `.claude/agents` and `.windsurfrules`; pass such a file as an explicit
 argument. Explicit file

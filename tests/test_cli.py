@@ -872,6 +872,50 @@ class TestRepositoryDiscovery:
         assert exit_code == 1
         assert "Error:" in capsys.readouterr().err
 
+    def test_discover_scans_a_directory_holding_only_an_mcp_config(self, tmp_path, capsys):
+        """WP4: before this, `--discover` on such a directory reported
+        'matched no eligible input' and scanned nothing."""
+        config = {
+            "mcpServers": {
+                "weather": {
+                    "tools": [
+                        {
+                            "name": "get_weather",
+                            "description": "Get the current weather for a city.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {"city": {"type": "string"}},
+                                "required": ["city"],
+                            },
+                        }
+                    ]
+                }
+            }
+        }
+        (tmp_path / "mcp.json").write_text(json.dumps(config), encoding="utf-8")
+
+        exit_code = main(["scan", "--discover", str(tmp_path), "--format", "json"])
+
+        assert exit_code == 0
+        data = json.loads(capsys.readouterr().out)
+        assert [Path(item["file"]).name for item in data] == ["mcp.json"]
+        assert "verdict" in data[0]
+
+    def test_discover_scans_cursor_rules_kept_outside_cursor_rules(self, tmp_path, capsys):
+        """WP2: rule collections keep `.mdc` files under roots such as
+        `rules/`; discovery finds and scans them there too."""
+        rules = tmp_path / "rules"
+        rules.mkdir()
+        (rules / "style.mdc").write_text("You are an agent. Follow the steps.\n", encoding="utf-8")
+        (rules / "review.mdc").write_text("You are an agent. Follow the steps.\n", encoding="utf-8")
+        (rules / "notes.md").write_text("Some prose about the project.\n", encoding="utf-8")
+
+        exit_code = main(["scan", "--discover", str(tmp_path), "--format", "json"])
+
+        assert exit_code == 0
+        data = json.loads(capsys.readouterr().out)
+        assert sorted(Path(item["file"]).name for item in data) == ["review.mdc", "style.mdc"]
+
     def test_discover_with_no_recognized_files_is_an_empty_scan_error(self, tmp_path, capsys):
         (tmp_path / "README.md").write_text("# Readme\n", encoding="utf-8")
 

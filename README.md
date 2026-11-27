@@ -19,7 +19,7 @@
 
 LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs. Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files; tool descriptions are checked structurally.
 
-**Point it at a project directory.** LintLang finds supported agent-facing content inside the files you already use, and structurally lints MCP and function-tool definitions nested in JSON/YAML (note: `mcp.json` and `.mcp.json` are picked up by a directory scan or by name, not by `--discover`): parameter schemas, system prompts, messages, output contracts, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, and supported Python prompt code.
+**Point it at a project directory.** LintLang finds supported agent-facing content inside the files you already use, and structurally lints MCP and function-tool definitions nested in JSON/YAML (note: `mcp.json` and `.mcp.json` are picked up by a directory scan, by name, or by `--discover`): parameter schemas, system prompts, messages, output contracts, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, and supported Python prompt code.
 
 ```bash
 uvx lintlang scan .

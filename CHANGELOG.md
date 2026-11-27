@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Discovery (`--discover`, and the recognized-instruction definition the
+  pre-commit hook and integrations share) now recognizes `.mcp.json` and
+  `mcp.json` as instruction inputs, so an MCP configuration is scanned
+  without being named explicitly; a directory holding only an MCP
+  configuration no longer reports "matched no eligible input".
+- Discovery now recognizes Cursor rule files by their `.mdc` extension
+  anywhere in the tree, not only under `.cursor/rules/`. Rule collections
+  that keep the same files under other roots are now scanned: the largest
+  public collection keeps its 257 rules under `rules/`, and discovery
+  previously found none of them.
+
 ## [0.8.4] - 2026-11-25
 
 ### Fixed

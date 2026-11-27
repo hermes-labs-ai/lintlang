@@ -223,6 +223,8 @@ def test_init_github_candidate_order_covers_the_recognized_primitive():
         "agent.yml",
         "agent.json",
         "SKILL.md",
+        ".mcp.json",
+        "mcp.json",
     ]
     assert {candidate.as_posix() for candidate in DEFAULT_INPUT_ORDER} == (
         set(RECOGNIZED_INSTRUCTION_BASENAMES)

@@ -10,13 +10,19 @@ What is recognized
 Only exact, documented instruction surfaces:
 
 * root-or-nested basenames: ``AGENTS.md``, ``CLAUDE.md``, ``GEMINI.md``,
-  ``SKILL.md``, ``agent.yaml``, ``agent.yml``, ``agent.json``
+  ``SKILL.md``, ``agent.yaml``, ``agent.yml``, ``agent.json``,
+  ``.mcp.json``, ``mcp.json``
 * the two-segment layout ``.github/copilot-instructions.md``
 * ``*.instructions.md`` files directly or indirectly under a
   ``.github/instructions`` directory — the spelling the vendor documents for
   that layout, not every Markdown file that happens to live there
-* ``*.mdc`` files directly or indirectly under a ``.cursor/rules`` directory
-  — ordinary Markdown in that directory is not an instruction surface
+* ``*.mdc`` files anywhere in the tree — the Cursor rule extension.
+  Cursor's documented project layout keeps them under ``.cursor/rules``,
+  but rule collections keep the same files under other roots (the largest
+  public collection keeps its rules under ``rules/``), and the extension
+  is the documented spelling of a Cursor rule wherever the file is kept;
+  ordinary Markdown is not an instruction surface, a ``.mdc`` file is
+  one wherever it lives
 
 Case policy
 -----------
@@ -36,11 +42,10 @@ module never changes it.
 
 Editor and host boundaries
 --------------------------
-Cursor project rules are recognized when they use the documented ``.mdc``
-spelling under ``.cursor/rules``. Other editor and host layouts remain
-deliberately unrecognized: ``.claude/agents`` and ``.windsurfrules``. The
-Cursor rule decision is intentionally narrow: ordinary Markdown in that
-directory is not an instruction surface.
+Cursor project rules are recognized by their documented ``.mdc``
+extension, wherever in the tree they are kept. Other editor and host
+layouts remain deliberately unrecognized: ``.claude/agents`` and
+``.windsurfrules``.
 """
 
 from __future__ import annotations
@@ -71,6 +76,8 @@ RECOGNIZED_INSTRUCTION_BASENAMES = frozenset(
         "agent.yaml",
         "agent.yml",
         "agent.json",
+        ".mcp.json",
+        "mcp.json",
     }
 )
 
@@ -86,8 +93,10 @@ RECOGNIZED_INSTRUCTION_DIRECTORIES = frozenset({".github/instructions"})
 #: the layout documents.
 RECOGNIZED_INSTRUCTION_DIRECTORY_SUFFIXES = frozenset({".instructions.md"})
 
-#: Filename suffixes accepted recursively inside .cursor/rules.
-#: Cursor project rules use .mdc; ordinary Markdown stays out of discovery.
+#: Filename suffixes that name an instruction surface anywhere in the tree.
+#: Cursor project rules use .mdc, under ``.cursor/rules`` in a project and
+#: under other roots in rule collections; ordinary Markdown stays out of
+#: discovery, and a bare ``.mdc`` with no stem is not a rule file.
 RECOGNIZED_INSTRUCTION_CURSOR_RULE_SUFFIXES = frozenset({".mdc"})
 
 
@@ -144,18 +153,10 @@ def is_recognized_instruction_path(path: str | os.PathLike[str]) -> bool:
                 if ancestors[index : index + width] == directory:
                     return True
 
-    if any(
+    return any(
         len(name) > len(suffix) and name.endswith(suffix)
         for suffix in RECOGNIZED_INSTRUCTION_CURSOR_RULE_SUFFIXES
-    ):
-        directory = (".cursor", "rules")
-        ancestors = parts[:-1]
-        width = len(directory)
-        for index in range(len(ancestors) - width + 1):
-            if ancestors[index : index + width] == directory:
-                return True
-
-    return False
+    )
 
 
 def discover_instruction_files(

@@ -59,7 +59,8 @@ workflows from several guides. Inspect the authoritative
 
 Without `--path`, the initializer chooses the first existing candidate in this
 order: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
-`.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`.
+`.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`,
+`SKILL.md`, `.mcp.json`, `mcp.json`.
 It selects one target; it does not combine all detected instruction surfaces.
 
 Use `--path` when more than one candidate exists or when your repository uses a
