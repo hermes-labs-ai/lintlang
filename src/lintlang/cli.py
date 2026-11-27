@@ -348,6 +348,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # opposed to inputs the user named. The distinction decides whether a
     # per-file input error is fatal to the whole run (see the exit block).
     swept: set[str] = set()
+    # Explicit file inputs stay requested even when a directory scan also
+    # returns the same file. Resolve them the way the --discover guard does,
+    # before any directory merge can reclassify one as swept in.
+    requested_files: set[Path] = set()
+    for requested in args.files:
+        if requested == "-":
+            continue
+        try:
+            requested_files.add(Path(requested).resolve())
+        except OSError:
+            continue
 
     inputs = list(args.files)
     if args.discover is not None:
@@ -442,7 +453,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev
                 ]
                 results[fpath] = result
-                swept.add(fpath)
+                try:
+                    resolved_fpath = Path(fpath).resolve()
+                except OSError:
+                    resolved_fpath = Path(fpath)
+                if resolved_fpath not in requested_files:
+                    swept.add(fpath)
             continue
 
         try:

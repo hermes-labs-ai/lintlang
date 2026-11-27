@@ -699,6 +699,42 @@ class TestCLI:
         assert exit_code == 1
         assert not baseline.exists()
 
+    def test_named_parse_error_remains_fatal_when_named_before_its_directory(self, tmp_path, capsys):
+        """Naming a malformed file explicitly keeps its input error fatal even
+        when a directory input also sweeps that same file in."""
+        valid = tmp_path / "valid.yaml"
+        valid.write_text("system_prompt: You are helpful.")
+        malformed = tmp_path / "broken.json"
+        malformed.write_text('{"system_prompt": "unterminated"')
+
+        exit_code = main(["scan", str(malformed), str(tmp_path), "--format", "json"])
+
+        assert exit_code == 1
+        captured = capsys.readouterr()
+        data = json.loads(captured.out)
+        by_file = {item["file"]: item for item in data}
+        assert by_file[str(valid)]["verdict"] == "PASS"
+        assert by_file[str(malformed)]["verdict"] == "ERROR"
+        assert "Failed to parse" in by_file[str(malformed)]["input_error"]
+
+    def test_named_parse_error_remains_fatal_when_named_after_its_directory(self, tmp_path, capsys):
+        """Argument order must not change an explicitly named file's status:
+        naming it after its directory still keeps its input error fatal."""
+        valid = tmp_path / "valid.yaml"
+        valid.write_text("system_prompt: You are helpful.")
+        malformed = tmp_path / "broken.json"
+        malformed.write_text('{"system_prompt": "unterminated"')
+
+        exit_code = main(["scan", str(tmp_path), str(malformed), "--format", "json"])
+
+        assert exit_code == 1
+        captured = capsys.readouterr()
+        data = json.loads(captured.out)
+        by_file = {item["file"]: item for item in data}
+        assert by_file[str(valid)]["verdict"] == "PASS"
+        assert by_file[str(malformed)]["verdict"] == "ERROR"
+        assert "Failed to parse" in by_file[str(malformed)]["input_error"]
+
     def test_min_severity_filter(self, capsys):
         exit_code = main(
             [
