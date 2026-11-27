@@ -515,6 +515,51 @@ def test_write_target_source_after_a_comma_still_reports(tmp_path):
     assert h45(doc) == ["reference:src/raw-data.json"]
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # Round-3 reproductions: a "from ..." phrase belonging to the
+        # judged conjunct itself, to a completed earlier adjunct, or
+        # to a parenthetical intervenes before a coordinated
+        # destination. The judged preposition is directional, so the
+        # path is a destination of the verb, not part of the source.
+        "Save the report to `src/report.md` and the extract from the archive to `src/extract.json`.",
+        "Save the report to `src/report.md` and the extract from the archive into `src/extract.json`.",
+        "Save the summary into `src/summary.md` from the raw data and the index to `src/index.md`.",
+        "Save the summary into `src/summary.md` from the raw data, the index to `src/index.md`.",
+        "Save the log to `src/run.log` (exported from the console) and the report to `src/report.md`.",
+    ],
+)
+def test_write_target_directional_destination_after_an_intervening_source_still_excused(tmp_path, sentence):
+    # Only a locative phrase can sit inside a source phrase ("from
+    # the raw data in `path`"); a directional phrase after any
+    # "from ..." names a further destination of the verb, so an
+    # intervening source marker does not spend its governance.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(repo / "AGENTS.md", sentence + "\n")
+    assert h45(doc) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # The from-phrase is closed by its own backticked object
+        # before the destination's preposition: the source still
+        # reports, the directional destination is excused.
+        "Save the report to `src/report.md` and the extract from `src/archive.json` to `src/extract.json`.",
+        "Save the report to `src/report.md` and the extract from `src/archive.json` into `src/extract.json`.",
+    ],
+)
+def test_write_target_source_closed_by_its_object_still_reports(tmp_path, sentence):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(repo / "AGENTS.md", sentence + "\n")
+    assert h45(doc) == ["reference:src/archive.json"]
+
+
 def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
     # F1/P3: a referenced data file followed by a shell block - the block
     # holds commands, not the file's contents. (The yaml-fence control is
