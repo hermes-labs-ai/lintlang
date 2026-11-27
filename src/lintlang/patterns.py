@@ -922,11 +922,14 @@ _VARIANT_EQUIVALENCE = re.compile(
 )
 _VARIANT_JOINER = re.compile(r"\b(?:or|either)\b", re.IGNORECASE)
 # What may remain of a mention line, once its spans are removed, for the
-# line to count as a bare offer: a list marker, an offer verb, a
-# sequencing word, and glue. Anything more predicates something about
-# the file the line mentions.
+# line to count as a bare offer: a list marker, a sequencing word, an
+# offer verb, a sequencing word, and glue - the sequencing word may sit
+# on either side of the verb ("Check `X` first." and "Then check `X`."
+# are the same offer). Anything more - prose about the file, or about
+# the step around it - means the line is not a bare offer.
 _VARIANT_BARE_OFFER = re.compile(
     r"^[\s`*_>+\-]*(?:\d{1,3}[.)])?[\s`*_]*"
+    r"(?:(?:first|then|next|also|instead)\b[\s`*_]*,?[\s`*_]*)?"
     r"(?:(?:check|see|look\s+for|try|use|refer\s+to|consult|read|open)\b)?"
     r"[\s`*_]*(?:(?:first|then|next|also|instead)\b)?"
     r"[\s`*_:.()\-]*$",
@@ -1265,15 +1268,19 @@ def _mention_line(block: str, start: int, end: int) -> str:
 
 
 def _variant_offer_line(line: str, token: str, other: str) -> bool:
-    """One mention line offering a spelling without predicating its file.
+    """One mention line offering a spelling as a bare offer.
 
     The line qualifies when it states the two spellings are equivalent,
     when it joins them with "or" on the line itself (and does not also
     distinguish them), or when nothing remains of it once its spans are
-    removed but an offer verb and glue: "- Check
-    `.github/pull_request_template.md`" offers a spelling, while "GitHub
-    renders `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync"
-    says what that spelling's file is - a distinction, not an offer.
+    removed but a list marker, sequencing words, an offer verb, and
+    glue: "- Check `.github/pull_request_template.md`" offers a
+    spelling, while "GitHub renders
+    `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync" says what
+    that spelling's file is - a distinction, not an offer. The grammar
+    is closed, so any other extra prose defeats the line the same way,
+    whether it is about the file or about the step around it ("Check
+    `X` before drafting the description." is not a bare offer either).
     """
     if _VARIANT_EQUIVALENCE.search(line):
         return True
@@ -1298,10 +1305,11 @@ def _co_listed_variant(block: str, token: str) -> str | None:
     the casings count as variants only when the document affirmatively
     offers them as alternatives for one file - every mention line of
     either spelling is an offer line (see _variant_offer_line). A
-    mention line that says anything more about one spelling's file -
-    what it is, where it comes from, who owns it, whether to edit it -
-    treats the spellings as two files, and the missing one is dangling
-    however the other is spelled.
+    mention line carrying anything beyond the offer grammar - about
+    one spelling's file (what it is, where it comes from, who owns it,
+    whether to edit it) or about the step around it - is not an offer
+    line, and the missing spelling is dangling however the other is
+    spelled.
     """
     mentions: dict[str, list[str]] = {}
     for match in _PATH_CANDIDATE.finditer(block):
