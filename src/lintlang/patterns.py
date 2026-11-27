@@ -862,11 +862,13 @@ _HYPOTHETICAL_LINE = re.compile(
 #   `...`"); governance fails to reach the path only through a source
 #   phrase the path itself sits inside: an earlier governed object
 #   followed by an intervening "from ..." phrase that the path's
-#   locative phrase completes, or a locative opening a "from ..."
-#   source phrase that no backticked object has already closed, makes
-#   the path an input, not the target. A directional phrase after a
-#   source phrase is a further destination of the verb, never part
-#   of the source.
+#   locative phrase completes (the phrase must still be open at the
+#   path - one closed by its own backticked object, or shut inside
+#   a parenthetical, holds nothing after it), or a locative opening
+#   a "from ..." source phrase that no backticked object has already
+#   closed, makes the path an input, not the target. A directional
+#   phrase after a source phrase is a further destination of the
+#   verb, never part of the source.
 # * illustrative: the sentence marks the path as one example among
 #   equivalents ("... or similar"), offers it as one of several locations
 #   for the same file (one path the tail of the other), or the section
@@ -1465,7 +1467,14 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
     completed adjunct on an earlier conjunct ("save the report to
     `a.md` and the extract from the archive to `b.json`", "save the
     extract from the database into `out.json`") - so an intervening
-    "from ..." never claims a directional path.
+    "from ..." never claims a directional path. Inside the locative
+    half of the first shape the intervening phrase must likewise
+    still be open at the path: the phrase nearest the path decides,
+    and one saturated by its own backticked object ("... and the
+    extract from `src/archive.json` in `src/extract.json`") or shut
+    inside a parenthetical ("... (exported from the console) and
+    the report in `src/report.md`") cannot contain it, so the
+    locative after it names the destination there too.
     """
     head = between[: preposition.start()]
     if preposition.group(0).casefold() in _LOCATIVE_PREPOSITION:
@@ -1485,9 +1494,22 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
             # phrase can do that, so a directional path after any
             # "from ..." - saturated, parenthetical, or a completed
             # adjunct on an earlier conjunct - is a destination the
-            # verb still governs, never part of the source.
-            if _SOURCE_MARKER.search(head, span.end()):
-                return True
+            # verb still governs, never part of the source. Inside
+            # the locative half the intervening phrase must also be
+            # one that can still contain the path: the source phrase
+            # nearest the path (the last "from ..." after the spent
+            # object, the same phrase branch B below selects) decides,
+            # and a phrase already closed by its own backticked
+            # object, or confined to a parenthetical that closes
+            # before the path's preposition, cannot contain it - the
+            # locative after either names the destination, and branch
+            # B does not re-claim the path through the same
+            # disqualified phrase.
+            source = None
+            for candidate in _SOURCE_MARKER.finditer(head, span.end()):
+                source = candidate
+            if source is not None:
+                return _source_phrase_can_contain(head, source)
     if preposition.group(0).casefold() not in _LOCATIVE_PREPOSITION:
         return False
     source = None
@@ -1499,6 +1521,36 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
     # saturated: a locative after it names the verb's destination,
     # not the source's container.
     return not any(span.start() > source.start() for span in _BACKTICK_SPAN.finditer(head))
+
+
+def _source_phrase_can_contain(head: str, source: re.Match) -> bool:
+    """The source phrase at `source` can still hold the judged path.
+
+    Two shapes close a "from ..." phrase before the path's locative
+    phrase, so the locative names the verb's destination instead.
+    Saturation is branch B's doctrine, mirrored exactly: a phrase
+    already closed by its own backticked object is spent ("save the
+    extract from `src/archive.json` in `src/extract.json`"). And a
+    phrase inside parentheses that close before the path's
+    preposition is an aside on another conjunct ("save the log to
+    `...` (exported from the console) and the report in `...`"); a
+    parenthetical still open at the preposition can contain the
+    path.
+    """
+    if any(span.start() > source.start() for span in _BACKTICK_SPAN.finditer(head)):
+        return False
+    depth = head[: source.start()].count("(") - head[: source.start()].count(")")
+    if depth <= 0:
+        return True
+    floor = depth
+    for char in head[source.start() :]:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < floor:
+                return False
+    return True
 
 
 def _names_another_destination(suffix: str, token: str) -> bool:

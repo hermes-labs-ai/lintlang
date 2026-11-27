@@ -560,6 +560,37 @@ def test_write_target_source_closed_by_its_object_still_reports(tmp_path, senten
     assert h45(doc) == ["reference:src/archive.json"]
 
 
+def test_write_target_locative_destination_after_a_saturated_intervening_source_still_excused(tmp_path):
+    # Round 4: the intervening "from ..." phrase is already closed by
+    # its own backticked object (`src/archive.json`, which still
+    # reports as a dangling source) before the judged locative, so it
+    # cannot contain the judged path; the locative names the second
+    # conjunct's destination, not the source's container.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the report to `src/report.md` and the extract from `src/archive.json` in `src/extract.json`.\n",
+    )
+    assert h45(doc) == ["reference:src/archive.json"]
+
+
+def test_write_target_locative_destination_after_a_parenthetical_source_still_excused(tmp_path):
+    # Round 4: the only "from ..." sits inside a parenthetical on the
+    # first conjunct that closes before the judged locative; it
+    # claims nothing about the second conjunct, whose locative names
+    # the verb's destination.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the log to `src/run.log` (exported from the console) and the report in `src/report.md`.\n",
+    )
+    assert h45(doc) == []
+
+
 def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
     # F1/P3: a referenced data file followed by a shell block - the block
     # holds commands, not the file's contents. (The yaml-fence control is
