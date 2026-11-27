@@ -368,3 +368,129 @@ def test_samples_h45_context_fixture():
     fixture = Path(__file__).parent.parent / "samples" / "h45-context"
     assert h45(fixture / "AGENTS.md") == ["reference:src/ghost.ts"]
     assert h45(fixture / "skills" / "main" / "SKILL.md") == []
+
+
+# ---------------------------------------------------------------------------
+# Review narrowing (WP1-REVIEW F1-F5): each class stops at its own stated
+# definition. The references below wear a class's clothing but are genuinely
+# dangling, so they keep reporting; the class-shaped controls above keep
+# resolving.
+# ---------------------------------------------------------------------------
+
+
+def test_write_target_preposition_governing_another_object_still_reports(tmp_path):
+    # F1/P1: "to" governs "the team channel"; the path is an attachment (a
+    # read) in the next clause, not the write target.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the quarterly summary to the team channel, then attach `src/missing.ts` for reference.\n",
+    )
+    assert h45(doc) == ["reference:src/missing.ts"]
+
+
+def test_write_target_path_recorded_into_another_file_still_reports(tmp_path):
+    # F1/P2: the manifest is what gets written; the path is the input being
+    # recorded into it, so the sentence names a different destination.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Record `src/ghost.ts` in the manifest before the migration runs.\n",
+    )
+    assert h45(doc) == ["reference:src/ghost.ts"]
+
+
+def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
+    # F1/P3: a referenced data file followed by a shell block - the block
+    # holds commands, not the file's contents. (The yaml-fence control is
+    # test_write_target_contents_follow_in_a_fence.)
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "config").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "The parser reads its grammar from `config/grammar.yml`:\n\n```bash\n./scripts/rebuild.sh\n```\n",
+    )
+    assert h45(doc) == ["reference:config/grammar.yml"]
+
+
+def test_cross_skill_bare_word_without_attribution_still_reports(tmp_path):
+    # F2/P5: `test` is a harness name in this sentence, not an attribution;
+    # that a sibling directory shares the word does not resolve the path.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / "skills" / "test" / "sections" / "fixtures.md")
+    (repo / "skills" / "alpha" / "sections").mkdir(parents=True)
+    doc = write(
+        repo / "skills" / "alpha" / "SKILL.md",
+        "Run the `test` harness first, then follow `sections/fixtures.md` step by step.\n",
+    )
+    assert h45(doc) == ["reference:sections/fixtures.md"]
+
+
+def test_illustrative_fetch_does_not_cover_a_vendored_copy_with_the_same_basename(tmp_path):
+    # F3/P4: the section fetches docs/remote-guide.md from a parameterised
+    # remote; the vendored local copy is a different path the fetch branch
+    # never named, and it is genuinely missing.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+    (repo / "vendor").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "### Mirroring reference files\n\n"
+        "Use `get_file_contents` to fetch `docs/remote-guide.md` from `{owner}/{repo}` at runtime.\n\n"
+        "Our vendored copy lives at `vendor/remote-guide.md` and loads at startup.\n",
+    )
+    assert h45(doc) == ["reference:vendor/remote-guide.md"]
+
+
+def test_illustrative_alternative_locations_must_be_homes_for_the_same_file(tmp_path):
+    # F3/P12: same basename and an "or", but two distinct files in two
+    # distinct directories, both required - neither is a home of the other.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "env" / "prod").mkdir(parents=True)
+    (repo / "env" / "staging").mkdir(parents=True)
+    doc = write(
+        repo / "AGENTS.md",
+        "Load `env/prod/settings.json` or `env/staging/settings.json`; "
+        "both files are required, one per environment.\n",
+    )
+    assert h45(doc) == ["reference:env/prod/settings.json", "reference:env/staging/settings.json"]
+
+
+def test_subproject_base_does_not_resolve_an_unrelated_reference_from_a_grandparent(tmp_path):
+    # F4/P11: the document names tools/ci/docker/ for image work; ci/run.sh
+    # shares no tail with the named directory, so the grandparent base
+    # `tools` must not resolve it.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "tools" / "ci" / "docker").mkdir(parents=True)
+    write(repo / "tools" / "ci" / "run.sh")
+    (repo / "ci").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Work inside `tools/ci/docker/` when changing the image build.\n"
+        "The pipeline entry point is `ci/run.sh`.\n",
+    )
+    assert h45(doc) == ["reference:ci/run.sh"]
+
+
+def test_variant_branch_casings_the_prose_distinguishes_still_report(tmp_path):
+    # F5/P6: the document itself assigns the two casings different roles
+    # (the one to edit vs the legacy uppercase copy), so they are not
+    # interchangeable host spellings of one file.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Always edit `.github/pull_request_template.md` when a new check is added.\n"
+        "- The uppercase `.github/PULL_REQUEST_TEMPLATE.md` is a legacy copy kept for GitHub compatibility.\n",
+    )
+    assert h45(doc) == ["reference:.github/pull_request_template.md"]
