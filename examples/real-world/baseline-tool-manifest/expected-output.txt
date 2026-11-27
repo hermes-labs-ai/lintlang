@@ -4,7 +4,7 @@ $ lintlang scan input.json --fail-on review
   input.json
   ──────────────────────────────────────────────────
 
-  ⚠️ REVIEW — 18 MEDIUM
+  ⚠️ REVIEW — 18 MEDIUM, 1 LOW
   Inspected: 15 tools (15 described, 15 with a schema)
   Confidence: LOW (65% coverage proxy; low <75%)
     Primary driver: Prompt-like framing was not detected in the text. (-25 percentage points)
@@ -37,6 +37,13 @@ $ lintlang scan input.json --fail-on review
 
     + 13 more H3 [MEDIUM] tool:get_structured_summary.parameters.session_id, tool:semantic_search.parameters.query, tool:semantic_search.parameters.scope_type, tool:semantic_search.parameters.scope_id, tool:create_workspace.parameters.name, tool:create_workspace.parameters.description, ...
       (--show-all lists every finding)
+
+  H5: Implicit Instruction Failure
+
+    - [LOW] input.json:55  tool:semantic_search_session.description
+      Ambiguous conditional: 'if needed'
+      Evidence: "on (auto-vectorizes if needed)"
+      → Make it procedural. Instead of 'be concise', specify 'Respond in 2-3 sentences maximum'. Instead of 'as needed', specify the exact condition.
 
   ──────────────────────────────────────────────────
   lintlang v0.8.1 | H1-H7 structural analysis | Zero LLM calls
@@ -51,7 +58,7 @@ $ lintlang scan input.json --write-baseline .lintlang-baseline.json
   input.json
   ──────────────────────────────────────────────────
 
-  ⚠️ REVIEW — 18 MEDIUM
+  ⚠️ REVIEW — 18 MEDIUM, 1 LOW
   Inspected: 15 tools (15 described, 15 with a schema)
   Confidence: LOW (65% coverage proxy; low <75%)
     Primary driver: Prompt-like framing was not detected in the text. (-25 percentage points)
@@ -85,10 +92,17 @@ $ lintlang scan input.json --write-baseline .lintlang-baseline.json
     + 13 more H3 [MEDIUM] tool:get_structured_summary.parameters.session_id, tool:semantic_search.parameters.query, tool:semantic_search.parameters.scope_type, tool:semantic_search.parameters.scope_id, tool:create_workspace.parameters.name, tool:create_workspace.parameters.description, ...
       (--show-all lists every finding)
 
+  H5: Implicit Instruction Failure
+
+    - [LOW] input.json:55  tool:semantic_search_session.description
+      Ambiguous conditional: 'if needed'
+      Evidence: "on (auto-vectorizes if needed)"
+      → Make it procedural. Instead of 'be concise', specify 'Respond in 2-3 sentences maximum'. Instead of 'as needed', specify the exact condition.
+
   ──────────────────────────────────────────────────
   lintlang v0.8.1 | H1-H7 structural analysis | Zero LLM calls
 
-Baseline written to .lintlang-baseline.json: 18 finding(s). Review before committing.
+Baseline written to .lintlang-baseline.json: 19 finding(s). Review before committing.
 [exit 0]
 
 $ lintlang scan input.json --baseline .lintlang-baseline.json --fail-on review
@@ -105,7 +119,7 @@ $ lintlang scan input.json --baseline .lintlang-baseline.json --fail-on review
     Driver: No user-input or untrusted-input boundary language was detected. (-10 percentage points)
       If these instructions govern user-controlled content, describe that boundary explicitly; otherwise no change is implied.
     HERM confidence is a heuristic coverage label, not a statistical probability, finding-certainty estimate, or structural PASS/REVIEW/FAIL verdict.
-  Baseline: 18 recorded finding(s) acknowledged; verdict covers remaining findings.
+  Baseline: 19 recorded finding(s) acknowledged; verdict covers remaining findings.
 
   No structural issues found.
 

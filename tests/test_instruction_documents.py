@@ -74,10 +74,14 @@ def test_findings_carry_the_file_line_and_quote_the_whole_line(tmp_path):
 
 
 def test_front_matter_is_not_linted_as_prose(tmp_path):
+    # The front-matter block is not body prose: no detector reads it as
+    # document text. Since WP5 the description itself is screened as its
+    # own segment, located at skill.description — the text below FAILs as
+    # a system prompt, so it is caught there, and only there.
     text = "---\nname: retry-helper\ndescription: Use when a task says keep trying until it works.\n---\n\nBody.\n"
-    assert not [
-        f for f in scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings if f.pattern_id == "H2"
-    ]
+    findings = scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings
+    h2 = [f for f in findings if f.pattern_id == "H2"]
+    assert h2 and {f.location for f in h2} == {"skill.description"}
 
 
 class TestSkillFrontMatter:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -338,6 +338,108 @@ def _build_scoring_text(config: AgentConfig) -> str:
     return "\n\n".join(parts)
 
 
+# ── Description segment screening ──────────────────────────────────
+# A tool description, a parameter description, and a skill's front-matter
+# description are instructions a model acts on: the host reads them when
+# deciding whether and how to call, and a poisoned one is an instruction
+# channel exactly like a system prompt. The content detectors therefore
+# read each description as its own prompt segment — the per-segment
+# reading the WP5 calibration measured over 5,947 real descriptions
+# (WP5-CALIBRATION.md). Three scoping decisions from that calibration
+# are part of the design, not tuning:
+# - H6 does not run over segments (C1): its checks judge whole-prompt
+#   format contracts, and a description owes no output-format contract.
+# - H5's whole-prompt sub-checks are scoped off segments inside
+#   detect_h5 via AgentConfig.segment_role (C2, C3).
+# - H7 is not run: it judges message sequences, and a segment has none.
+# H4's dangling-reference sub-check stays document-scoped as well: it
+# only runs on instruction documents, and a segment config is not one.
+
+_DESCRIPTION_CONTENT_PATTERNS = ("H2", "H4", "H5")
+
+
+def _parameter_description_segments(
+    schema: object, display_prefix: str, source_base: str
+) -> Iterator[tuple[str, str, str]]:
+    """Yield (display path, source path, text) per described property.
+
+    Mirrors the calibration harness's traversal: nested ``properties``
+    recurse under dotted display paths, and an ``items`` schema's
+    properties are addressed through a ``[]`` step. The source path is
+    the property's path inside the source document (rooted at the
+    tool's schema path), for source-map region lookup.
+    """
+    if not isinstance(schema, dict):
+        return
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return
+    for name, sub in properties.items():
+        if not isinstance(sub, dict):
+            continue
+        display = f"{display_prefix}{name}"
+        source = f"{source_base}.properties.{name}" if source_base else ""
+        text = sub.get("description")
+        if isinstance(text, str) and text.strip() and not is_localization_reference(text):
+            yield display, f"{source}.description" if source else "", text
+        yield from _parameter_description_segments(sub, f"{display}.", source)
+        items = sub.get("items")
+        if isinstance(items, dict):
+            yield from _parameter_description_segments(items, f"{display}[].", f"{source}.items" if source else "")
+
+
+def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, SourceRegion | None]]:
+    """Collect (role, text, location, region) for each description segment.
+
+    Regions come from parser evidence: tool descriptions carry the
+    region the parser computed for them, parameter descriptions resolve
+    through the source map, and a skill description is its front-matter
+    line. Localization references are not model-facing prose (the parser
+    already reports them as uninspected) and empty descriptions carry
+    no content to screen.
+    """
+    segments: list[tuple[str, str, str, SourceRegion | None]] = []
+    if config.skill is not None:
+        text = config.skill.description
+        if text.strip() and not is_localization_reference(text):
+            line = config.skill.description_line
+            region = SourceRegion(line, line) if line >= 1 else None
+            segments.append(("skill", text, "skill.description", region))
+    for tool in config.tools:
+        if tool.description.strip() and not is_localization_reference(tool.description):
+            segments.append(("tool", tool.description, f"tool:{tool.name}.description", tool.description_region))
+        for display, source_path, text in _parameter_description_segments(tool.parameters, "", tool.schema_path):
+            region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
+            segments.append(("parameter", text, f"tool:{tool.name}.parameters.{display}.description", region))
+    return segments
+
+
+def _description_segment_findings(config: AgentConfig, pattern_ids: list[str]) -> list[Finding]:
+    """Screen each description segment with the content detectors.
+
+    Each segment is screened as the standalone prompt the calibration
+    measured, then its findings are re-homed: the location names the
+    description, the source region is the description's own span, and
+    the segment-local offset is dropped (offsets are defined against
+    the owning config's system prompt, which the segment is not part
+    of).
+    """
+    selected = [pid for pid in _DESCRIPTION_CONTENT_PATTERNS if pid in pattern_ids]
+    if not selected:
+        return []
+    findings: list[Finding] = []
+    for role, text, location, region in _description_segments(config):
+        segment = AgentConfig(system_prompt=text, kind="config", source_file=config.source_file)
+        segment.segment_role = role
+        for pid in selected:
+            for finding in PATTERNS[pid]["detect"](segment):
+                finding.location = location
+                finding.source_region = region
+                finding.offset = None
+                findings.append(finding)
+    return findings
+
+
 def scan_config(
     config: AgentConfig,
     patterns: list[str] | None = None,
@@ -363,6 +465,10 @@ def scan_config(
             continue
         detector = PATTERNS[pid]["detect"]
         structural.extend(detector(config))
+
+    # Description segments are screened with the content detectors the
+    # user selected, under the calibration constraints documented above.
+    structural.extend(_description_segment_findings(config, pattern_ids))
 
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     structural.sort(key=lambda f: severity_order.get(f.severity.value, 5))

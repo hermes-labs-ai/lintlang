@@ -2008,6 +2008,13 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
     # Vague qualifiers (deduplicate identical matched text)
     seen_vague: set[str] = set()
     for pattern, category in VAGUE_QUALIFIERS:
+        # On a parameter description, "if needed" / "as needed" state the
+        # parameter's own optionality — the correct semantics, not an
+        # ambiguous instruction (WP5 calibration constraint C3: every such
+        # finding on real parameter prose was a false positive). The check
+        # stays live on prompts and on tool/skill descriptions.
+        if getattr(config, "segment_role", "") == "parameter" and category.startswith("Ambiguous conditional"):
+            continue
         matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
         for match in matches:
             if not _is_direct_match(scope, match.start(), match.end()):
@@ -2040,7 +2047,14 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
     instruction_count = (
         len(re.findall(r"[.!?]\s+[A-Z]", prompt)) + prompt.count("\n-") + prompt.count("\n*") + prompt.count("\n1")
     )
-    if is_chat_prompt and instruction_count > 10 and not has_priority:
+    # The count is a property of a whole prompt: it asks whether ONE set of
+    # instructions, read together, orders its own priorities. A description
+    # segment is not that set — a long tool description full of usage prose
+    # has nothing to priority-order against, and the WP5 calibration measured
+    # this sub-check producing only false positives on real descriptions
+    # (constraint C2). It stays off segments; the pattern checks above and
+    # below still read them.
+    if is_chat_prompt and not getattr(config, "segment_role", "") and instruction_count > 10 and not has_priority:
         findings.append(
             Finding(
                 pattern_id="H5",

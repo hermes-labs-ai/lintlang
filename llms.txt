@@ -9,7 +9,7 @@ Use this repo when you need to:
 - scan `.py` files for embedded prompts and uncalibrated thresholds (P1/P2 detectors)
 - preflight one present instruction plus explicit typed context before a host sends it
 
-Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files; tool descriptions are checked structurally.
+Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files, and over tool, parameter, and skill descriptions, each screened as its own segment; tool definitions are also checked structurally.
 
 Primary CLI:
 - `lintlang scan <file-or-dir>`

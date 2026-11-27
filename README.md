@@ -17,7 +17,7 @@
 
 </div>
 
-LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs. Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files; tool descriptions are checked structurally.
+LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs. Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files, and over tool, parameter, and skill descriptions, each screened as its own segment; tool definitions are also checked structurally.
 
 **Point it at a project directory.** LintLang finds supported agent-facing content inside the files you already use, and structurally lints MCP and function-tool definitions nested in JSON/YAML (note: `mcp.json` and `.mcp.json` are picked up by a directory scan, by name, or by `--discover`): parameter schemas, system prompts, messages, output contracts, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, and supported Python prompt code.
 
@@ -55,7 +55,7 @@ Below, by contrast, is unedited terminal output on a bundled fixture: two of the
 ## How LintLang differs
 
 - **From LLM-as-judge reviewers:** no model calls and no network access during a scan. `pyyaml` is the only runtime dependency, and the test suite runs the CLI with outbound sockets disabled (`tests/test_first_run_recipe.py`). Findings and verdicts are deterministic: the same tree produces byte-identical JSON and SARIF (`tests/test_sarif.py`); only the terminal summary's elapsed time varies. That is what lets it gate CI.
-- **From generic linters:** agent-aware. It reads system prompts and `SKILL.md` bodies as instructions a model will act on, and it structurally lints tool descriptions, MCP definitions, and parameter schemas — clarity, duplication, and agreement with the schema. Instruction-content screening does not yet run over tool descriptions.
+- **From generic linters:** agent-aware. It reads system prompts and `SKILL.md` bodies as instructions a model will act on, and it structurally lints tool descriptions, MCP definitions, and parameter schemas — clarity, duplication, and agreement with the schema. Instruction-content screening also runs over tool, parameter, and skill descriptions, each read as its own segment.
 - Every finding names the file and proposes a specific fix, and cites the line wherever the parser can justify one. LintLang never invents line numbers.
 
 ## What LintLang catches

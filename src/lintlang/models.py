@@ -130,6 +130,13 @@ class AgentConfig:
         self.message_paths: list[str] = []
         self.message_collection_path: str = ""
         self.schema_paths: list[str] = []
+        # Set only on the throwaway configs the scanner builds to screen one
+        # description segment ("tool", "parameter", or "skill"); empty for a
+        # config's own prompt. Content detectors consult it to scope
+        # prompt-level sub-checks off description segments — a description is
+        # not a whole prompt, and checks that judge whole-prompt shape
+        # (instruction counts, priority ordering) are category errors there.
+        self.segment_role: str = ""
 
 
 @dataclass
