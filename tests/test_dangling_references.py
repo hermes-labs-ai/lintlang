@@ -494,3 +494,51 @@ def test_variant_branch_casings_the_prose_distinguishes_still_report(tmp_path):
         "- The uppercase `.github/PULL_REQUEST_TEMPLATE.md` is a legacy copy kept for GitHub compatibility.\n",
     )
     assert h45(doc) == ["reference:.github/pull_request_template.md"]
+
+
+def test_variant_branch_rendered_counterpart_still_report(tmp_path):
+    # F5/V9: the distinction is functional, not lexical - the uppercase
+    # file is a rendered artifact the reader must not edit, so no casing
+    # vocabulary appears. Co-listing alone is not equivalence: with the
+    # default inverted, a mention line that predicates anything about
+    # one spelling's file defeats the variant class.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Always edit `.github/pull_request_template.md` when a new check is added.\n"
+        "- GitHub renders `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync; do not edit it directly.\n",
+    )
+    assert h45(doc) == ["reference:.github/pull_request_template.md"]
+
+
+def test_variant_branch_separate_file_other_owner_still_report(tmp_path):
+    # F5/V10: the uppercase file is a separate file with its own owner.
+    # As in V9, nothing names a casing; the mention line predicates the
+    # file (separateness, ownership), which is a distinction, not an
+    # offer of an alternative spelling.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Always edit `.github/pull_request_template.md` when a new check is added.\n"
+        "- `.github/PULL_REQUEST_TEMPLATE.md` is a separate file owned by the docs team.\n",
+    )
+    assert h45(doc) == ["reference:.github/pull_request_template.md"]
+
+
+def test_variant_branch_or_joined_spellings_stay_variants(tmp_path):
+    # Pin for the inverted default's affirmative signal: the two
+    # spellings joined by "or" on one line are offered as alternatives
+    # for the same lookup, so the missing one stays excused. (Passes on
+    # the pre-inversion build too - it pins the signal, not the fix.)
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "pull_request_template.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Check `.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE.md` before drafting the description.\n",
+    )
+    assert h45(doc) == []
