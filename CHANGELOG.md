@@ -4,6 +4,21 @@
 
 ### Fixed
 
+- H4.5 judges whether a referenced path exists against the repository's
+  tracked tree when git can list it, not only against the files a partial
+  checkout (sparse clone, CI export) materialised on disk, so a tracked
+  file the checkout never wrote out is no longer reported missing. When
+  the tracked tree cannot be listed, the finding says the path "is not
+  present in this checkout" rather than claiming it does not exist.
+- H4.5 no longer reports a referenced path when the document itself
+  supplies where it resolves or why it is not a lookup: a working
+  directory the document names, a sibling skill the sentence attributes
+  the path to, a creation verb that makes the path an output (including a
+  path whose contents follow in a fenced block), an example marker or an
+  "or similar" hedge in the sentence, several locations offered for one
+  file, a path the section fetches from a parameterised remote
+  repository, or the same path listed in two casings where one exists.
+  References in none of these classes report exactly as before.
 - H4.5 resolves a referenced path from every directory between the document
   and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
   that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.

@@ -7,7 +7,9 @@ re-exports.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -816,12 +818,362 @@ _PATH_EXTENSION = re.compile(
 # staying-inside reference (`docs/../src/missing.ts`) is still reported.
 _NOT_A_LITERAL_PATH = re.compile(r"[\s*?\[\]{}<>$|=,;'\"\\%#]|\.\.\.|://|^[-~/@.]?$|^[-~/@]|^\.\./")
 _HYPOTHETICAL_LINE = re.compile(
-    r"\b(?:e\.g\.|for example|examples?|such as|like|would|could|append(?:s|ed)?|create[sd]?|creating|generate[sd]?|generating|"
-    r"will (?:be|write|create)|writes? (?:to|a|the)|written to|outputs?|produces?|add a|new file|rename[sd]?|"
-    r"moved?|deleted?|removed?|formerly|used to|instead of|not|never|don't|do not|if (?:it|there|a|the)|"
-    r"optional(?:ly)?|may|might|when present|if present|ignored?)\b",
+    # The word boundary sits inside each alternative: alternatives that end in
+    # punctuation ("e.g.") can never satisfy a trailing \b before the comma
+    # that usually follows them, which left the common "(e.g., `path`)" form
+    # unrecognised.
+    r"\b(?:e\.g\.|for example\b|examples?\b|such as\b|like\b|would\b|could\b|append(?:s|ed)?\b|create[sd]?\b|creating\b|generate[sd]?\b|generating\b|"
+    r"will (?:be|write|create)\b|writes? (?:to|a|the)\b|written to\b|outputs?\b|produces?\b|add a\b|new file\b|rename[sd]?\b|"
+    r"moved?\b|deleted?\b|removed?\b|formerly\b|used to\b|instead of\b|not\b|never\b|don't\b|do not\b|if (?:it|there|a|the)\b|"
+    r"optional(?:ly)?\b|may\b|might\b|when present\b|if present\b|ignored?\b)",
     re.IGNORECASE,
 )
+
+
+# ---------------------------------------------------------------------------
+# H4.5 resolution context.
+#
+# A reference is only dangling when the document gives the reader no other
+# place to resolve it. The October 2026 hand-labelled corpus showed the
+# disk-only test misreads six recurring, nameable situations; each is a
+# named class below, not a broader net, and an unclassed reference still
+# reports exactly as before.
+#
+# * tracked-tree existence: a partial checkout (sparse clone, CI export)
+#   materialises only some of a repository's files. When git can list the
+#   tracked tree, existence is judged against it, and a finding's wording
+#   never claims a path "does not exist" on the strength of a partial
+#   checkout alone.
+# * subproject-base: the document names a working directory (a backticked
+#   path ending in "/") and references that subproject's files relative
+#   to it.
+# * cross-skill: the statement attributes the reference to a sibling skill
+#   (its SKILL.md path, a backticked sibling name, or a possessive), so
+#   the path resolves inside that sibling.
+# * write-target: a creation verb governs the path ("save the manifest
+#   to `...`", "maintain `...`"), or the path ends its line and the
+#   contents it should hold follow in a fenced block: the file is an
+#   output, not a lookup.
+# * illustrative: the sentence marks the path as one example among
+#   equivalents ("... or similar"), offers it as one of several locations
+#   for the same file, or the section fetches the path from a
+#   parameterised remote repository at runtime.
+# * variant-branch: the same list offers the path in two casings and one
+#   of them exists; hosts disagree about case, so neither is dangling.
+# ---------------------------------------------------------------------------
+
+_HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
+_LIST_ITEM_LINE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+")
+_BACKTICK_SPAN = re.compile(r"`([^`\n]+)`")
+_CREATION_VERB = re.compile(
+    r"\b(?:save|write|record|maintain|create|generate|produce|store|output)\b", re.IGNORECASE
+)
+_GOVERNING_PREPOSITION = re.compile(r"\b(?:to|into|in|as|at)\b")
+_EXAMPLE_MARKER = re.compile(r"(?:\be\.g\.|\bfor example\b|\bsuch as\b)", re.IGNORECASE)
+_HEDGE_AFTER = re.compile(r"^[`'\"*)\s]*or\s+(?:similar|equivalent)\b", re.IGNORECASE)
+_FETCH_INSTRUCTION = re.compile(r"\b(?:fetch|get_file_contents|retrieve|download)\b", re.IGNORECASE)
+_PLACEHOLDER_SEGMENT = re.compile(r"\{[\w-]+\}")
+_POSSESSIVE_NAME = re.compile(r"([A-Za-z][A-Za-z0-9_-]*)['’]s[\s`]*$")
+_H45_SENTENCE_BREAK = re.compile(r"[.!?]\s+")
+
+_TRACKED_TREES: dict[str, tuple[frozenset[str], frozenset[str]] | None] = {}
+
+
+def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
+    """The repository's tracked (files, directories), or None when git cannot say.
+
+    Any failure - no git binary, not a work tree, an empty `.git` - returns
+    None and existence falls back to the working tree alone, the behaviour
+    before this check existed.
+    """
+    key = str(repo)
+    if key in _TRACKED_TREES:
+        return _TRACKED_TREES[key]
+    result: tuple[frozenset[str], frozenset[str]] | None = None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", key, "ls-files", "-z"],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode == 0:
+            files = frozenset(
+                entry for entry in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if entry
+            )
+            directories: set[str] = set()
+            for entry in files:
+                parts = entry.split("/")
+                for cut in range(1, len(parts)):
+                    directories.add("/".join(parts[:cut]))
+            result = (files, frozenset(directories))
+    except (OSError, subprocess.SubprocessError):
+        result = None
+    _TRACKED_TREES[key] = result
+    return result
+
+
+def _repo_relative(path: Path, repo: Path | None) -> str | None:
+    if repo is None:
+        return None
+    try:
+        return Path(os.path.normpath(path)).relative_to(Path(os.path.normpath(repo))).as_posix()
+    except ValueError:
+        return None
+
+
+def _path_exists(path: Path, repo: Path | None, tracked: tuple[frozenset[str], frozenset[str]] | None) -> bool:
+    if path.exists():
+        return True
+    if tracked is None:
+        return False
+    relative = _repo_relative(path, repo)
+    return relative is not None and relative in tracked[0]
+
+
+def _directory_exists(
+    path: Path, repo: Path | None, tracked: tuple[frozenset[str], frozenset[str]] | None
+) -> bool:
+    if path.is_dir():
+        return True
+    if tracked is None:
+        return False
+    relative = _repo_relative(path, repo)
+    return relative is not None and relative in tracked[1]
+
+
+def _fence_map(lines: list[str]) -> list[bool]:
+    fenced = [False] * len(lines)
+    in_fence = False
+    for index, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced[index] = True
+            in_fence = not in_fence
+        elif in_fence:
+            fenced[index] = True
+    return fenced
+
+
+def _segments(lines: list[str], fenced: list[bool]) -> tuple[list[str], list[int | None], list[int]]:
+    """Group lines into wrap-joined segments: one logical statement each.
+
+    A segment is a heading, a table row, a list item (with its wrapped
+    continuation lines), or a paragraph. Returns the segment texts, the
+    segment index per line, and each line's offset within its segment.
+    """
+    groups: list[list[int]] = []
+    line_segment: list[int | None] = [None] * len(lines)
+    current: int | None = None
+    for index, line in enumerate(lines):
+        if fenced[index] or not line.strip():
+            current = None
+            continue
+        starts = (
+            _HEADING_LINE.match(line) is not None
+            or line.lstrip().startswith("|")
+            or _LIST_ITEM_LINE.match(line) is not None
+        )
+        if starts or current is None:
+            groups.append([])
+            current = len(groups) - 1
+        groups[current].append(index)
+        line_segment[index] = current
+    texts: list[str] = []
+    line_offset: list[int] = [0] * len(lines)
+    for group in groups:
+        position = 0
+        for index in group:
+            line_offset[index] = position
+            position += len(lines[index]) + 1
+        texts.append(" ".join(lines[index] for index in group))
+    return texts, line_segment, line_offset
+
+
+def _blocks(lines: list[str], fenced: list[bool]) -> tuple[list[str], list[int | None]]:
+    """Blank-line-delimited blocks of prose (fences break blocks too)."""
+    texts: list[str] = []
+    line_block: list[int | None] = [None] * len(lines)
+    current: int | None = None
+    for index, line in enumerate(lines):
+        if fenced[index] or not line.strip():
+            current = None
+            continue
+        if current is None:
+            texts.append(line)
+            current = len(texts) - 1
+        else:
+            texts[current] = f"{texts[current]}\n{line}"
+        line_block[index] = current
+    return texts, line_block
+
+
+def _section_text(lines: list[str], fenced: list[bool], headings: list[int], index: int) -> str:
+    start = 0
+    end = len(lines)
+    for heading in headings:
+        if heading <= index:
+            start = heading
+        elif heading > index:
+            end = heading
+            break
+    return "\n".join(lines[i] for i in range(start, end) if not fenced[i])
+
+
+def _documented_bases(lines: list[str], fenced: list[bool], roots: list[Path]) -> list[Path]:
+    """Resolution bases the document itself names (subproject-base class).
+
+    Every backticked directory path (trailing "/") contributes itself and
+    each of its ancestors, anchored at each of the document's resolution
+    roots, the same places its references resolve from.
+    """
+    bases: list[Path] = []
+    seen: set[Path] = set()
+    for index, line in enumerate(lines):
+        if fenced[index]:
+            continue
+        for match in _BACKTICK_SPAN.finditer(line):
+            named = match.group(1).strip()
+            if not named.endswith("/"):
+                continue
+            named = named.rstrip("/")
+            if not named or _NOT_A_LITERAL_PATH.search(named):
+                continue
+            parts = named.split("/")
+            for cut in range(len(parts), 0, -1):
+                prefix = "/".join(parts[:cut])
+                for root in roots:
+                    candidate = root / prefix
+                    if candidate not in seen:
+                        seen.add(candidate)
+                        bases.append(candidate)
+    return bases
+
+
+def _sibling_roots(
+    segment: str,
+    prefix: str,
+    base: Path,
+    repo: Path | None,
+    tracked: tuple[frozenset[str], frozenset[str]] | None,
+) -> list[Path]:
+    """Directories of sibling skills the statement names (cross-skill class)."""
+    parent = base.parent
+    roots: list[Path] = []
+
+    def add(candidate: Path) -> None:
+        if candidate not in roots and _directory_exists(candidate, repo, tracked):
+            roots.append(candidate)
+
+    for match in _BACKTICK_SPAN.finditer(segment):
+        span = match.group(1).strip()
+        if span.endswith("/SKILL.md"):
+            add(parent / span[: -len("/SKILL.md")])
+        elif "/" not in span and span and not span.startswith("."):
+            add(parent / span)
+    possessive = _POSSESSIVE_NAME.search(prefix)
+    if possessive is not None:
+        name = possessive.group(1).casefold()
+        names: set[str] = set()
+        try:
+            children = list(parent.iterdir())
+        except OSError:
+            children = []
+        names.update(child.name for child in children if child.is_dir())
+        if tracked is not None:
+            relative = _repo_relative(parent, repo)
+            if relative is not None:
+                stem = "" if relative == "." else f"{relative}/"
+                for directory in tracked[1]:
+                    if directory.startswith(stem):
+                        rest = directory[len(stem) :]
+                        if rest and "/" not in rest:
+                            names.add(rest)
+        for sibling in sorted(names):
+            folded = sibling.casefold()
+            if folded == name or folded.endswith(f"-{name}"):
+                add(parent / sibling)
+    return roots
+
+
+def _co_listed_variant(block: str, token: str) -> str | None:
+    """The same path offered elsewhere in the block in a different casing."""
+    for match in _PATH_CANDIDATE.finditer(block):
+        other = (match.group(1) or match.group(2) or "").strip()
+        if other != token and other.casefold() == token.casefold():
+            return other
+    return None
+
+
+def _sentence_span(text: str, start: int, end: int) -> tuple[int, int]:
+    left = 0
+    for match in _H45_SENTENCE_BREAK.finditer(text, 0, start):
+        left = match.end()
+    right = len(text)
+    match = _H45_SENTENCE_BREAK.search(text, end)
+    if match is not None:
+        right = match.start() + 1
+    return left, right
+
+
+def _is_named_context(
+    segment: str,
+    token_start: int,
+    token_end: int,
+    token: str,
+    line: str,
+    match_end: int,
+    lines: list[str],
+    line_index: int,
+    section: str,
+) -> bool:
+    """Sentence-level classes: write-target and illustrative references."""
+    left, right = _sentence_span(segment, token_start, token_end)
+    prefix = segment[left:token_start]
+    suffix = segment[token_end:right]
+    # write-target: the last creation verb in the sentence governs the path
+    # directly ("maintain `x`") or through a preposition ("save it to `x`").
+    verb = None
+    for candidate in _CREATION_VERB.finditer(prefix):
+        verb = candidate
+    if verb is not None:
+        between = prefix[verb.end() :]
+        if not between.strip(" `*_"):
+            return True
+        preposition = None
+        for candidate in _GOVERNING_PREPOSITION.finditer(between):
+            preposition = candidate
+        if preposition is not None and len(between) - preposition.end() <= 40:
+            return True
+    # illustrative: the sentence itself presents the path as an example.
+    if _EXAMPLE_MARKER.search(prefix):
+        return True
+    if _HEDGE_AFTER.search(suffix):
+        return True
+    # illustrative: the same file offered at several locations in one breath.
+    basename = token.rsplit("/", 1)[-1]
+    for match in _BACKTICK_SPAN.finditer(segment):
+        span = match.group(1).strip()
+        if span == token or span.rsplit("/", 1)[-1] != basename:
+            continue
+        lo, hi = (match.end(), token_start) if match.end() <= token_start else (token_end, match.start())
+        if lo <= hi and re.search(r"\bor\b", segment[lo:hi]):
+            return True
+    # write-target: the path ends its line and its contents follow, fenced.
+    rest = line[match_end:].strip().strip("`*_").strip()
+    if rest in ("", ":", "):"):
+        for following in range(line_index + 1, len(lines)):
+            if not lines[following].strip():
+                continue
+            if _FENCE.match(lines[following]):
+                return True
+            break
+    # illustrative: the section fetches this path from a parameterised
+    # remote repository ({owner}/{repo}); it is not a local path at all.
+    return bool(
+        _PLACEHOLDER_SEGMENT.search(section)
+        and _FETCH_INSTRUCTION.search(section)
+        and basename in section
+    )
 
 
 _AGENT_DOCUMENT_NAMES = frozenset(
@@ -884,17 +1236,25 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             if parent == repo:
                 break
 
+    tracked = _tracked_tree(repo) if repo is not None else None
+    lines = config.system_prompt.split("\n")
+    fenced = _fence_map(lines)
+    segments, line_segment, segment_offsets = _segments(lines, fenced)
+    blocks, line_block = _blocks(lines, fenced)
+    headings = [i for i, line in enumerate(lines) if not fenced[i] and _HEADING_LINE.match(line)]
+    live_bases = [
+        candidate
+        for candidate in _documented_bases(lines, fenced, roots)
+        if _directory_exists(candidate, repo, tracked)
+    ]
+
     findings: list[Finding] = []
     seen: set[str] = set()
-    in_fence = False
     offset = 0
-    for line in config.system_prompt.split("\n"):
+    for index, line in enumerate(lines):
         line_offset = offset
         offset += len(line) + 1
-        if _FENCE.match(line):
-            in_fence = not in_fence
-            continue
-        if in_fence or _HYPOTHETICAL_LINE.search(line):
+        if fenced[index] or _HYPOTHETICAL_LINE.search(line):
             continue
         for match in _PATH_CANDIDATE.finditer(line):
             token = (match.group(1) or match.group(2) or "").strip()
@@ -919,8 +1279,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 continue
             first = token.split("/", 1)[0]
             try:
-                anchored = [root for root in anchors if (root / first).is_dir()]
-                if not anchored or any((root / token).exists() for root in roots):
+                anchored = [root for root in anchors if _directory_exists(root / first, repo, tracked)]
+                if not anchored or any(_path_exists(root / token, repo, tracked) for root in roots):
                     continue
                 # A symlink out of the repository: reporting the path only when the
                 # target is absent would disclose what exists outside it. Resolved
@@ -928,6 +1288,40 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 if any(
                     (root / token).resolve().parts[: len(boundary.parts)] != boundary.parts for root in roots
                 ):
+                    continue
+                # The path is absent everywhere the document's own frame
+                # points. Before reporting, check the named context classes:
+                # each one is a way the document itself tells the reader
+                # where the path resolves, or that it is not a lookup.
+                segment_index = line_segment[index]
+                segment = segments[segment_index] if segment_index is not None else line
+                group_index = 1 if match.group(1) is not None else 2
+                token_start = segment_offsets[index] + match.start(group_index)
+                token_end = token_start + len(token)
+                block_index = line_block[index]
+                variant = (
+                    _co_listed_variant(blocks[block_index], token) if block_index is not None else None
+                )
+                if variant is not None and any(
+                    _path_exists(root / variant, repo, tracked) for root in roots
+                ):
+                    continue
+                if _is_named_context(
+                    segment,
+                    token_start,
+                    token_end,
+                    token,
+                    line,
+                    match.end(),
+                    lines,
+                    index,
+                    _section_text(lines, fenced, headings, index),
+                ):
+                    continue
+                if any(_path_exists(candidate / token, repo, tracked) for candidate in live_bases):
+                    continue
+                siblings = _sibling_roots(segment, segment[:token_start], base, repo, tracked)
+                if any(_path_exists(sibling / token, repo, tracked) for sibling in siblings):
                     continue
             except (OSError, RuntimeError):  # RuntimeError: resolve() on a symlink loop
                 continue
@@ -942,6 +1336,10 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                     description=(
                         f"Referenced path '{token}' does not exist, although '{first}/' does. An agent "
                         "following this instruction is sent to a file that is not there."
+                        if tracked is not None
+                        else f"Referenced path '{token}' is not present in this checkout, although "
+                        f"'{first}/' is. An agent following this instruction is sent to a file "
+                        "that is not there."
                     ),
                     suggestion="Update the path, or remove the reference if the file is gone.",
                     evidence=line.strip()[:160],
