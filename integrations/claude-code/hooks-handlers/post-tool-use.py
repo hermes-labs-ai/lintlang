@@ -20,7 +20,7 @@ PINNED_VERSION = "0.9.0"
 # deliberately installed a newer lintlang must never be refused or told to
 # downgrade. The strict `==` pin applies only to the fetch/install guidance
 # (uvx / pip), never to an executable the user already has.
-_MINIMUM_VERSION = (0, 8, 4)
+_MINIMUM_VERSION = (0, 9, 0)
 VERSION_PROBE_TIMEOUT = 3
 
 # Claude Code runs hooks with the user's project directory as the working
