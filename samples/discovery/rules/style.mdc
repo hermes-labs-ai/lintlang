@@ -1,0 +1,11 @@
+---
+description: "Keep Python changes small, explicit, and covered by tests. Use this rule when writing or refactoring Python code in this project."
+globs: ["**/*.py"]
+alwaysApply: false
+---
+
+# Python style rule
+
+- Prefer small functions with one clear purpose.
+- Name values for what they hold, not for how they were computed.
+- When a change alters behavior, update the covering test in the same change.

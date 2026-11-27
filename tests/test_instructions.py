@@ -225,6 +225,20 @@ class TestDiscoverInstructionFiles:
 
         assert discover_instruction_files(tmp_path) == [tmp_path / ".mcp.json"]
 
+    def test_discovers_the_samples_discovery_fixture(self):
+        """The ``samples/discovery`` fixture pins the WP2 + WP4 surfaces
+        in the repository's own fixture tree (definition of done: a
+        user-visible behavior change carries a ``samples/`` fixture):
+        a ``.mdc`` rule kept outside ``.cursor/rules`` plus both MCP
+        config basenames, all discovered, nothing else."""
+        fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery"
+
+        assert discover_instruction_files(fixture) == [
+            fixture / ".mcp.json",
+            fixture / "mcp.json",
+            fixture / "rules" / "style.mdc",
+        ]
+
     def test_prunes_non_prompt_directories(self, tmp_path):
         (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
         for pruned in ("node_modules", ".git", "__pycache__", ".venv", "dist"):
