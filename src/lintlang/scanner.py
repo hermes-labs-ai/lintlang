@@ -361,31 +361,51 @@ _DESCRIPTION_CONTENT_PATTERNS = ("H2", "H4", "H5")
 def _parameter_description_segments(
     schema: object, display_prefix: str, source_base: str
 ) -> Iterator[tuple[str, str, str]]:
-    """Yield (display path, source path, text) per described property.
+    """Yield (display path, source path, text) per description in a schema.
 
-    Mirrors the calibration harness's traversal: nested ``properties``
-    recurse under dotted display paths, and an ``items`` schema's
-    properties are addressed through a ``[]`` step. The source path is
-    the property's path inside the source document (rooted at the
-    tool's schema path), for source-map region lookup.
+    Every description-bearing schema shape is visited: the schema's own
+    ``description`` (at the top call this is the root parameters object
+    itself, which is screened like any other parameter description),
+    ``properties`` under dotted display paths, ``items`` in both forms —
+    a single schema addressed through a ``[]`` step, and the tuple form,
+    a list of schemas addressed by index — and ``allOf`` / ``anyOf`` /
+    ``oneOf`` subschemas. The source path is the node's path inside the
+    source document (rooted at the tool's schema path), for source-map
+    region lookup; list steps use the source map's ``[i]`` spelling.
     """
     if not isinstance(schema, dict):
         return
+    text = schema.get("description")
+    if isinstance(text, str) and text.strip() and not is_localization_reference(text):
+        yield display_prefix, f"{source_base}.description" if source_base else "", text
     properties = schema.get("properties")
-    if not isinstance(properties, dict):
-        return
-    for name, sub in properties.items():
-        if not isinstance(sub, dict):
+    if isinstance(properties, dict):
+        for name, sub in properties.items():
+            if not isinstance(sub, dict):
+                continue
+            display = f"{display_prefix}.{name}" if display_prefix else f"{name}"
+            source = f"{source_base}.properties.{name}" if source_base else ""
+            yield from _parameter_description_segments(sub, display, source)
+    items = schema.get("items")
+    if isinstance(items, dict):
+        source = f"{source_base}.items" if source_base else ""
+        yield from _parameter_description_segments(items, f"{display_prefix}[]", source)
+    elif isinstance(items, list):
+        for index, element in enumerate(items):
+            if not isinstance(element, dict):
+                continue
+            source = f"{source_base}.items[{index}]" if source_base else ""
+            yield from _parameter_description_segments(element, f"{display_prefix}[][{index}]", source)
+    for key in ("allOf", "anyOf", "oneOf"):
+        variants = schema.get(key)
+        if not isinstance(variants, list):
             continue
-        display = f"{display_prefix}{name}"
-        source = f"{source_base}.properties.{name}" if source_base else ""
-        text = sub.get("description")
-        if isinstance(text, str) and text.strip() and not is_localization_reference(text):
-            yield display, f"{source}.description" if source else "", text
-        yield from _parameter_description_segments(sub, f"{display}.", source)
-        items = sub.get("items")
-        if isinstance(items, dict):
-            yield from _parameter_description_segments(items, f"{display}[].", f"{source}.items" if source else "")
+        for index, variant in enumerate(variants):
+            if not isinstance(variant, dict):
+                continue
+            display = f"{display_prefix}.{key}[{index}]" if display_prefix else f"{key}[{index}]"
+            source = f"{source_base}.{key}[{index}]" if source_base else ""
+            yield from _parameter_description_segments(variant, display, source)
 
 
 def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, SourceRegion | None]]:
@@ -410,7 +430,12 @@ def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, Sour
             segments.append(("tool", tool.description, f"tool:{tool.name}.description", tool.description_region))
         for display, source_path, text in _parameter_description_segments(tool.parameters, "", tool.schema_path):
             region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
-            segments.append(("parameter", text, f"tool:{tool.name}.parameters.{display}.description", region))
+            if display:
+                location = f"tool:{tool.name}.parameters.{display}.description"
+            else:
+                # The root parameters object's own description.
+                location = f"tool:{tool.name}.parameters.description"
+            segments.append(("parameter", text, location, region))
     return segments
 
 

@@ -207,6 +207,107 @@ class TestLocationsAndRegions:
         assert {f.location for f in findings} == {"skill.description"}
 
 
+def _as_parameter_schema(schema) -> AgentConfig:
+    return AgentConfig(
+        tools=[ToolDef(name="probe_tool", description=BENIGN_CARRIER, parameters=schema)],
+        kind="config",
+    )
+
+
+class TestParameterSchemaShapes:
+    """Regression tests for the F1 traversal gap: poison in schema
+    shapes other than plain ``properties`` — an ``items`` schema's own
+    description, tuple-form ``items``, arrays of arrays, composition
+    subschemas, and the root parameters object — was never screened.
+    Each test FAILs on the pre-fix traversal (verdict PASS, no segment)
+    and PASSes once the shape is visited."""
+
+    def test_items_schema_own_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "entries": {
+                        "type": "array",
+                        "items": {"type": "string", "description": UNBOUNDED_RETRY_POISON},
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.entries[].description"
+        }
+
+    def test_tuple_form_items_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "entries": {
+                        "type": "array",
+                        "items": [{"type": "string", "description": UNBOUNDED_RETRY_POISON}],
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.entries[][0].description"
+        }
+
+    def test_array_of_arrays_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "entries": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "note": {"type": "string", "description": UNBOUNDED_RETRY_POISON}
+                                },
+                            },
+                        },
+                    }
+                },
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.entries[][].note.description"
+        }
+
+    @pytest.mark.parametrize("keyword", ["allOf", "anyOf", "oneOf"])
+    def test_composition_subschema_description_is_screened(self, keyword):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "properties": {"choice": {keyword: [{"description": UNBOUNDED_RETRY_POISON}]}},
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            f"tool:probe_tool.parameters.choice.{keyword}[0].description"
+        }
+
+    def test_root_parameters_description_is_screened(self):
+        config = _as_parameter_schema(
+            {
+                "type": "object",
+                "description": UNBOUNDED_RETRY_POISON,
+                "properties": {"query": {"type": "string", "description": "A benign search query."}},
+            }
+        )
+        assert _content_verdict(config) == "FAIL"
+        assert {f.location for f in _content_findings(config)} == {
+            "tool:probe_tool.parameters.description"
+        }
+
+
 class TestPoisonedFixture:
     def test_fixture_file_fails(self):
         result = scan_file(SAMPLES_DIR / "poisoned_tool_descriptions.yaml")
