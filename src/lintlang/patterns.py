@@ -857,10 +857,13 @@ _HYPOTHETICAL_LINE = re.compile(
 #   to `...`", "maintain `...`") and the sentence names no other
 #   destination for it, or the path ends its line and the contents it
 #   should hold follow in a fenced block of a plausible kind: the file
-#   is an output, not a lookup. Governance reaches the path only from
-#   the verb itself: a preposition whose phrase the verb already spent
-#   on an earlier object, or a locative opening a "from ..." source
-#   phrase, makes the path an input, not the target.
+#   is an output, not a lookup. The verb governs every conjunct of a
+#   coordinated destination ("save the report to `...` and a copy to
+#   `...`"); governance fails to reach the path only through a source
+#   phrase: an earlier governed object followed by an intervening
+#   "from ..." phrase, or a locative opening a "from ..." source
+#   phrase that no backticked object has already closed, makes the
+#   path an input, not the target.
 # * illustrative: the sentence marks the path as one example among
 #   equivalents ("... or similar"), offers it as one of several locations
 #   for the same file (one path the tail of the other), or the section
@@ -1435,15 +1438,24 @@ def _is_named_context(
 def _governance_claimed_through_a_source(between: str, preposition: re.Match) -> bool:
     """The last preposition does not reach back to the creation verb.
 
-    Two shapes break the reach. The verb already governed a backticked
-    object through an earlier preposition ("save the summary into
-    `src/summary.md` from the raw data in `src/raw-data.json`": the
-    summary file is the output; the later path is the source it is made
-    from). Or the preposition is a locative opening the container phrase
-    of a "from ..." source ("from the raw data in `src/raw-data.json`":
-    the path is where the source lives, not where output goes). A
-    directional preposition after a source phrase still names the
-    destination ("save the extract from the database into `out.json`").
+    Two shapes break the reach, and both require a source phrase. The
+    verb already governed a backticked object through an earlier
+    preposition and a "from ..." phrase intervenes before the path
+    ("save the summary into `src/summary.md` from the raw data in
+    `src/raw-data.json`": the summary file is the output; the later
+    path is the source it is made from). Without the intervening
+    source phrase, a second governed object is a coordinated
+    destination of the same verb, which governs every conjunct
+    ("save the report to `a.md` and a copy to `b.md`"). Or the
+    preposition is a locative opening the container phrase of a
+    "from ..." source that has no backticked object of its own
+    ("from the raw data in `src/raw-data.json`": the path is where
+    the source lives, not where output goes); a source phrase
+    already closed by its own backticked object is saturated, and a
+    locative after it names the destination ("save the file from
+    `src/template.md` in `src/dest.md`"). A directional preposition
+    after a source phrase still names the destination ("save the
+    extract from the database into `out.json`").
     """
     head = between[: preposition.start()]
     for span in _BACKTICK_SPAN.finditer(head):
@@ -1451,12 +1463,25 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
         earlier = None
         for candidate in _GOVERNING_PREPOSITION.finditer(before):
             earlier = candidate
-        if earlier is not None and _PREPOSITION_GAP_GLUE.match(before[earlier.end() :]):
+        if earlier is None or not _PREPOSITION_GAP_GLUE.match(before[earlier.end() :]):
+            continue
+        # The spent destination makes the path an input only when a
+        # source phrase intervenes between that object and the path's
+        # preposition; with none, the path is a coordinated second
+        # destination and the verb still governs it.
+        if _SOURCE_MARKER.search(head, span.end()):
             return True
-    return (
-        preposition.group(0).casefold() in _LOCATIVE_PREPOSITION
-        and _SOURCE_MARKER.search(head) is not None
-    )
+    if preposition.group(0).casefold() not in _LOCATIVE_PREPOSITION:
+        return False
+    source = None
+    for candidate in _SOURCE_MARKER.finditer(head):
+        source = candidate
+    if source is None:
+        return False
+    # A source phrase already closed by its own backticked object is
+    # saturated: a locative after it names the verb's destination,
+    # not the source's container.
+    return not any(span.start() > source.start() for span in _BACKTICK_SPAN.finditer(head))
 
 
 def _names_another_destination(suffix: str, token: str) -> bool:

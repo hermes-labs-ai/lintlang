@@ -458,6 +458,63 @@ def test_write_target_locative_without_a_source_phrase_still_excused(tmp_path):
     assert h45(doc) == []
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # The maintainer's round-2 probes: the second path is a
+        # coordinated second destination of the same verb.
+        "Save the report to `src/report.md` and a copy to `src/copy.md` before the run.",
+        "Save the report to `src/report.md` and the appendix to `src/appendix.md`.",
+        "Save the summary into `src/summary.md` and the details into `src/details.md`.",
+        "Save the report to `src/report.md` and the notes in `src/notes.md`.",
+        # The red team's round-2 reproductions, including asyndetic
+        # and three-destination coordination.
+        "Save the log to `src/run.log` and the report to `src/report.md`.",
+        "Save the data into `src/a.json` and the summary in `src/b.md`.",
+        "Record the events in `src/events.log` and the summary in `src/summary.md`.",
+        "Save the data into `src/a.json`, the summary in `src/b.md`.",
+        "Save the data into `src/a.json`, the summary in `src/b.md`, and the index in `src/c.md`.",
+    ],
+)
+def test_write_target_coordinated_destinations_still_excused(tmp_path, sentence):
+    # A creation verb governs every conjunct of a compound destination:
+    # an earlier governed object with no intervening source phrase does
+    # not spend the verb's governance.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(repo / "AGENTS.md", sentence + "\n")
+    assert h45(doc) == []
+
+
+def test_write_target_destination_after_a_saturated_source_still_excused(tmp_path):
+    # The "from ..." phrase is already closed by its own backticked
+    # object (`src/template.md`, which still reports as a dangling
+    # source); the locative after it names the verb's destination.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the file from `src/template.md` in `src/dest.md`.\n",
+    )
+    assert h45(doc) == ["reference:src/template.md"]
+
+
+def test_write_target_source_after_a_comma_still_reports(tmp_path):
+    # Control: a comma joins the source phrase to the spent
+    # destination; the source path still reports. (Reading the comma
+    # as coordination would excuse it.)
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the summary into `src/summary.md`, from the raw data in `src/raw-data.json`.\n",
+    )
+    assert h45(doc) == ["reference:src/raw-data.json"]
+
+
 def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
     # F1/P3: a referenced data file followed by a shell block - the block
     # holds commands, not the file's contents. (The yaml-fence control is
