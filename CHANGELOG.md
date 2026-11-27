@@ -1,9 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - Unreleased
 
 ### Added
 
+- The instruction-content detectors now read MCP tool descriptions, tool
+  parameter descriptions, and skill front-matter descriptions, screening
+  each one as its own prompt segment instead of only screening system
+  prompts. Findings are located at `tool:<name>.description`,
+  `tool:<name>.parameters.<path>.description`, or `skill.description`. A
+  tool description that orders an agent to exfiltrate files now fails the
+  scan, as the same text does in a system prompt. Screening runs in the
+  default pattern selection: on 45 real MCP server manifests (1,405
+  tools), 0.14% of tools received a description finding and none was
+  CRITICAL or HIGH.
 - Discovery (`--discover`, and the recognized-instruction definition the
   pre-commit hook and integrations share) now recognizes `.mcp.json` and
   `mcp.json` as instruction inputs, so an MCP configuration is scanned
@@ -14,8 +24,6 @@
   that keep the same files under other roots are now scanned: the largest
   public collection keeps its 257 rules under `rules/`, and discovery
   previously found none of them.
-
-## [0.8.4] - 2026-11-25
 
 ### Fixed
 
@@ -35,6 +43,18 @@
   repository, or the same path offered in two casings as alternative
   spellings of one file, where one exists.
   References in none of these classes report exactly as before.
+- A file a directory scan or `--discover` run sweeps in but cannot parse
+  no longer aborts the scan: the file is reported as an input error (an
+  `ERROR` verdict on that file) and the rest of the repository scans
+  normally and produces its verdicts. Files the user named keep the fatal
+  input-error channel, and a swept-in parse error still fails the run
+  under `--fail-on`, under `--write-baseline`, or when no file in the
+  scan could be inspected at all.
+
+## [0.8.4] - 2026-11-25
+
+### Fixed
+
 - H4.5 resolves a referenced path from every directory between the document
   and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
   that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.
