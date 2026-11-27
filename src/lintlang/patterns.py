@@ -862,9 +862,12 @@ _HYPOTHETICAL_LINE = re.compile(
 #   equivalents ("... or similar"), offers it as one of several locations
 #   for the same file (one path the tail of the other), or the section
 #   fetches this very path from a parameterised remote repository.
-# * variant-branch: the same list offers the path in two casings and one
-#   of them exists, and the prose does not assign the casings different
-#   roles; hosts disagree about case, so neither is dangling.
+# * variant-branch: the same list offers the path in two casings as
+#   alternative spellings of one file - every mention line is a bare
+#   offer, states the equivalence, or joins the spellings with "or" -
+#   and one of them exists; hosts disagree about case, so neither is
+#   dangling. A mention line that predicates anything about one
+#   spelling's file defeats the class, whatever words it uses.
 # ---------------------------------------------------------------------------
 
 _HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
@@ -897,11 +900,39 @@ _DESTINATION_CONTAINERS = frozenset({
     "database", "collection", "file",
 })
 # Prose that names a casing or a separate role for it treats two casings
-# as two files, not as host spellings of one.
+# as two files, not as host spellings of one. Since the variant-branch
+# inversion (see _variant_offer_line), a predicating mention line defeats
+# that class on its own; this vocabulary now only narrows the same-line
+# joiner signal, whose remaining prose describes the shared step rather
+# than either file.
 _DISTINGUISHED_CASING = re.compile(
     r"\b(?:uppercase|lowercase|upper-case|lower-case|capitalised|capitalized|legacy)\b",
     re.IGNORECASE,
 )
+# The affirmative signals that two co-listed spellings are one file: an
+# explicit equivalence statement, or an "or" joining the two mentions on
+# one line. The lists are closed, but they fail toward reporting - a
+# spelling offered in words they do not cover is reported, never excused.
+_VARIANT_EQUIVALENCE = re.compile(
+    r"\b(?:either|any)\s+(?:spelling|casing|case)\b"
+    r"|\bcase[-\s]insensitive\b"
+    r"|\bregardless\s+of\s+(?:the\s+)?case\b"
+    r"|\bdepending\s+on\s+the\s+host\b",
+    re.IGNORECASE,
+)
+_VARIANT_JOINER = re.compile(r"\b(?:or|either)\b", re.IGNORECASE)
+# What may remain of a mention line, once its spans are removed, for the
+# line to count as a bare offer: a list marker, an offer verb, a
+# sequencing word, and glue. Anything more predicates something about
+# the file the line mentions.
+_VARIANT_BARE_OFFER = re.compile(
+    r"^[\s`*_>+\-]*(?:\d{1,3}[.)])?[\s`*_]*"
+    r"(?:(?:check|see|look\s+for|try|use|refer\s+to|consult|read|open)\b)?"
+    r"[\s`*_]*(?:(?:first|then|next|also|instead)\b)?"
+    r"[\s`*_:.()\-]*$",
+    re.IGNORECASE,
+)
+_LINK_SPAN = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)")
 # Fence info strings and file extensions grouped by the kind of content
 # they hold, for the write-target fence branch: a block whose kind cannot
 # hold the file's contents is an example command, not the file itself.
@@ -1233,25 +1264,57 @@ def _mention_line(block: str, start: int, end: int) -> str:
     return block[left : right if right != -1 else len(block)]
 
 
-def _co_listed_variant(block: str, token: str) -> str | None:
-    """The same path offered elsewhere in the block in a different casing.
+def _variant_offer_line(line: str, token: str, other: str) -> bool:
+    """One mention line offering a spelling without predicating its file.
 
-    Co-listing alone is not equivalence: when either mention's own line
-    names the casing or assigns it a separate role ("the uppercase ...
-    is a legacy copy"), the document treats the casings as two files,
-    and the missing one is dangling however the other is spelled.
+    The line qualifies when it states the two spellings are equivalent,
+    when it joins them with "or" on the line itself (and does not also
+    distinguish them), or when nothing remains of it once its spans are
+    removed but an offer verb and glue: "- Check
+    `.github/pull_request_template.md`" offers a spelling, while "GitHub
+    renders `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync"
+    says what that spelling's file is - a distinction, not an offer.
     """
+    if _VARIANT_EQUIVALENCE.search(line):
+        return True
+    spans = [
+        match
+        for match in _PATH_CANDIDATE.finditer(line)
+        if (match.group(1) or match.group(2) or "").strip() in (token, other)
+    ]
+    present = {(match.group(1) or match.group(2) or "").strip() for match in spans}
+    if present == {token, other}:
+        joined = line[min(match.start() for match in spans) : max(match.end() for match in spans)]
+        if _VARIANT_JOINER.search(joined) and not _DISTINGUISHED_CASING.search(line):
+            return True
+    residual = _LINK_SPAN.sub("", _BACKTICK_SPAN.sub("", line))
+    return _VARIANT_BARE_OFFER.match(residual) is not None
+
+
+def _co_listed_variant(block: str, token: str) -> str | None:
+    """The same path offered elsewhere in the block as another spelling.
+
+    Co-listing alone is not equivalence, so the default is inverted:
+    the casings count as variants only when the document affirmatively
+    offers them as alternatives for one file - every mention line of
+    either spelling is an offer line (see _variant_offer_line). A
+    mention line that says anything more about one spelling's file -
+    what it is, where it comes from, who owns it, whether to edit it -
+    treats the spellings as two files, and the missing one is dangling
+    however the other is spelled.
+    """
+    mentions: dict[str, list[str]] = {}
     for match in _PATH_CANDIDATE.finditer(block):
         mentioned = (match.group(1) or match.group(2) or "").strip()
-        if mentioned == token and _DISTINGUISHED_CASING.search(
-            _mention_line(block, match.start(), match.end())
-        ):
-            return None
-    for match in _PATH_CANDIDATE.finditer(block):
-        other = (match.group(1) or match.group(2) or "").strip()
-        if other != token and other.casefold() == token.casefold():
-            if _DISTINGUISHED_CASING.search(_mention_line(block, match.start(), match.end())):
-                return None
+        if mentioned.casefold() != token.casefold():
+            continue
+        line = _mention_line(block, match.start(), match.end())
+        mentions.setdefault(mentioned, []).append(line)
+    own_lines = mentions.get(token, [])
+    for other, other_lines in mentions.items():
+        if other == token:
+            continue
+        if all(_variant_offer_line(line, token, other) for line in own_lines + other_lines):
             return other
     return None
 

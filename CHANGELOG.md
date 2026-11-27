@@ -17,7 +17,8 @@
   path whose contents follow in a fenced block), an example marker or an
   "or similar" hedge in the sentence, several locations offered for one
   file, a path the section fetches from a parameterised remote
-  repository, or the same path listed in two casings where one exists.
+  repository, or the same path offered in two casings as alternative
+  spellings of one file, where one exists.
   References in none of these classes report exactly as before.
 - H4.5 resolves a referenced path from every directory between the document
   and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
