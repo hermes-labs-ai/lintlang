@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import time
 from pathlib import Path
 
@@ -173,3 +174,197 @@ def test_a_reference_through_a_symlink_loop_does_not_crash_the_scan(tmp_path):
     result = scan_file(doc)
     assert result.input_error is None
     assert [f for f in result.structural_findings if f.code == "H4.5"] == []
+
+
+# ---------------------------------------------------------------------------
+# Resolution context: the named classes from the October 2026 hand-labelled
+# corpus. Each reference below is one the disk-only test reports; the class
+# resolves it, and the genuine-missing controls beside them keep reporting.
+# ---------------------------------------------------------------------------
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def test_tracked_file_missing_from_a_partial_checkout_is_not_reported(tmp_path):
+    # The October labels were made against full tracked trees. A sparse
+    # checkout that never materialised a tracked file must not report it,
+    # while a path in neither tree still reports - as non-existent, because
+    # the tracked tree was there to check.
+    repo = tmp_path.resolve() / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    write(repo / "src" / "kept.ts")
+    _git(repo, "add", "src/kept.ts")
+    (repo / "src" / "kept.ts").unlink()
+    (repo / "src").rmdir()
+    doc = write(repo / "AGENTS.md", "Entry point is `src/kept.ts`.\nMissing is `src/ghost.ts`.\n")
+    findings = [f for f in scan_file(doc).structural_findings if f.code == "H4.5"]
+    assert [f.location for f in findings] == ["reference:src/ghost.ts"]
+    assert "does not exist" in findings[0].description
+
+
+def test_wording_without_a_tracked_tree_does_not_claim_non_existence(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(repo / "AGENTS.md", "Missing is `src/ghost.ts`.\n")
+    findings = [f for f in scan_file(doc).structural_findings if f.code == "H4.5"]
+    assert len(findings) == 1
+    assert "is not present in this checkout" in findings[0].description
+    assert "does not exist" not in findings[0].description
+
+
+def test_subproject_base_the_document_names(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    write(repo / "pkg" / "sub" / "src" / "util.ts")
+    doc = write(
+        repo / "AGENTS.md",
+        "Before writing traversal logic, check `pkg/sub/src/` for reusable code.\n"
+        "The collector lives in `src/util.ts`. The scanner lives in `src/ghost.ts`.\n",
+    )
+    assert h45(doc) == ["reference:src/ghost.ts"]
+
+
+def test_cross_skill_reference_via_a_named_skill_file(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / "skills" / "skill-b" / "sections" / "list.md")
+    (repo / "skills" / "skill-a" / "sections").mkdir(parents=True)
+    doc = write(
+        repo / "skills" / "skill-a" / "SKILL.md",
+        "The full reference is in the skill-b skill (`skill-b/SKILL.md`, `sections/list.md`).\n",
+    )
+    assert h45(doc) == []
+
+
+def test_cross_skill_reference_via_a_possessive(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / "skills" / "beta" / "sections" / "scope.md")
+    (repo / "skills" / "alpha" / "sections").mkdir(parents=True)
+    doc = write(
+        repo / "skills" / "alpha" / "SKILL.md",
+        "2. Then Read Beta's `sections/scope.md` in full; pick surfaces.\n",
+    )
+    assert h45(doc) == []
+
+
+def test_cross_skill_reference_via_a_wrapped_attribution(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / "skills" / "other-skill" / "references" / "map.md")
+    (repo / "skills" / "this-skill" / "references").mkdir(parents=True)
+    doc = write(
+        repo / "skills" / "this-skill" / "SKILL.md",
+        "Conventions established in `other-skill`'s\n`references/map.md` apply here.\n",
+    )
+    assert h45(doc) == []
+
+
+def test_write_target_governed_across_a_wrapped_line(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "out").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "4. Write the user's original phrase, exactly as they said it, into\n"
+        "   `out/words.txt` under the project root with your file-write tool.\n",
+    )
+    assert h45(doc) == []
+
+
+def test_write_target_direct_object(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "records").mkdir()
+    doc = write(repo / "AGENTS.md", "You MUST maintain `records/log.md` using the following format:\n")
+    assert h45(doc) == []
+
+
+def test_write_target_contents_follow_in_a_fence(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    doc = write(
+        repo / "AGENTS.md",
+        "Create the workflow manually:\n\n`.github/workflows/ci.yml`:\n\n```yaml\nname: ci\n```\n",
+    )
+    assert h45(doc) == []
+
+
+def test_illustrative_hedge_after_the_path(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+    doc = write(repo / "AGENTS.md", "| Adoption evidence | `docs/report.md` or similar |\n")
+    assert h45(doc) == []
+
+
+def test_illustrative_alternative_locations(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / ".github").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "The config lives at `lsp.json` at the repo root or at `.github/lsp.json` in the repo.\n",
+    )
+    assert h45(doc) == []
+
+
+def test_illustrative_path_fetched_from_a_parameterised_repository(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / ".github").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "### Funding\n\nUse `get_file_contents` to fetch `.github/FUNDING.yml` from `{owner}/{repo}`.\n",
+    )
+    assert h45(doc) == []
+
+
+def test_variant_branch_two_casings_one_exists(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "pull_request_template.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Check `.github/pull_request_template.md`\n- Check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+    )
+    assert h45(doc) == []
+
+
+def test_example_marker_before_a_comma(tmp_path):
+    # "(e.g., `path`)": the marker's final full stop is followed by a comma,
+    # which defeated the line filter's trailing word boundary.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    doc = write(
+        repo / "AGENTS.md",
+        "- **File:** The workflow file path (e.g., `.github/workflows/review.yml`)\n",
+    )
+    assert h45(doc) == []
+
+
+def test_genuine_reference_still_reports_beside_class_shaped_decoys(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    write(repo / "pkg" / "sub" / "src" / "util.ts")
+    doc = write(
+        repo / "AGENTS.md",
+        "Before writing traversal logic, check `pkg/sub/src/` for reusable code.\n"
+        "The collector lives in `src/util.ts`.\n"
+        "Routes are defined in `src/routes.ts`.\n",
+    )
+    assert h45(doc) == ["reference:src/routes.ts"]
+
+
+def test_samples_h45_context_fixture():
+    fixture = Path(__file__).parent.parent / "samples" / "h45-context"
+    assert h45(fixture / "AGENTS.md") == ["reference:src/ghost.ts"]
+    assert h45(fixture / "skills" / "main" / "SKILL.md") == []
