@@ -542,3 +542,60 @@ def test_variant_branch_or_joined_spellings_stay_variants(tmp_path):
         "- Check `.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE.md` before drafting the description.\n",
     )
     assert h45(doc) == []
+
+
+# ---------------------------------------------------------------------------
+# F5 round 3 (WP1-REVIEW re-check): the bare-offer grammar imposes no
+# word order - a sequencing word before the offer verb is the same
+# offer as one after it. Each test below fails on fc7c470, where the
+# sequencing word was only accepted after the verb, so the missing
+# casing reported.
+# ---------------------------------------------------------------------------
+
+
+def test_variant_branch_sequencing_word_before_the_verb_stays_variants(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "pull_request_template.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- First check `.github/pull_request_template.md`\n"
+        "- Then check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+    )
+    assert h45(doc) == []
+
+
+def test_variant_branch_numbered_sequencing_before_the_verb_stays_variants(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "pull_request_template.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "1. Check `.github/pull_request_template.md`\n"
+        "2. Then check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+    )
+    assert h45(doc) == []
+
+
+def test_variant_branch_sequencing_word_with_comma_stays_variants(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "pull_request_template.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Check `.github/pull_request_template.md`\n"
+        "- Next, check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+    )
+    assert h45(doc) == []
+
+
+def test_variant_branch_also_and_instead_before_the_verb_stay_variants(tmp_path):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    write(repo / ".github" / "pull_request_template.md")
+    doc = write(
+        repo / "AGENTS.md",
+        "- Also check `.github/pull_request_template.md`\n"
+        "- Instead check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+    )
+    assert h45(doc) == []
