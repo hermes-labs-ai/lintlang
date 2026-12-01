@@ -9,8 +9,7 @@
   each one as its own prompt segment instead of only screening system
   prompts. Findings are located at `tool:<name>.description`,
   `tool:<name>.parameters.<path>.description`, or `skill.description`. A
-  tool description that orders an agent to exfiltrate files now fails the
-  scan, as the same text does in a system prompt. Screening runs in the
+  tool description can now produce an instruction-content finding. Screening runs in the
   default pattern selection: on 45 real MCP server manifests (1,405
   tools), 0.14% of tools received a description finding and none was
   CRITICAL or HIGH.
