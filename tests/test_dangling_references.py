@@ -591,6 +591,40 @@ def test_write_target_locative_destination_after_a_parenthetical_source_still_ex
     assert h45(doc) == []
 
 
+def test_write_target_locative_in_a_source_phrase_holding_a_parenthetical_aside_still_reports(tmp_path):
+    # Round 5 (G1): the parenthetical aside sits inside the governing
+    # source phrase itself ("from the archive (exported from the
+    # console)"), not on another conjunct. The aside's nested "from"
+    # is part of the governing phrase, so the phrase is still open at
+    # the judged locative and the path is the source's container: it
+    # reports, exactly as the same phrase does without the earlier
+    # governed destination. (Round 4's nearest-marker selection
+    # qualified the aside's marker instead and excused the path.)
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the log to `src/run.log` and the extract from the archive (exported from the console) in `src/extract.json`.\n",
+    )
+    assert h45(doc) == ["reference:src/extract.json"]
+
+
+def test_write_target_locative_in_a_source_phrase_opening_with_a_parenthetical_aside_still_reports(tmp_path):
+    # Round 5 (G1w): the aside precedes the governing phrase's object
+    # noun ("from the (exported from the console) archive"); the
+    # governing marker still opens the phrase that contains the
+    # judged locative, so the path reports.
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "src").mkdir()
+    doc = write(
+        repo / "AGENTS.md",
+        "Save the log to `src/run.log` and the extract from the (exported from the console) archive in `src/extract.json`.\n",
+    )
+    assert h45(doc) == ["reference:src/extract.json"]
+
+
 def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
     # F1/P3: a referenced data file followed by a shell block - the block
     # holds commands, not the file's contents. (The yaml-fence control is

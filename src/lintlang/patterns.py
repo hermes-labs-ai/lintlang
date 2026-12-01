@@ -1474,7 +1474,12 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
     extract from `src/archive.json` in `src/extract.json`") or shut
     inside a parenthetical ("... (exported from the console) and
     the report in `src/report.md`") cannot contain it, so the
-    locative after it names the destination there too.
+    locative after it names the destination there too. A marker
+    nested inside a parenthetical that is itself inside the
+    governing source phrase is part of that phrase, not a rival to
+    it, so the governing (outermost) phrase is the one qualified:
+    "... from the archive (exported from the console) in
+    `src/extract.json`" still reports its path.
     """
     head = between[: preposition.start()]
     if preposition.group(0).casefold() in _LOCATIVE_PREPOSITION:
@@ -1504,12 +1509,16 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
             # before the path's preposition, cannot contain it - the
             # locative after either names the destination, and branch
             # B does not re-claim the path through the same
-            # disqualified phrase.
+            # disqualified phrase. Where the nearest marker is
+            # nested inside a parenthetical that an earlier source
+            # phrase contains, the marker is part of that phrase, so
+            # the governing phrase is the one qualified.
             source = None
             for candidate in _SOURCE_MARKER.finditer(head, span.end()):
                 source = candidate
             if source is not None:
-                return _source_phrase_can_contain(head, source)
+                governing = _governing_source_marker(head, source, span.end())
+                return _source_phrase_can_contain(head, governing)
     if preposition.group(0).casefold() not in _LOCATIVE_PREPOSITION:
         return False
     source = None
@@ -1521,6 +1530,44 @@ def _governance_claimed_through_a_source(between: str, preposition: re.Match) ->
     # saturated: a locative after it names the verb's destination,
     # not the source's container.
     return not any(span.start() > source.start() for span in _BACKTICK_SPAN.finditer(head))
+
+
+def _governing_source_marker(head: str, source: re.Match, start: int) -> re.Match:
+    """The intervening source marker whose phrase governs `source`.
+
+    A source marker inside a parenthetical that is itself inside an
+    earlier intervening source phrase is part of that phrase, not a
+    rival to it ("... from the archive (exported from the console)
+    in ..."): the qualification belongs to the governing phrase, so
+    walk out - while the selected marker sits inside parentheses,
+    an intervening marker before the opening paren of the pair that
+    encloses it heads the phrase containing the aside and takes its
+    place. A marker in a parenthetical no source phrase contains
+    (an aside on another conjunct, "... to `...` (exported from the
+    console) and ...") governs itself and is returned unchanged.
+    """
+    while True:
+        prefix = head[: source.start()]
+        if prefix.count("(") <= prefix.count(")"):
+            return source
+        opening = None
+        level = 0
+        for index in range(source.start() - 1, -1, -1):
+            if head[index] == ")":
+                level += 1
+            elif head[index] == "(":
+                if level == 0:
+                    opening = index
+                    break
+                level -= 1
+        if opening is None:
+            return source
+        governing = None
+        for candidate in _SOURCE_MARKER.finditer(head, start, opening):
+            governing = candidate
+        if governing is None:
+            return source
+        source = governing
 
 
 def _source_phrase_can_contain(head: str, source: re.Match) -> bool:
