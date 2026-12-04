@@ -47,7 +47,7 @@
         "guid": "lintlang-ci-maintenance",
         "status": "active",
         "name": "LintLang CI compatibility and maintenance",
-        "description": "Proposed three-month plan after an agreed award. $4,000 for 80 hours on published wheel and Action install, upgrade, report, and exit-code fixtures. $3,500 for 70 hours to reproduce and fix confirmed consumer regressions. $2,500 for 50 hours on a runnable migration and diagnosis guide. Rate: $50/hour. Costs already covered or work shipped before award are excluded. No corpus, inference, hosting, marketing, security-hardening, or new lint rules.",
+        "description": "Proposed three-month plan after an agreed award. $4,000 for 80 hours on published wheel and Action install, upgrade, report, and exit-code fixtures. $3,500 for 70 hours to reproduce and fix confirmed consumer regressions. $2,500 for 50 hours on a runnable migration and diagnosis guide. Rate: $50/hour. Costs already covered or work completed before award are excluded. No corpus, inference, hosting, marketing, security-hardening, or new lint rules.",
         "amount": 10000,
         "currency": "USD",
         "frequency": "one-time",
