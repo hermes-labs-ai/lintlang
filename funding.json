@@ -1,0 +1,60 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+  "version": "v1.0.0",
+  "entity": {
+    "type": "organisation",
+    "role": "maintainer",
+    "name": "Hermes Labs",
+    "email": "roli@hermes-labs.ai",
+    "description": "Hermes Labs builds and maintains open-source software and publishes research on how AI agents handle instructions, evidence, and tools.",
+    "webpageUrl": {
+      "url": "https://github.com/hermes-labs-ai"
+    }
+  },
+  "projects": [
+    {
+      "guid": "lintlang",
+      "name": "LintLang",
+      "description": "LintLang statically checks AI agent instructions, skill definitions, and tool descriptions in local development and CI. Its default analysis runs without model calls. Four public downstream projects have run LintLang in CI, including Character.AI’s Larch, BMAD UltraCode Goal, BMAD Skill Forge, and rdavid/prompt. Public evidence: https://hermes-labs.ai/lintlang#evidence",
+      "webpageUrl": {
+        "url": "https://github.com/hermes-labs-ai/lintlang"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/hermes-labs-ai/lintlang"
+      },
+      "licenses": [
+        "spdx:Apache-2.0"
+      ],
+      "tags": [
+        "developer-tools",
+        "static-analysis",
+        "linter",
+        "continuous-integration",
+        "python"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "grant-disbursement",
+        "type": "other",
+        "description": "Contact the public project email about grant disbursement. Recipient and payment details will be handled privately if an award is offered."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "lintlang-ci-maintenance",
+        "status": "active",
+        "name": "LintLang CI compatibility and maintenance",
+        "description": "Proposed three-month plan after an agreed award. $4,000 for 80 hours on published wheel and Action install, upgrade, report, and exit-code fixtures. $3,500 for 70 hours to reproduce and fix confirmed consumer regressions. $2,500 for 50 hours on a runnable migration and diagnosis guide. Rate: $50/hour. Costs already covered or work completed before award are excluded. No corpus, inference, hosting, marketing, security-hardening, or new lint rules.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "grant-disbursement"
+        ]
+      }
+    ]
+  }
+}
