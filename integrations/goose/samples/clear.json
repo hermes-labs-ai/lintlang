@@ -1,0 +1,15 @@
+{
+  "tools": [
+    {
+      "name": "find_story_by_title",
+      "description": "Find published stories by title and return titles and identifiers. Use when only a title is known.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "description": "Story title to match"}
+        },
+        "required": ["title"]
+      }
+    }
+  ]
+}
