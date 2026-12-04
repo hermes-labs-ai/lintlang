@@ -196,11 +196,42 @@ requirement. With only
 fetch can require network access. The scan itself is local and makes no model
 calls.
 
-Ask the session to scan a named file in its workspace. LintLang's findings are
-advisory in this workflow. The tested scope covers OpenClaw’s skill inventory
-and separate local scanner checks.
+### Verify one scan
+
+Start with a fresh test workspace with the skill installed. Save the
+[unclear catalog fixture][openclaw-unclear-fixture] there as `catalog.json`. Use an installed LintLang 0.9.0 runner on the host where OpenClaw
+executes commands. The tool must be permitted by that agent's
+[OpenClaw exec approvals][openclaw-exec-approvals]. For a restricted test, keep
+the existing policy and use only a runner approved for this fixture.
+
+Give the session the exact command. Replace the example path with the absolute
+path to your approved runner.
+
+```text
+Read skills/lintlang/SKILL.md in this workspace. Run this exact command from the
+workspace, without a version check or extra shell commands:
+
+/path/to/approved/lintlang scan --format json -- catalog.json
+
+Report the scanner's verdict and finding codes from its JSON. If the command
+cannot run, report that the scan is unavailable.
+```
+
+Check the exec result for `FAIL` with `H1.1`. For the clean control, save the
+[clear catalog fixture][openclaw-clear-fixture] as `catalog.json` and repeat. Expect
+`PASS` with no findings. The scan is advisory, so both fixture commands exit
+zero. If execution is denied, check the selected agent, the runner path on the
+execution host, and the agent's approval for the exact command.
+
+OpenClaw 2026.12.2 with local Qwen 3.5 4B ran both commands when the prompt
+supplied the exact command and a fixture-only runner was approved. A prompt that
+only named the skill and the fixture did not reach the scanner in this test.
+Use the exec result to confirm that a scan ran before relying on the reply.
 
 [openclaw-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
+[openclaw-exec-approvals]: https://github.com/openclaw/openclaw/blob/v2026.12.2/docs/tools/exec-approvals.md
+[openclaw-unclear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/unclear.json
+[openclaw-clear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/clear.json
 
 ## Hermes Agent
 
