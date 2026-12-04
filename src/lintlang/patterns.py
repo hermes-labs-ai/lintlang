@@ -1036,7 +1036,13 @@ def _repo_relative(path: Path, repo: Path | None) -> str | None:
 
 
 def _path_exists(path: Path, repo: Path | None, tracked: tuple[frozenset[str], frozenset[str]] | None) -> bool:
-    if path.exists():
+    # Path.exists() can hide a symlink loop. Let stat errors other than
+    # absence reach the detector's existing skip for unresolvable paths.
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        pass
+    else:
         return True
     if tracked is None:
         return False

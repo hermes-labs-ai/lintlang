@@ -55,7 +55,7 @@ def test_resolution_never_reads_above_the_repository_root(tmp_path, monkeypatch)
     doc = nested_repo(repo, "Entry point is `src/index.ts`.\nShared code is in `src/outside.ts`.\n")
 
     probed: list[Path] = []
-    for name in ("exists", "is_dir", "is_file"):
+    for name in ("exists", "is_dir", "is_file", "stat"):
         original = getattr(Path, name)
 
         def spy(self, *args, _original=original, **kwargs):
@@ -169,8 +169,8 @@ def test_a_reference_through_a_symlink_loop_does_not_crash_the_scan(tmp_path):
     repo = escape_repo(tmp_path.resolve())
     (repo / "src" / "loop").symlink_to(repo / "src" / "loop")
     doc = write(repo / "AGENTS.md", "See `src/loop/x.ts`.\n")
-    # Path.resolve() raises RuntimeError, not OSError, on a loop; a crash here
-    # turned the whole document into an input error.
+    # Path.exists() returns False on a loop, and Path.resolve() may suppress
+    # it. The scan must still skip the unresolvable reference.
     result = scan_file(doc)
     assert result.input_error is None
     assert [f for f in result.structural_findings if f.code == "H4.5"] == []
