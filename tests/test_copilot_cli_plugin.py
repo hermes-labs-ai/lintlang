@@ -1,4 +1,4 @@
-"""Contracts for the directly installable GitHub Copilot CLI skill plugin."""
+"""Contracts for the GitHub Copilot CLI marketplace and skill plugin."""
 
 from __future__ import annotations
 
@@ -15,6 +15,21 @@ from lintlang import __version__
 ROOT = Path(__file__).parents[1]
 PLUGIN = ROOT / "integrations/copilot-cli"
 SKILL = PLUGIN / "skills/lintlang-audit/SKILL.md"
+
+
+def test_native_marketplace_resolves_the_copilot_plugin() -> None:
+    path = ROOT / ".github/plugin/marketplace.json"
+    marketplace = json.loads(path.read_text(encoding="utf-8"))
+    assert marketplace["name"] == "lintlang"
+    assert marketplace["owner"]["name"] == "Hermes Labs"
+    (entry,) = marketplace["plugins"]
+    assert entry["name"] == "lintlang"
+    assert (ROOT / entry["source"]).resolve() == PLUGIN.resolve()
+
+    readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    assert "copilot plugin marketplace add hermes-labs-ai/lintlang" in readme
+    assert "copilot plugin marketplace update lintlang" in readme
+    assert "copilot plugin install lintlang@lintlang" in readme
 
 
 def test_copilot_plugin_has_portable_root_manifest_and_skill() -> None:
