@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import yaml
@@ -38,6 +39,8 @@ def test_megalinter_descriptor_contract() -> None:
     assert linter["cli_lint_mode"] == "list_of_files"
     assert linter["supported_cli_lint_modes"] == ["list_of_files"]
     assert linter["cli_lint_extra_args"] == ["scan", "--fail-on", "fail"]
+    assert linter["can_output_sarif"] is True
+    assert linter["cli_sarif_args"] == ["--format", "sarif"]
     assert linter["install"]["dockerfile"] == [
         f"RUN pip install --no-cache-dir lintlang=={__version__}"
     ]
@@ -60,6 +63,21 @@ def test_megalinter_invocation_passes_clean_and_fails_bad_fixture() -> None:
 
     assert main([*prefix, str(ROOT / "samples" / "clean_config.yaml")]) == 0
     assert main([*prefix, str(ROOT / "samples" / "bad_tool_descriptions.yaml")]) == 1
+
+
+def test_megalinter_sarif_preserves_exit_and_result_locations(capsys) -> None:
+    linter = _descriptor()["linters"][0]
+    args = [*linter["cli_lint_extra_args"], *linter["cli_sarif_args"]]
+    for fixture, exit_code in (("clean_config.yaml", 0), ("bad_tool_descriptions.yaml", 1)):
+        assert main([*args, str(ROOT / "samples" / fixture)]) == exit_code
+        report = json.loads(capsys.readouterr().out)
+        assert report["version"] == "2.1.0"
+        results = report["runs"][0]["results"]
+        assert bool(results) == bool(exit_code)
+        for item in results:
+            location = item["locations"][0]["physicalLocation"]
+            assert location["artifactLocation"]["uri"].endswith(fixture)
+            assert location["region"]["startLine"] >= 1
 
 
 def test_megalinter_list_of_files_batch_fails_only_on_known_finding(
