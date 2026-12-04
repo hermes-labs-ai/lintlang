@@ -1,0 +1,123 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: lintlang
+spec:
+  description: Run LintLang on one instruction file and report a content-free verdict.
+  params:
+    - name: file
+      type: string
+      default: AGENTS.md
+      description: Path to a regular file inside the bound source workspace.
+  workspaces:
+    - name: source
+      description: Workspace containing the instruction file.
+      readOnly: true
+    - name: wheels
+      description: Optional offline wheelhouse containing the two pinned packages.
+      optional: true
+      readOnly: true
+  results:
+    - name: receipt
+      type: string
+      description: Compact receipt with scanner version, state, and finding count or error category.
+  steps:
+    - name: lintlang
+      image: docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+      workingDir: $(workspaces.source.path)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      env:
+        - name: LINTLANG_TARGET
+          value: $(params.file)
+        - name: LINTLANG_WHEELS
+          value: $(workspaces.wheels.path)
+        - name: LINTLANG_RECEIPT
+          value: $(results.receipt.path)
+      script: |
+        #!/usr/local/bin/python3 -I
+        import json
+        import os
+        from pathlib import Path
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+
+        VERSION = "0.9.0"
+        REQUIREMENTS = (
+            f"lintlang=={VERSION} --hash=sha256:588cf1129e914a9bdf47a1abb162a29847c5a670c78a0e59ab0fa4806a13037d\n"
+            "PyYAML==6.0.3 "
+            "--hash=sha256:9149cad251584d5fb4981be1ecde53a1ca46c891a79788c0df828d2f166bda28 "
+            "--hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc "
+            "--hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0 "
+            "--hash=sha256:7f047e29dcae44602496db43be01ad42fc6f1cc0d8cd6c83d342306c32270196\n"
+        )
+
+        def finish(state, code, **details):
+            receipt = json.dumps({"lintlang_version": VERSION, "state": state, **details})
+            try:
+                Path(os.environ["LINTLANG_RECEIPT"]).write_text(receipt, encoding="utf-8")
+            except OSError:
+                print(json.dumps({"lintlang_version": VERSION, "state": "ERROR", "error": "receipt_write_failed"}))
+                sys.exit(2)
+            print(receipt)
+            sys.exit(code)
+
+        workspace = Path.cwd()
+        supplied = Path(os.environ["LINTLANG_TARGET"])
+        try:
+            target = (workspace / supplied).resolve(strict=True)
+        except (OSError, RuntimeError):
+            finish("ERROR", 2, error="invalid_input")
+        if supplied.is_absolute() or not target.is_relative_to(workspace) or not target.is_file():
+            finish("ERROR", 2, error="invalid_input")
+
+        try:
+            with TemporaryDirectory(prefix="lintlang-") as directory:
+                runtime = Path(directory) / "venv"
+                requirements = Path(directory) / "requirements.txt"
+                requirements.write_text(REQUIREMENTS, encoding="utf-8")
+                execution = {
+                    "cwd": directory,
+                    "env": {"PATH": os.defpath, "HOME": directory, "PIP_CONFIG_FILE": os.devnull},
+                    "stderr": subprocess.DEVNULL,
+                }
+                subprocess.run(
+                    [sys.executable, "-I", "-m", "venv", runtime],
+                    stdout=subprocess.DEVNULL, check=True, timeout=60, **execution,
+                )
+                wheels = os.environ["LINTLANG_WHEELS"]
+                index = ["--no-index", "--find-links", wheels] if wheels else ["--index-url", "https://pypi.org/simple"]
+                subprocess.run(
+                    [runtime / "bin/python", "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
+                     "install", "--no-cache-dir", *index, "--only-binary", ":all:", "--require-hashes", "-r", requirements],
+                    stdout=subprocess.DEVNULL, check=True, timeout=120, **execution,
+                )
+                scan = subprocess.run(
+                    [runtime / "bin/python", "-I", "-m", "lintlang", "scan", "--format", "json", "--fail-on", "review", "--", str(target)],
+                    stdout=subprocess.PIPE, check=False, timeout=60, **execution,
+                )
+        except (OSError, subprocess.SubprocessError):
+            finish("ERROR", 2, error="runner_failed")
+
+        try:
+            [report] = json.loads(scan.stdout)
+            verdict = report["verdict"]
+            findings = report["structural_findings"]
+            if not isinstance(findings, list):
+                raise ValueError("Expected findings list")
+            if report.get("input_error") or report.get("skipped") or verdict in {"ERROR", "SKIPPED"}:
+                finish("ERROR", 2, error="input_not_inspected")
+        except (KeyError, TypeError, ValueError):
+            finish("ERROR", 2, error="invalid_scanner_report")
+
+        if (verdict, scan.returncode) == ("PASS", 0):
+            finish("PASS", 0, verdict=verdict, findings=len(findings))
+        if verdict in {"REVIEW", "FAIL"} and scan.returncode == 1:
+            finish("HOLD", 1, verdict=verdict, findings=len(findings))
+        finish("ERROR", 2, error="unexpected_scanner_status")
