@@ -1,0 +1,60 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+  "version": "v1.0.0",
+  "entity": {
+    "type": "organisation",
+    "role": "maintainer",
+    "name": "Hermes Labs",
+    "email": "roli@hermes-labs.ai",
+    "description": "Hermes Labs builds and maintains open-source software and publishes research on how AI agents handle instructions, evidence, and tools.",
+    "webpageUrl": {
+      "url": "https://github.com/hermes-labs-ai"
+    }
+  },
+  "projects": [
+    {
+      "guid": "lintlang",
+      "name": "LintLang",
+      "description": "LintLang statically checks AI agent instructions, skill definitions, and tool descriptions in local development and CI. Its default analysis runs without model calls. Four public downstream projects have run LintLang in CI, including Character.AI’s Larch, BMAD UltraCode Goal, BMAD Skill Forge, and rdavid/prompt. Public evidence: https://hermes-labs.ai/lintlang#evidence",
+      "webpageUrl": {
+        "url": "https://github.com/hermes-labs-ai/lintlang"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/hermes-labs-ai/lintlang"
+      },
+      "licenses": [
+        "spdx:Apache-2.0"
+      ],
+      "tags": [
+        "developer-tools",
+        "static-analysis",
+        "linter",
+        "continuous-integration",
+        "python"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "grant-disbursement",
+        "type": "other",
+        "description": "Contact the public project email about grant disbursement. Recipient and payment details will be handled privately if an award is offered."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "lintlang-ci-maintenance",
+        "status": "active",
+        "name": "LintLang CI compatibility and maintenance",
+        "description": "A proposed three-month maintenance project beginning after an agreed award. USD 4,000 for 80 hours building consumer-side regression fixtures for the published Python CLI and GitHub Action, including clean installs, version-pin upgrades, report output and exit-code behavior. USD 3,500 for 70 hours reproducing and fixing confirmed compatibility regressions using synthetic fixtures, exercising comparable cases through the published wheel and Action. USD 2,500 for 50 hours publishing migration instructions, supported-version notes, and runnable failure-diagnosis examples tied to those fixtures. Deliverables are a public reproducible consumer test matrix, bounded fixes where failures are confirmed, and the migration guide. All 200 hours are budgeted at USD 50 per hour. No model inference, research corpus, new lint rule, hosting, marketing, or security-hardening cost is included. Work completed before an award is excluded, and any overlap will be removed before acceptance.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "grant-disbursement"
+        ]
+      }
+    ]
+  }
+}
