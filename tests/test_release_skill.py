@@ -79,3 +79,20 @@ def test_release_dry_run_reports_repeatable_plan_without_writing(tmp_path):
         "docs/current.md\npyproject.toml\nsrc/lintlang/__init__.py\n"
     )
     assert {relative: (tmp_path / relative).read_bytes() for relative in files} == before
+
+def test_release_sync_updates_both_megalinter_pins(tmp_path):
+    relative = Path("mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml")
+    dest = tmp_path / relative
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes((ROOT / relative).read_bytes())
+
+    command = [sys.executable, str(SYNC), "--version", "1.2.3", "--root", str(tmp_path)]
+    result = subprocess.run(command, text=True, capture_output=True, check=True)
+
+    assert relative.as_posix() in result.stdout.splitlines()
+    linter = yaml.safe_load(dest.read_text(encoding="utf-8"))["linters"][0]
+    assert linter["install"]["dockerfile"] == ["RUN pip install --no-cache-dir lintlang==1.2.3"]
+    assert linter["native_install"]["version"] == "1.2.3"
+    assert subprocess.run(
+        [*command, "--check"], text=True, capture_output=True, check=True
+    ).stdout == ""

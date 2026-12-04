@@ -58,6 +58,44 @@ MegaLinter passes matching files to LintLang. Use its normal
 or differently named scope. Inspect the selected file list; no findings is not
 proof that the intended files were selected.
 
+## Run without Docker
+
+MegaLinter’s native mode is beta. Use the native descriptor for this workflow.
+Replace the LintLang descriptor URL in `PLUGINS` and add `AI_LINTLANG` to
+`NATIVE_LINTERS`. Keep other plugins and linters in their existing lists.
+
+```yaml
+PLUGINS:
+  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml
+ENABLE_LINTERS:
+  - AI_LINTLANG
+NATIVE_LINTERS:
+  - AI_LINTLANG
+```
+
+Install the scanner yourself and make it available on the same `PATH` as the
+native engine. For a reproducible trial on Python 3.12, activate a fresh virtual
+environment and run:
+
+```console
+python -m pip install lintlang==0.9.0
+python -m pip install 'megalinter == 10.2.0.post0.dev20261127055551'
+lintlang --version
+megalinter run --trust-repo-commands --runtimes never --json
+```
+
+Use `--trust-repo-commands` only in a checkout whose config, commands, and plugin
+sources you trust. MegaLinter ignores plugins by default in native mode. The
+option also enables commands and remote extensions declared by the repository.
+Native mode uses the installed scanner. Keep the original descriptor in Docker
+workflows that run an older MegaLinter.
+
+In the report, confirm `AI_LINTLANG` ran and inspected the intended files.
+The tested beta on macOS arm64 selected `agent-clean.yaml` and `agent-bad.yaml`;
+the bad fixture made the run exit 1. With only the clean fixture plus an
+unrelated `metadata.yaml`, it selected just the clean file and exited 0.
+[Native mode documentation](https://megalinter.io/beta/install-native/)
+
 ## Verify in-process
 
 From the LintLang repository root:
