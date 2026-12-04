@@ -19,6 +19,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Pi | Named-file scan on request | Host-neutral agent skill; runner resolution (installed CLI, pinned `uvx`, pip) | Advisory verdict; no file rewriting | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI, uv, installed extension source | Non-blocking guidance; no file rewriting | [Gemini extension](gemini-cli-extension.md) |
 | OpenCode | Supported post-edit event with an explicit changed path | Documented legacy host contract and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
+| OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Plugin-capable host; LintLang in its Python environment | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
 | MegaLinter | Existing MegaLinter run | External descriptor and `AI_LINTLANG` enabled | FAIL blocks; REVIEW is advisory | [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) |
@@ -174,6 +175,32 @@ checks the runner without a checkout. Recorded installation: Pi 0.99.2
 installed `v0.8.2` into an empty agent directory and listed `skill:lintlang`
 from the package with no resource diagnostics. Remove it with
 `pi remove git:github.com/hermes-labs-ai/lintlang`.
+
+## OpenClaw
+
+Install the LintLang skill into the workspace of your running OpenClaw Gateway.
+Use the [LintLang 0.9.0 source release][openclaw-skill] and install its skill
+directory from your checkout.
+
+```bash
+git clone --branch v0.9.0 --depth 1 https://github.com/hermes-labs-ai/lintlang.git lintlang-source
+openclaw skills install ./lintlang-source/skills/lintlang --as lintlang
+openclaw skills info lintlang --json
+```
+
+OpenClaw 2026.12.2 reported `source: openclaw-workspace` and `eligible: true`
+in a fresh workspace with LintLang 0.9.0 on the Gateway's PATH. The skill declares
+either an installed `lintlang` command or an available `uvx` as its binary
+requirement. With only
+`uvx` available, the skill requests LintLang 0.9.0 and the initial package
+fetch can require network access. The scan itself is local and makes no model
+calls.
+
+Ask the session to scan a named file in its workspace. LintLang's findings are
+advisory in this workflow. The tested scope covers OpenClaw’s skill inventory
+and separate local scanner checks.
+
+[openclaw-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
 
 ## Hermes Agent
 
