@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from datetime import date, datetime
 from pathlib import Path
 
@@ -136,6 +137,57 @@ def parse_source(text: str, path: str | Path) -> AgentConfig:
 class _TolerantLoader(yaml.SafeLoader):
     """SafeLoader that reads application tags (`!!python/name:...`, `!Ref`, `!ENV`)
     as plain data instead of failing. Nothing is constructed or executed."""
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        # Keep the first and last positions of each inherited pair. That
+        # preserves dict insertion order and the winning values while bounding
+        # the number of flattened entries when merge sources share aliases.
+        merged: dict[int, tuple[yaml.Node, yaml.Node]] = {}
+        positions: dict[int, tuple[int, int]] = {}
+        for position, pair in enumerate(self._inherited_yaml_pairs(node)):
+            identity = id(pair)
+            first, last = positions.get(identity, (position, position))
+            if last != first:
+                del merged[last]
+            merged[position] = pair
+            positions[identity] = (first, position)
+
+        if merged:
+            node.value = [*merged.values(), *node.value]
+
+    def _inherited_yaml_pairs(self, node: yaml.MappingNode) -> Iterator[tuple[yaml.Node, yaml.Node]]:
+        index = 0
+        while index < len(node.value):
+            key, value = node.value[index]
+            if key.tag != "tag:yaml.org,2002:merge":
+                if key.tag == "tag:yaml.org,2002:value":
+                    key.tag = "tag:yaml.org,2002:str"
+                index += 1
+                continue
+
+            del node.value[index]
+            if isinstance(value, yaml.MappingNode):
+                self.flatten_mapping(value)
+                yield from value.value
+            elif isinstance(value, yaml.SequenceNode):
+                sources = []
+                for member in value.value:
+                    if not isinstance(member, yaml.MappingNode):
+                        raise yaml.constructor.ConstructorError(
+                            "while constructing a mapping", node.start_mark,
+                            f"expected a mapping for merging, but found {member.id}", member.start_mark,
+                        )
+                    self.flatten_mapping(member)
+                    sources.append(member.value)
+                # The first merge source wins. SafeLoader's mapping construction
+                # applies later pairs last, with local keys after inherited keys.
+                for pairs in reversed(sources):
+                    yield from pairs
+            else:
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping", node.start_mark,
+                    f"expected a mapping or list of mappings for merging, but found {value.id}", value.start_mark,
+                )
 
 
 def _construct_unknown(loader: yaml.SafeLoader, tag_suffix: str, node: yaml.Node) -> object:
