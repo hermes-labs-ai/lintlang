@@ -46,6 +46,7 @@ CURRENT_PIN_FILES = {
     Path("integrations/opencode/README.md"),
     Path("integrations/opencode/lintlang.js"),
     Path("mega-linter-plugin-lintlang/README.md"),
+    Path("mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml"),
     Path("mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml"),
     Path("skills/lintlang/SKILL.md"),
 }
@@ -87,6 +88,13 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
     if path in CURRENT_PIN_FILES:
         for pattern, replacement in CURRENT_PIN_REPLACEMENTS:
             text = pattern.sub(replacement.format(version=version), text)
+    if path == Path("mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml"):
+        text = re.sub(
+            rf'(?m)^(    native_install:\n      method: runtime_provided\n      version: "){VERSION}(")$',
+            rf"\g<1>{version}\g<2>",
+            text,
+            count=1,
+        )
     if path in JSON_VERSION_FILES:
         text = re.sub(
             rf'(?m)^(\s*"version"\s*:\s*"){VERSION}("\s*,?)$',

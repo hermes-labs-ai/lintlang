@@ -42,6 +42,17 @@ def test_megalinter_descriptor_contract() -> None:
         f"RUN pip install --no-cache-dir lintlang=={__version__}"
     ]
 
+def test_native_descriptor_adds_only_native_host_configuration() -> None:
+    native_path = DESCRIPTOR.parent / "native" / DESCRIPTOR.name
+    native = yaml.safe_load(native_path.read_text(encoding="utf-8"))
+
+    assert native["linters"][0].pop("native_install") == {
+        "method": "runtime_provided",
+        "version": __version__,
+        "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"],
+    }
+    assert native == _descriptor()
+
 
 def test_megalinter_invocation_passes_clean_and_fails_bad_fixture() -> None:
     linter = _descriptor()["linters"][0]
