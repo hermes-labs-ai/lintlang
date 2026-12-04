@@ -58,6 +58,19 @@ MegaLinter passes matching files to LintLang. Use its normal
 or differently named scope. Inspect the selected file list; no findings is not
 proof that the intended files were selected.
 
+## Generate a SARIF report
+
+Add this to the same `.mega-linter.yml` to include LintLang findings in MegaLinter's
+combined `megalinter-reports/megalinter-report.sarif`:
+
+```yaml
+SARIF_REPORTER: true
+```
+
+If you already set `SARIF_REPORTER_LINTERS`, include `AI_LINTLANG` in that list.
+The report carries LintLang rule IDs and file locations. A FAIL still returns a
+nonzero exit. With the SARIF reporter off, LintLang uses its terminal format.
+
 ## Run without Docker
 
 MegaLinter’s native mode is beta. Use the native descriptor for this workflow.
