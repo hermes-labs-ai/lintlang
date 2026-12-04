@@ -1,10 +1,16 @@
 # LintLang for GitHub Copilot CLI
 
-Install the Hermes Labs plugin directly from its GitHub repository:
+Register the Hermes Labs marketplace and install its LintLang plugin:
 
 ```bash
-copilot plugin install hermes-labs-ai/lintlang:integrations/copilot-cli
+copilot plugin marketplace add hermes-labs-ai/lintlang
+copilot plugin install lintlang@lintlang
 ```
+
+If the `lintlang` marketplace is already registered, run
+`copilot plugin marketplace update lintlang` to refresh it. If the older
+catalog installed the Claude Code skill in Copilot, run
+`copilot plugin uninstall lintlang`, then install `lintlang@lintlang` as above.
 
 In a new Copilot CLI session, use `/skills list` to confirm that
 `lintlang-audit` loaded. Ask Copilot to audit a named file, for example:
@@ -25,5 +31,5 @@ the selected static checks found no covered issue above `LOW`.
 To remove the plugin, run `copilot plugin uninstall lintlang`.
 
 This plugin uses the [Agent Plugins 1.0 format](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/plugins-creating).
-The direct `OWNER/REPO:PATH` install form is documented in the
-[Copilot CLI plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference#plugin-specification-for-install-command).
+The marketplace commands are documented in the
+[Copilot CLI plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference#copilot-plugin-marketplace-alias-marketplaces-subcommands).
