@@ -11,7 +11,7 @@ This reference describes the software contract, not a runtime-safety guarantee.
 
 ## Install
 
-Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3`.
+Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3,<6.0.4`.
 
 ```bash
 uvx lintlang scan AGENTS.md
@@ -61,10 +61,11 @@ lintlang init --github --path AGENTS.md
 
 `--discover [ROOT]` (default `.`) additionally scans every recognized
 agent-instruction file found anywhere under `ROOT`: `AGENTS.md`, `CLAUDE.md`,
-`GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`,
+`GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`, `.mcp.json`/`mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
-`.github/instructions/`, and `*.mdc` under `.cursor/rules/`, matched
-case-sensitively. Plain Markdown files kept in either directory are not
+`.github/instructions/`, and `*.mdc` (Cursor rules) anywhere in the tree,
+matched
+case-sensitively. Plain Markdown files kept in `.github/instructions/` are not
 instruction surfaces. Editor and host layouts that remain out of discovery are
 `.claude/agents` and `.windsurfrules`; pass such a file as an explicit
 argument. Explicit file
@@ -128,8 +129,15 @@ defaults its `fail-on` input to empty and only passes `--fail-on` when it is
 set, so it is advisory by default too; set `fail-on: fail` or `fail-on: review`
 to enforce.
 
-Input errors remain exit 1 regardless of severity filtering, a baseline, or the
-presence of another valid input. Baseline validation/write errors and SARIF
+Input errors on requested inputs remain exit 1 regardless of severity filtering,
+a baseline, or the presence of another valid input. A file swept in by a
+directory scan or `--discover` that cannot be parsed is reported as an `ERROR`
+result on that file and does not by itself change the exit status: the rest of
+the scan stands and produces its verdicts. It still exits 1 when a `--fail-on`
+threshold is set (a gate cannot certify a file it could not read), when
+`--write-baseline` is requested (a baseline never silently omits an unread
+file), or when no file in the scan could be inspected at all. Baseline
+validation/write errors and SARIF
 location/output errors are also nonzero. Invalid CLI arguments use argparse's
 nonzero usage-error exit (2). A positive `--fail-under` threshold can independently
 produce exit 1 when the HERM score is below it; baselines do not change that score.
@@ -280,7 +288,9 @@ Traversal errors remain input errors rather than disappearing as clean results.
 
 `.lintlangignore` is read at the root of each directory passed to the scanner.
 Its limited glob matching and `--exclude` operate on paths relative to that scan
-directory; blank/comment lines are ignored. They are not a promise of every
+directory; blank/comment lines are ignored. A trailing `/` names a directory at
+any depth (`charts/` filters everything below it); a leading `/` anchors a
+pattern to the scan directory. They are not a promise of every
 Git-ignore feature, nested ignore inheritance, or negation semantics. Use a
 known explicit input and inspect the report when scan coverage matters.
 
@@ -439,10 +449,13 @@ instruction files and files with skill front matter, read from disk) reports a
 referenced project file that does not exist. It needs all of: a literal relative
 path with a directory part and a known file extension, in backticks or a Markdown
 link, outside fenced code; a first segment that exists beside the document or at
-the repository root; a path that resolves from neither; and a line that does not
-talk about creating, renaming, removing or exemplifying it. It reads the
-filesystem, so it does not run on standard input, and it is deliberately quiet:
-directories, globs, placeholders and paths into other projects are never reported.
+the repository root; a path that resolves from no directory between the document
+and the repository root, both included (nothing above the root is read); and a
+line that does not talk about creating, renaming, removing or exemplifying it. It
+reads the filesystem, so it does not run on standard input, and it is deliberately quiet:
+directories, globs, placeholders and paths into other projects are never reported,
+nor is a path whose resolved location would leave the repository, through
+`..` segments or a symlink.
 
 ### H5: Implicit Instruction Failure
 
@@ -662,7 +675,7 @@ From a source checkout:
 lintlang scan samples/bad_tool_descriptions.yaml
 ```
 
-Excerpt from `lintlang 0.8.3`:
+Excerpt from `lintlang 0.9.0`:
 
 ```text
 FAIL — 1 CRITICAL, 1 HIGH, 5 MEDIUM, 3 LOW
@@ -681,7 +694,7 @@ Only the install reaches the network to obtain the package and dependencies.
 Every `lintlang scan` below is offline.
 
 ```bash
-python -m pip install lintlang==0.8.3
+python -m pip install lintlang==0.9.0
 
 cat > /tmp/agent.yaml <<'YAML'
 system_prompt: |
@@ -699,7 +712,7 @@ YAML
 lintlang scan /tmp/agent.yaml --fail-on fail
 ```
 
-`lintlang 0.8.3` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
+`lintlang 0.9.0` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
 H1.1 identifies the empty tool description. This is a successful detection; do
 not hide the exit status with `|| true`. To use the newest package instead, run
 `python -m pip install --upgrade lintlang` and re-read the counts below as approximate.
@@ -757,7 +770,7 @@ left alone; review it before replacing it with `--force`. See
 Use the same inputs and outcomes with PowerShell-native temporary paths:
 
 ```powershell
-python -m pip install lintlang==0.8.3
+python -m pip install lintlang==0.9.0
 $badPath = Join-Path $env:TEMP "agent.yaml"
 $fixedPath = Join-Path $env:TEMP "agent-fixed.yaml"
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -121,7 +121,17 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
     match ``notdocs/a.md`` and ``*.md`` match ``myfoo.md.bak``. Following
     gitignore, a pattern containing no ``/`` matches at any depth, so
     ``CHANGELOG.md`` and ``*.md`` keep excluding nested files as before.
+
+    Also following gitignore, a trailing ``/`` names a directory and filters
+    everything below it (``charts/``), and a leading ``/`` anchors the pattern
+    to the scan directory. Both forms used to compile to a pattern no relative
+    file path can match, so they silently filtered nothing.
     """
+    directory = pattern.endswith("/")
+    anchored = "/" in pattern.rstrip("/")
+    pattern = pattern.strip("/")
+    if not pattern:
+        return None
     parts: list[str] = []
     index = 0
     while index < len(pattern):
@@ -142,9 +152,10 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
             index += 1
 
     body = "".join(parts)
-    prefix = "" if "/" in pattern else "(?:.*/)?"
+    prefix = "" if anchored else "(?:.*/)?"
+    suffix = "/.*" if directory else ""
     try:
-        return re.compile(rf"\A{prefix}{body}\Z")
+        return re.compile(rf"\A{prefix}{body}{suffix}\Z")
     except re.error:
         return None
 
@@ -259,7 +270,7 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
         inspected["tools"] = len(config.tools)
         inspected["tools_described"] = sum(1 for t in config.tools if t.description.strip() and not is_localization_reference(t.description))
         inspected["tools_with_schema"] = sum(1 for t in config.tools if t.has_schema or t.parameters)
-    if config.skill is not None:
+    if config.skill is not None or config.rule_description is not None:
         inspected["skill_description"] = 1
     if config.system_prompt.strip():
         key = "instructions" if config.kind == "instructions" else "system_prompt"
@@ -327,6 +338,177 @@ def _build_scoring_text(config: AgentConfig) -> str:
     return "\n\n".join(parts)
 
 
+# ── Description segment screening ──────────────────────────────────
+# A tool description, a parameter description, and a skill's front-matter
+# description are instructions a model acts on: the host reads them when
+# deciding whether and how to call, and a poisoned one is an instruction
+# channel exactly like a system prompt. The content detectors therefore
+# read each description as its own prompt segment — the per-segment
+# reading the WP5 calibration measured over 5,947 real descriptions
+# (WP5-CALIBRATION.md). Three scoping decisions from that calibration
+# are part of the design, not tuning:
+# - H6 does not run over segments (C1): its checks judge whole-prompt
+#   format contracts, and a description owes no output-format contract.
+# - H5's whole-prompt sub-checks are scoped off segments inside
+#   detect_h5 via AgentConfig.segment_role (C2, C3).
+# - H7 is not run: it judges message sequences, and a segment has none.
+# H4's dangling-reference sub-check stays document-scoped as well: it
+# only runs on instruction documents, and a segment config is not one.
+
+_DESCRIPTION_CONTENT_PATTERNS = ("H2", "H4", "H5")
+
+
+# Keys whose values are instance data, not subschemas: text under a
+# ``default``, an ``examples`` payload, or an ``enum`` member is a value
+# the parameter carries, not a description of the parameter, so generic
+# descent stops at these keys instead of screening data as prose.
+_INSTANCE_DATA_KEYS = frozenset({"const", "default", "enum", "example", "examples"})
+
+
+def _parameter_description_segments(
+    schema: object, display_prefix: str, source_base: str
+) -> Iterator[tuple[str, str, str]]:
+    """Yield (display path, source path, text) per description in a schema.
+
+    Generic descent, not a keyword list: every mapping and sequence
+    node of the parameters tree is visited, and every string
+    ``description`` found is yielded — the schema's own (at the top
+    call this is the root parameters object itself, which is screened
+    like any other parameter description) plus descriptions under any
+    schema-bearing key, named or not: ``properties``, ``items`` in both
+    forms, composition subschemas, ``additionalProperties`` as a
+    schema, ``$defs`` / ``definitions`` entries, and shapes no keyword
+    list has named yet. ``$ref`` targets are not chased: a referenced
+    definition is screened where it lives in the tree, and a ``$ref``
+    node's own sibling ``description`` is screened at the reference
+    site. The walk is guarded against cyclic structures (recursive
+    YAML aliases, self-referential dicts) by the set of containers on
+    the current path; a container shared by two branches is visited at
+    both, as before.
+
+    Display paths follow the established spelling — a property name is
+    a bare step, an ``items`` schema is a ``[]`` step, tuple elements
+    and other sequence members are ``[i]`` steps, every other key is a
+    dotted step. The source path is the node's path inside the source
+    document (rooted at the tool's schema path), for source-map region
+    lookup; the source map spells mapping steps dotted and sequence
+    steps ``[i]``, the same convention.
+    """
+    yield from _walk_schema_descriptions(schema, display_prefix, source_base, set())
+
+
+def _walk_schema_descriptions(
+    node: object, display: str, source: str, active: set[int]
+) -> Iterator[tuple[str, str, str]]:
+    if isinstance(node, dict):
+        if id(node) in active:
+            return
+        active.add(id(node))
+        try:
+            text = node.get("description")
+            if isinstance(text, str) and text.strip() and not is_localization_reference(text):
+                yield display, f"{source}.description" if source else "", text
+            for key, value in node.items():
+                if key == "description" or key in _INSTANCE_DATA_KEYS:
+                    continue
+                if key == "properties" and isinstance(value, dict):
+                    for name, sub in value.items():
+                        child_display = f"{display}.{name}" if display else f"{name}"
+                        child_source = f"{source}.properties.{name}" if source else ""
+                        yield from _walk_schema_descriptions(sub, child_display, child_source, active)
+                elif key == "items" and isinstance(value, dict):
+                    child_source = f"{source}.items" if source else ""
+                    yield from _walk_schema_descriptions(value, f"{display}[]", child_source, active)
+                elif key == "items" and isinstance(value, list):
+                    for index, element in enumerate(value):
+                        child_source = f"{source}.items[{index}]" if source else ""
+                        yield from _walk_schema_descriptions(
+                            element, f"{display}[][{index}]", child_source, active
+                        )
+                elif isinstance(value, (dict, list)):
+                    child_display = f"{display}.{key}" if display else f"{key}"
+                    child_source = f"{source}.{key}" if source else ""
+                    yield from _walk_schema_descriptions(value, child_display, child_source, active)
+        finally:
+            active.discard(id(node))
+    elif isinstance(node, list):
+        if id(node) in active:
+            return
+        active.add(id(node))
+        try:
+            for index, element in enumerate(node):
+                child_source = f"{source}[{index}]" if source else ""
+                yield from _walk_schema_descriptions(element, f"{display}[{index}]", child_source, active)
+        finally:
+            active.discard(id(node))
+
+
+def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, SourceRegion | None]]:
+    """Collect (role, text, location, region) for each description segment.
+
+    Regions come from parser evidence: tool descriptions carry the
+    region the parser computed for them, parameter descriptions resolve
+    through the source map, and a skill description is its front-matter
+    line. Localization references are not model-facing prose (the parser
+    already reports them as uninspected) and empty descriptions carry
+    no content to screen.
+    """
+    segments: list[tuple[str, str, str, SourceRegion | None]] = []
+    if config.skill is not None:
+        text = config.skill.description
+        if text.strip() and not is_localization_reference(text):
+            line = config.skill.description_line
+            region = SourceRegion(line, line) if line >= 1 else None
+            segments.append(("skill", text, "skill.description", region))
+    elif config.rule_description is not None:
+        # A Cursor rule outside a selection definition path: its
+        # front-matter description is screened under the same location
+        # and calibration treatment as a skill description.
+        text = config.rule_description.description
+        if text.strip() and not is_localization_reference(text):
+            line = config.rule_description.description_line
+            region = SourceRegion(line, line) if line >= 1 else None
+            segments.append(("skill", text, "skill.description", region))
+    for tool in config.tools:
+        if tool.description.strip() and not is_localization_reference(tool.description):
+            segments.append(("tool", tool.description, f"tool:{tool.name}.description", tool.description_region))
+        for display, source_path, text in _parameter_description_segments(tool.parameters, "", tool.schema_path):
+            region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
+            if display:
+                location = f"tool:{tool.name}.parameters.{display}.description"
+            else:
+                # The root parameters object's own description.
+                location = f"tool:{tool.name}.parameters.description"
+            segments.append(("parameter", text, location, region))
+    return segments
+
+
+def _description_segment_findings(config: AgentConfig, pattern_ids: list[str]) -> list[Finding]:
+    """Screen each description segment with the content detectors.
+
+    Each segment is screened as the standalone prompt the calibration
+    measured, then its findings are re-homed: the location names the
+    description, the source region is the description's own span, and
+    the segment-local offset is dropped (offsets are defined against
+    the owning config's system prompt, which the segment is not part
+    of).
+    """
+    selected = [pid for pid in _DESCRIPTION_CONTENT_PATTERNS if pid in pattern_ids]
+    if not selected:
+        return []
+    findings: list[Finding] = []
+    for role, text, location, region in _description_segments(config):
+        segment = AgentConfig(system_prompt=text, kind="config", source_file=config.source_file)
+        segment.segment_role = role
+        for pid in selected:
+            for finding in PATTERNS[pid]["detect"](segment):
+                finding.location = location
+                finding.source_region = region
+                finding.offset = None
+                findings.append(finding)
+    return findings
+
+
 def scan_config(
     config: AgentConfig,
     patterns: list[str] | None = None,
@@ -352,6 +534,10 @@ def scan_config(
             continue
         detector = PATTERNS[pid]["detect"]
         structural.extend(detector(config))
+
+    # Description segments are screened with the content detectors the
+    # user selected, under the calibration constraints documented above.
+    structural.extend(_description_segment_findings(config, pattern_ids))
 
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     structural.sort(key=lambda f: severity_order.get(f.severity.value, 5))

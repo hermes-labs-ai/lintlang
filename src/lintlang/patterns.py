@@ -7,7 +7,9 @@ re-exports.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -810,14 +812,841 @@ _PATH_EXTENSION = re.compile(
     r"cs|php|sh|bash|zsh|ps1|sql|html|css|scss|vue|svelte|lock|env|proto|graphql|tf|gradle|xml|ipynb)$",
     re.IGNORECASE,
 )
+# A leading `../` is not a literal in-repo path. Interior `..` segments are
+# allowed through: the containment check below resolves them and suppresses
+# only paths whose resolved location actually leaves the repository, so a
+# staying-inside reference (`docs/../src/missing.ts`) is still reported.
 _NOT_A_LITERAL_PATH = re.compile(r"[\s*?\[\]{}<>$|=,;'\"\\%#]|\.\.\.|://|^[-~/@.]?$|^[-~/@]|^\.\./")
 _HYPOTHETICAL_LINE = re.compile(
-    r"\b(?:e\.g\.|for example|examples?|such as|like|would|could|append(?:s|ed)?|create[sd]?|creating|generate[sd]?|generating|"
-    r"will (?:be|write|create)|writes? (?:to|a|the)|written to|outputs?|produces?|add a|new file|rename[sd]?|"
-    r"moved?|deleted?|removed?|formerly|used to|instead of|not|never|don't|do not|if (?:it|there|a|the)|"
-    r"optional(?:ly)?|may|might|when present|if present|ignored?)\b",
+    # The word boundary sits inside each alternative: alternatives that end in
+    # punctuation ("e.g.") can never satisfy a trailing \b before the comma
+    # that usually follows them, which left the common "(e.g., `path`)" form
+    # unrecognised.
+    r"\b(?:e\.g\.|for example\b|examples?\b|such as\b|like\b|would\b|could\b|append(?:s|ed)?\b|create[sd]?\b|creating\b|generate[sd]?\b|generating\b|"
+    r"will (?:be|write|create)\b|writes? (?:to|a|the)\b|written to\b|outputs?\b|produces?\b|add a\b|new file\b|rename[sd]?\b|"
+    r"moved?\b|deleted?\b|removed?\b|formerly\b|used to\b|instead of\b|not\b|never\b|don't\b|do not\b|if (?:it|there|a|the)\b|"
+    r"optional(?:ly)?\b|may\b|might\b|when present\b|if present\b|ignored?\b)",
     re.IGNORECASE,
 )
+
+
+# ---------------------------------------------------------------------------
+# H4.5 resolution context.
+#
+# A reference is only dangling when the document gives the reader no other
+# place to resolve it. The October 2026 hand-labelled corpus showed the
+# disk-only test misreads six recurring, nameable situations; each is a
+# named class below, not a broader net, and an unclassed reference still
+# reports exactly as before.
+#
+# * tracked-tree existence: a partial checkout (sparse clone, CI export)
+#   materialises only some of a repository's files. When git can list the
+#   tracked tree, existence is judged against it, and a finding's wording
+#   never claims a path "does not exist" on the strength of a partial
+#   checkout alone.
+# * subproject-base: the document names a working directory (a backticked
+#   path ending in "/") and references that subproject's files relative
+#   to it, or relative to the ancestor where the named path's tail
+#   overlaps the reference's head (the document names ".../src/ast/" and
+#   references "src/ast/...").
+# * cross-skill: the statement attributes the reference to a sibling skill
+#   (its SKILL.md path, a backticked sibling name tied to the reference
+#   by the sentence's grammar, or a possessive), so the path resolves
+#   inside that sibling.
+# * write-target: a creation verb governs the path ("save the manifest
+#   to `...`", "maintain `...`") and the sentence names no other
+#   destination for it, or the path ends its line and the contents it
+#   should hold follow in a fenced block of a plausible kind: the file
+#   is an output, not a lookup. The verb governs every conjunct of a
+#   coordinated destination ("save the report to `...` and a copy to
+#   `...`"); governance fails to reach the path only through a source
+#   phrase the path itself sits inside: an earlier governed object
+#   followed by an intervening "from ..." phrase that the path's
+#   locative phrase completes (the phrase must still be open at the
+#   path - one closed by its own backticked object, or shut inside
+#   a parenthetical, holds nothing after it), or a locative opening
+#   a "from ..." source phrase that no backticked object has already
+#   closed, makes the path an input, not the target. A directional
+#   phrase after a source phrase is a further destination of the
+#   verb, never part of the source.
+# * illustrative: the sentence marks the path as one example among
+#   equivalents ("... or similar"), offers it as one of several locations
+#   for the same file (one path the tail of the other), or the section
+#   fetches this very path from a parameterised remote repository.
+# * variant-branch: the same list offers the path in two casings as
+#   alternative spellings of one file - every mention line is a bare
+#   offer, states the equivalence, or joins the spellings with "or" -
+#   and one of them exists; hosts disagree about case, so neither is
+#   dangling. A mention line that predicates anything about one
+#   spelling's file defeats the class, whatever words it uses.
+# ---------------------------------------------------------------------------
+
+_HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
+_LIST_ITEM_LINE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+")
+_BACKTICK_SPAN = re.compile(r"`([^`\n]+)`")
+_CREATION_VERB = re.compile(
+    r"\b(?:save|write|record|maintain|create|generate|produce|store|output)\b", re.IGNORECASE
+)
+_GOVERNING_PREPOSITION = re.compile(r"\b(?:to|into|in|as|at)\b")
+_SOURCE_MARKER = re.compile(r"\bfrom\b", re.IGNORECASE)
+# Locative prepositions name the container a thing sits in; directional
+# ones (to / into / as) name where output goes. Only a locative claimed
+# through a "from ..." source phrase makes the path a source.
+_LOCATIVE_PREPOSITION = frozenset({"in", "at"})
+# All that may sit between a governing preposition and the path it
+# governs: whitespace, backticks, emphasis, and a colon ("save to: `x`").
+_PREPOSITION_GAP_GLUE = re.compile(r"^[\s`*_:(]*$")
+_EXAMPLE_MARKER = re.compile(r"(?:\be\.g\.|\bfor example\b|\bsuch as\b)", re.IGNORECASE)
+_HEDGE_AFTER = re.compile(r"^[`'\"*)\s]*or\s+(?:similar|equivalent)\b", re.IGNORECASE)
+_FETCH_INSTRUCTION = re.compile(r"\b(?:fetch|get_file_contents|retrieve|download)\b", re.IGNORECASE)
+_PLACEHOLDER_SEGMENT = re.compile(r"\{[\w-]+\}")
+_POSSESSIVE_NAME = re.compile(r"([A-Za-z][A-Za-z0-9_-]*)['’]s[\s`]*$")
+_H45_SENTENCE_BREAK = re.compile(r"[.!?]\s+")
+# A destination phrase right after a governed path ("record `x` in the
+# manifest") names the container the path's content is placed into, which
+# makes the path an input, not the write target. Only container nouns
+# defeat governance - "in the following format", "in full" and their kin
+# are adverbial and never do.
+_DESTINATION_AFTER = re.compile(
+    r"^[\s`*_]*\b(?:to|into|in|as|at)\s+(?:the\s+|a\s+|an\s+)?([A-Za-z][\w-]*)", re.IGNORECASE
+)
+_DESTINATION_CONTAINERS = frozenset({
+    "manifest", "log", "registry", "index", "list", "table", "document",
+    "record", "archive", "catalog", "catalogue", "inventory", "ledger",
+    "database", "collection", "file",
+})
+# Prose that names a casing or a separate role for it treats two casings
+# as two files, not as host spellings of one. Since the variant-branch
+# inversion (see _variant_offer_line), a predicating mention line defeats
+# that class on its own; this vocabulary now only narrows the same-line
+# joiner signal, whose remaining prose describes the shared step rather
+# than either file.
+_DISTINGUISHED_CASING = re.compile(
+    r"\b(?:uppercase|lowercase|upper-case|lower-case|capitalised|capitalized|legacy)\b",
+    re.IGNORECASE,
+)
+# The affirmative signals that two co-listed spellings are one file: an
+# explicit equivalence statement, or an "or" joining the two mentions on
+# one line. The lists are closed, but they fail toward reporting - a
+# spelling offered in words they do not cover is reported, never excused.
+_VARIANT_EQUIVALENCE = re.compile(
+    r"\b(?:either|any)\s+(?:spelling|casing|case)\b"
+    r"|\bcase[-\s]insensitive\b"
+    r"|\bregardless\s+of\s+(?:the\s+)?case\b"
+    r"|\bdepending\s+on\s+the\s+host\b",
+    re.IGNORECASE,
+)
+_VARIANT_JOINER = re.compile(r"\b(?:or|either)\b", re.IGNORECASE)
+# What may remain of a mention line, once its spans are removed, for the
+# line to count as a bare offer: a list marker, a sequencing word, an
+# offer verb, a sequencing word, and glue - the sequencing word may sit
+# on either side of the verb ("Check `X` first." and "Then check `X`."
+# are the same offer). Anything more - prose about the file, or about
+# the step around it - means the line is not a bare offer.
+_VARIANT_BARE_OFFER = re.compile(
+    r"^[\s`*_>+\-]*(?:\d{1,3}[.)])?[\s`*_]*"
+    r"(?:(?:first|then|next|also|instead)\b[\s`*_]*,?[\s`*_]*)?"
+    r"(?:(?:check|see|look\s+for|try|use|refer\s+to|consult|read|open)\b)?"
+    r"[\s`*_]*(?:(?:first|then|next|also|instead)\b)?"
+    r"[\s`*_:.()\-]*$",
+    re.IGNORECASE,
+)
+_LINK_SPAN = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)")
+# Fence info strings and file extensions grouped by the kind of content
+# they hold, for the write-target fence branch: a block whose kind cannot
+# hold the file's contents is an example command, not the file itself.
+_FENCE_FAMILIES = {
+    "yaml": "yaml", "yml": "yaml",
+    "json": "json", "jsonc": "json", "json5": "json",
+    "toml": "toml",
+    "ini": "ini", "properties": "ini", "cfg": "ini",
+    "markdown": "markdown", "md": "markdown",
+    "bash": "shell", "sh": "shell", "shell": "shell", "zsh": "shell",
+    "console": "shell", "shellsession": "shell",
+    "text": "text", "txt": "text", "plain": "text",
+    "python": "python", "py": "python",
+    "javascript": "javascript", "js": "javascript", "mjs": "javascript", "cjs": "javascript",
+    "typescript": "typescript", "ts": "typescript", "tsx": "typescript",
+    "xml": "xml", "html": "xml",
+    "csv": "csv", "sql": "sql",
+    "ruby": "ruby", "rb": "ruby", "go": "go", "rust": "rust", "rs": "rust",
+    "java": "java",
+}
+_EXTENSION_FAMILIES = {
+    "yml": "yaml", "yaml": "yaml",
+    "json": "json",
+    "toml": "toml",
+    "ini": "ini", "cfg": "ini", "conf": "ini", "properties": "ini",
+    "md": "markdown", "markdown": "markdown",
+    "sh": "shell", "bash": "shell", "zsh": "shell",
+    "txt": "text",
+    "py": "python",
+    "js": "javascript", "mjs": "javascript", "cjs": "javascript",
+    "ts": "typescript", "tsx": "typescript", "mts": "typescript", "cts": "typescript",
+    "xml": "xml", "html": "xml", "htm": "xml",
+    "csv": "csv", "sql": "sql",
+    "rb": "ruby", "go": "go", "rs": "rust",
+    "java": "java",
+}
+
+_TRACKED_TREES: dict[str, tuple[frozenset[str], frozenset[str]] | None] = {}
+
+
+def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
+    """The repository's tracked (files, directories), or None when git cannot say.
+
+    Any failure - no git binary, not a work tree, an empty `.git` - returns
+    None and existence falls back to the working tree alone, the behaviour
+    before this check existed.
+    """
+    key = str(repo)
+    if key in _TRACKED_TREES:
+        return _TRACKED_TREES[key]
+    result: tuple[frozenset[str], frozenset[str]] | None = None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", key, "ls-files", "-z"],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode == 0:
+            files = frozenset(
+                entry for entry in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if entry
+            )
+            directories: set[str] = set()
+            for entry in files:
+                parts = entry.split("/")
+                for cut in range(1, len(parts)):
+                    directories.add("/".join(parts[:cut]))
+            result = (files, frozenset(directories))
+    except (OSError, subprocess.SubprocessError):
+        result = None
+    _TRACKED_TREES[key] = result
+    return result
+
+
+def _repo_relative(path: Path, repo: Path | None) -> str | None:
+    if repo is None:
+        return None
+    try:
+        return Path(os.path.normpath(path)).relative_to(Path(os.path.normpath(repo))).as_posix()
+    except ValueError:
+        return None
+
+
+def _path_exists(path: Path, repo: Path | None, tracked: tuple[frozenset[str], frozenset[str]] | None) -> bool:
+    # Path.exists() can hide a symlink loop. Let stat errors other than
+    # absence reach the detector's existing skip for unresolvable paths.
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        pass
+    else:
+        return True
+    if tracked is None:
+        return False
+    relative = _repo_relative(path, repo)
+    return relative is not None and relative in tracked[0]
+
+
+def _directory_exists(
+    path: Path, repo: Path | None, tracked: tuple[frozenset[str], frozenset[str]] | None
+) -> bool:
+    if path.is_dir():
+        return True
+    if tracked is None:
+        return False
+    relative = _repo_relative(path, repo)
+    return relative is not None and relative in tracked[1]
+
+
+def _fence_map(lines: list[str]) -> list[bool]:
+    fenced = [False] * len(lines)
+    in_fence = False
+    for index, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced[index] = True
+            in_fence = not in_fence
+        elif in_fence:
+            fenced[index] = True
+    return fenced
+
+
+def _segments(lines: list[str], fenced: list[bool]) -> tuple[list[str], list[int | None], list[int]]:
+    """Group lines into wrap-joined segments: one logical statement each.
+
+    A segment is a heading, a table row, a list item (with its wrapped
+    continuation lines), or a paragraph. Returns the segment texts, the
+    segment index per line, and each line's offset within its segment.
+    """
+    groups: list[list[int]] = []
+    line_segment: list[int | None] = [None] * len(lines)
+    current: int | None = None
+    for index, line in enumerate(lines):
+        if fenced[index] or not line.strip():
+            current = None
+            continue
+        starts = (
+            _HEADING_LINE.match(line) is not None
+            or line.lstrip().startswith("|")
+            or _LIST_ITEM_LINE.match(line) is not None
+        )
+        if starts or current is None:
+            groups.append([])
+            current = len(groups) - 1
+        groups[current].append(index)
+        line_segment[index] = current
+    texts: list[str] = []
+    line_offset: list[int] = [0] * len(lines)
+    for group in groups:
+        position = 0
+        for index in group:
+            line_offset[index] = position
+            position += len(lines[index]) + 1
+        texts.append(" ".join(lines[index] for index in group))
+    return texts, line_segment, line_offset
+
+
+def _blocks(lines: list[str], fenced: list[bool]) -> tuple[list[str], list[int | None]]:
+    """Blank-line-delimited blocks of prose (fences break blocks too)."""
+    texts: list[str] = []
+    line_block: list[int | None] = [None] * len(lines)
+    current: int | None = None
+    for index, line in enumerate(lines):
+        if fenced[index] or not line.strip():
+            current = None
+            continue
+        if current is None:
+            texts.append(line)
+            current = len(texts) - 1
+        else:
+            texts[current] = f"{texts[current]}\n{line}"
+        line_block[index] = current
+    return texts, line_block
+
+
+def _section_text(lines: list[str], fenced: list[bool], headings: list[int], index: int) -> str:
+    start = 0
+    end = len(lines)
+    for heading in headings:
+        if heading <= index:
+            start = heading
+        elif heading > index:
+            end = heading
+            break
+    return "\n".join(lines[i] for i in range(start, end) if not fenced[i])
+
+
+def _named_directories(lines: list[str], fenced: list[bool]) -> list[list[str]]:
+    """Directory paths the document itself names, as component lists.
+
+    Every backticked directory path (trailing "/") is a candidate
+    subproject-base; which bases it implies depends on the reference
+    being resolved, so the pairing happens in `_context_bases`.
+    """
+    named: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+    for index, line in enumerate(lines):
+        if fenced[index]:
+            continue
+        for match in _BACKTICK_SPAN.finditer(line):
+            text = match.group(1).strip()
+            if not text.endswith("/"):
+                continue
+            text = text.rstrip("/")
+            if not text or _NOT_A_LITERAL_PATH.search(text):
+                continue
+            parts = tuple(text.split("/"))
+            if parts not in seen:
+                seen.add(parts)
+                named.append(list(parts))
+    return named
+
+
+def _context_bases(
+    named_directories: list[list[str]], roots: list[Path], token: str
+) -> list[Path]:
+    """Resolution bases the named directories imply for one reference.
+
+    Two bases per named directory, each anchored at each of the
+    document's resolution roots: the named directory itself, and the
+    ancestor where the named path's tail overlaps the reference's head
+    (the document names ".../src/ast/" and references "src/ast/..." -
+    the reference is relative to the directory above the overlap).
+    Ancestors the reference's head does not reach are not bases: a
+    named directory must not resolve unrelated references elsewhere in
+    the document through its grandparents.
+    """
+    token_parts = token.split("/")
+    bases: list[Path] = []
+    seen: set[Path] = set()
+    for parts in named_directories:
+        cuts = {len(parts)}
+        for overlap in range(1, min(len(parts), len(token_parts)) + 1):
+            if parts[len(parts) - overlap :] == token_parts[:overlap]:
+                cuts.add(len(parts) - overlap)
+        for cut in cuts:
+            for root in roots:
+                candidate = root.joinpath(*parts[:cut]) if cut else root
+                if candidate not in seen:
+                    seen.add(candidate)
+                    bases.append(candidate)
+    return bases
+
+
+_BARE_NAME_GLUE = (
+    re.compile(r"^[\s`]*$"),  # `name` `path` - adjacent spans
+    re.compile(r"^[\s`]*['’]s[\s`]*$"),  # `name`'s `path` - possessive
+    re.compile(r"^[\s`]*[—–-][\s`]*(?:its|their)[\s`]*$"),  # `name` - its `path`
+)
+_SPAN_AT_START = re.compile(r"`[^`\n]+`")
+
+
+def _bare_name_is_attribution(segment: str, match: re.Match[str], token_start: int, token_end: int) -> bool:
+    """A bare backticked word names a sibling only when the sentence ties
+    it to the reference: possessive or dash-and-pronoun glue before it,
+    a "relative to" between it and a following name, or a name that is
+    itself immediately followed (through glue and sibling names) by
+    "SKILL.md". A bare word merely present in the segment - a harness,
+    a command, a flag - attributes nothing.
+    """
+    if match.end() <= token_start:
+        between = segment[match.end() : token_start]
+        return any(pattern.match(between) for pattern in _BARE_NAME_GLUE)
+    if match.start() >= token_end:
+        between = segment[token_end : match.start()]
+        if re.search(r"\brelative to\b", between, re.IGNORECASE):
+            return True
+        rest = segment[match.end() :]
+        while True:
+            stripped = rest.lstrip(" \t/")
+            span = _SPAN_AT_START.match(stripped)
+            if span is None:
+                rest = stripped
+                break
+            rest = stripped[span.end() :]
+        return rest.startswith("SKILL.md")
+    return False
+
+
+def _sibling_roots(
+    segment: str,
+    token_start: int,
+    token_end: int,
+    base: Path,
+    repo: Path | None,
+    tracked: tuple[frozenset[str], frozenset[str]] | None,
+) -> list[Path]:
+    """Directories of sibling skills the statement names (cross-skill class)."""
+    parent = base.parent
+    prefix = segment[:token_start]
+    roots: list[Path] = []
+
+    def add(candidate: Path) -> None:
+        if candidate not in roots and _directory_exists(candidate, repo, tracked):
+            roots.append(candidate)
+
+    for match in _BACKTICK_SPAN.finditer(segment):
+        span = match.group(1).strip()
+        if span.endswith("/SKILL.md"):
+            add(parent / span[: -len("/SKILL.md")])
+        elif (
+            "/" not in span
+            and span
+            and not span.startswith(".")
+            and _bare_name_is_attribution(segment, match, token_start, token_end)
+        ):
+            add(parent / span)
+    possessive = _POSSESSIVE_NAME.search(prefix)
+    if possessive is not None:
+        name = possessive.group(1).casefold()
+        names: set[str] = set()
+        try:
+            children = list(parent.iterdir())
+        except OSError:
+            children = []
+        names.update(child.name for child in children if child.is_dir())
+        if tracked is not None:
+            relative = _repo_relative(parent, repo)
+            if relative is not None:
+                stem = "" if relative == "." else f"{relative}/"
+                for directory in tracked[1]:
+                    if directory.startswith(stem):
+                        rest = directory[len(stem) :]
+                        if rest and "/" not in rest:
+                            names.add(rest)
+        for sibling in sorted(names):
+            folded = sibling.casefold()
+            if folded == name or folded.endswith(f"-{name}"):
+                add(parent / sibling)
+    return roots
+
+
+def _mention_line(block: str, start: int, end: int) -> str:
+    left = block.rfind("\n", 0, start) + 1
+    right = block.find("\n", end)
+    return block[left : right if right != -1 else len(block)]
+
+
+def _variant_offer_line(line: str, token: str, other: str) -> bool:
+    """One mention line offering a spelling as a bare offer.
+
+    The line qualifies when it states the two spellings are equivalent,
+    when it joins them with "or" on the line itself (and does not also
+    distinguish them), or when nothing remains of it once its spans are
+    removed but a list marker, sequencing words, an offer verb, and
+    glue: "- Check `.github/pull_request_template.md`" offers a
+    spelling, while "GitHub renders
+    `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync" says what
+    that spelling's file is - a distinction, not an offer. The grammar
+    is closed, so any other extra prose defeats the line the same way,
+    whether it is about the file or about the step around it ("Check
+    `X` before drafting the description." is not a bare offer either).
+    """
+    if _VARIANT_EQUIVALENCE.search(line):
+        return True
+    spans = [
+        match
+        for match in _PATH_CANDIDATE.finditer(line)
+        if (match.group(1) or match.group(2) or "").strip() in (token, other)
+    ]
+    present = {(match.group(1) or match.group(2) or "").strip() for match in spans}
+    if present == {token, other}:
+        joined = line[min(match.start() for match in spans) : max(match.end() for match in spans)]
+        if _VARIANT_JOINER.search(joined) and not _DISTINGUISHED_CASING.search(line):
+            return True
+    residual = _LINK_SPAN.sub("", _BACKTICK_SPAN.sub("", line))
+    return _VARIANT_BARE_OFFER.match(residual) is not None
+
+
+def _co_listed_variant(block: str, token: str) -> str | None:
+    """The same path offered elsewhere in the block as another spelling.
+
+    Co-listing alone is not equivalence, so the default is inverted:
+    the casings count as variants only when the document affirmatively
+    offers them as alternatives for one file - every mention line of
+    either spelling is an offer line (see _variant_offer_line). A
+    mention line carrying anything beyond the offer grammar - about
+    one spelling's file (what it is, where it comes from, who owns it,
+    whether to edit it) or about the step around it - is not an offer
+    line, and the missing spelling is dangling however the other is
+    spelled.
+    """
+    mentions: dict[str, list[str]] = {}
+    for match in _PATH_CANDIDATE.finditer(block):
+        mentioned = (match.group(1) or match.group(2) or "").strip()
+        if mentioned.casefold() != token.casefold():
+            continue
+        line = _mention_line(block, match.start(), match.end())
+        mentions.setdefault(mentioned, []).append(line)
+    own_lines = mentions.get(token, [])
+    for other, other_lines in mentions.items():
+        if other == token:
+            continue
+        if all(_variant_offer_line(line, token, other) for line in own_lines + other_lines):
+            return other
+    return None
+
+
+def _sentence_span(text: str, start: int, end: int) -> tuple[int, int]:
+    left = 0
+    for match in _H45_SENTENCE_BREAK.finditer(text, 0, start):
+        left = match.end()
+    right = len(text)
+    match = _H45_SENTENCE_BREAK.search(text, end)
+    if match is not None:
+        right = match.start() + 1
+    return left, right
+
+
+def _is_named_context(
+    segment: str,
+    token_start: int,
+    token_end: int,
+    token: str,
+    line: str,
+    match_end: int,
+    lines: list[str],
+    line_index: int,
+    section: str,
+) -> bool:
+    """Sentence-level classes: write-target and illustrative references."""
+    left, right = _sentence_span(segment, token_start, token_end)
+    prefix = segment[left:token_start]
+    suffix = segment[token_end:right]
+    # write-target: the last creation verb in the sentence governs the path
+    # directly ("maintain `x`") or through a preposition whose object the
+    # path itself is ("save it to `x`"). A preposition that already has
+    # its own object ("save the summary to the team channel, then attach
+    # `x`") governs that object, not the path, however close it sits.
+    verb = None
+    for candidate in _CREATION_VERB.finditer(prefix):
+        verb = candidate
+    if verb is not None:
+        between = prefix[verb.end() :]
+        governed = not between.strip(" `*_")
+        if not governed:
+            preposition = None
+            for candidate in _GOVERNING_PREPOSITION.finditer(between):
+                preposition = candidate
+            governed = (
+                preposition is not None
+                and _PREPOSITION_GAP_GLUE.match(between[preposition.end() :]) is not None
+                and not _governance_claimed_through_a_source(between, preposition)
+            )
+        # A destination phrase right after the path ("record `x` in the
+        # manifest") names the container the path's content is placed
+        # into: the path is the input, not the target.
+        if governed and not _names_another_destination(suffix, token):
+            return True
+    # illustrative: the sentence itself presents the path as an example.
+    if _EXAMPLE_MARKER.search(prefix):
+        return True
+    if _HEDGE_AFTER.search(suffix):
+        return True
+    # illustrative: the same file offered at several locations in one
+    # breath - one path the tail of the other, so both name homes for a
+    # single file. Two distinct files that share a basename (one settings
+    # file per environment) are not locations for each other.
+    basename = token.rsplit("/", 1)[-1]
+    for match in _BACKTICK_SPAN.finditer(segment):
+        span = match.group(1).strip()
+        if span == token or span.rsplit("/", 1)[-1] != basename:
+            continue
+        if not _same_file_homes(span, token):
+            continue
+        lo, hi = (match.end(), token_start) if match.end() <= token_start else (token_end, match.start())
+        if lo <= hi and re.search(r"\bor\b", segment[lo:hi]):
+            return True
+    # write-target: the path ends its line and its contents follow in a
+    # fenced block whose kind can hold them. A block of another kind (a
+    # shell block after a data file) is an example command, not contents.
+    rest = line[match_end:].strip().strip("`*_").strip()
+    if rest in ("", ":", "):"):
+        for following in range(line_index + 1, len(lines)):
+            if not lines[following].strip():
+                continue
+            if _FENCE.match(lines[following]) and _fence_could_hold(lines[following], token):
+                return True
+            break
+    # illustrative: the section fetches this very path from a
+    # parameterised remote repository ({owner}/{repo}); it is not a
+    # local path at all. Only paths a fetch sentence names are covered -
+    # a local file that merely shares a fetched file's basename is not
+    # fetched, and still reports.
+    for section_line in section.split("\n"):
+        for sentence in _H45_SENTENCE_BREAK.split(section_line):
+            if (
+                _PLACEHOLDER_SEGMENT.search(sentence)
+                and _FETCH_INSTRUCTION.search(sentence)
+                and any(match.group(1).strip() == token for match in _BACKTICK_SPAN.finditer(sentence))
+            ):
+                return True
+    return False
+
+
+def _governance_claimed_through_a_source(between: str, preposition: re.Match) -> bool:
+    """The last preposition does not reach back to the creation verb.
+
+    Two shapes break the reach, and both require a source phrase and
+    a locative path phrase. The verb already governed a backticked
+    object through an earlier preposition and a "from ..." phrase
+    intervenes before the path, whose own preposition is a locative
+    sitting inside that still-open source phrase ("save the summary
+    into `src/summary.md` from the raw data in `src/raw-data.json`":
+    the summary file is the output; the later path is the source it
+    is made from). Without the intervening source phrase, a second
+    governed object is a coordinated destination of the same verb,
+    which governs every conjunct ("save the report to `a.md` and a
+    copy to `b.md`"). Or the preposition is a locative opening the
+    container phrase of a "from ..." source that has no backticked
+    object of its own ("from the raw data in `src/raw-data.json`":
+    the path is where the source lives, not where output goes); a
+    source phrase already closed by its own backticked object is
+    saturated, and a locative after it names the destination ("save
+    the file from `src/template.md` in `src/dest.md`"). Only a
+    locative phrase can sit inside a source phrase: a directional
+    ("to" / "into") or role ("as") preposition after a source phrase
+    names the verb's destination however that phrase is shaped -
+    closed by its own backticked object, parenthetical, or a
+    completed adjunct on an earlier conjunct ("save the report to
+    `a.md` and the extract from the archive to `b.json`", "save the
+    extract from the database into `out.json`") - so an intervening
+    "from ..." never claims a directional path. Inside the locative
+    half of the first shape the intervening phrase must likewise
+    still be open at the path: the phrase nearest the path decides,
+    and one saturated by its own backticked object ("... and the
+    extract from `src/archive.json` in `src/extract.json`") or shut
+    inside a parenthetical ("... (exported from the console) and
+    the report in `src/report.md`") cannot contain it, so the
+    locative after it names the destination there too. A marker
+    nested inside a parenthetical that is itself inside the
+    governing source phrase is part of that phrase, not a rival to
+    it, so the governing (outermost) phrase is the one qualified:
+    "... from the archive (exported from the console) in
+    `src/extract.json`" still reports its path.
+    """
+    head = between[: preposition.start()]
+    if preposition.group(0).casefold() in _LOCATIVE_PREPOSITION:
+        for span in _BACKTICK_SPAN.finditer(head):
+            before = head[: span.start()]
+            earlier = None
+            for candidate in _GOVERNING_PREPOSITION.finditer(before):
+                earlier = candidate
+            if earlier is None or not _PREPOSITION_GAP_GLUE.match(before[earlier.end() :]):
+                continue
+            # The spent destination makes the path an input only when
+            # a source phrase intervenes between that object and the
+            # path's preposition; with none, the path is a coordinated
+            # second destination and the verb still governs it. The
+            # locative gate confines this shape to paths sitting
+            # inside the intervening source phrase: only a locative
+            # phrase can do that, so a directional path after any
+            # "from ..." - saturated, parenthetical, or a completed
+            # adjunct on an earlier conjunct - is a destination the
+            # verb still governs, never part of the source. Inside
+            # the locative half the intervening phrase must also be
+            # one that can still contain the path: the source phrase
+            # nearest the path (the last "from ..." after the spent
+            # object, the same phrase branch B below selects) decides,
+            # and a phrase already closed by its own backticked
+            # object, or confined to a parenthetical that closes
+            # before the path's preposition, cannot contain it - the
+            # locative after either names the destination, and branch
+            # B does not re-claim the path through the same
+            # disqualified phrase. Where the nearest marker is
+            # nested inside a parenthetical that an earlier source
+            # phrase contains, the marker is part of that phrase, so
+            # the governing phrase is the one qualified.
+            source = None
+            for candidate in _SOURCE_MARKER.finditer(head, span.end()):
+                source = candidate
+            if source is not None:
+                governing = _governing_source_marker(head, source, span.end())
+                return _source_phrase_can_contain(head, governing)
+    if preposition.group(0).casefold() not in _LOCATIVE_PREPOSITION:
+        return False
+    source = None
+    for candidate in _SOURCE_MARKER.finditer(head):
+        source = candidate
+    if source is None:
+        return False
+    # A source phrase already closed by its own backticked object is
+    # saturated: a locative after it names the verb's destination,
+    # not the source's container.
+    return not any(span.start() > source.start() for span in _BACKTICK_SPAN.finditer(head))
+
+
+def _governing_source_marker(head: str, source: re.Match, start: int) -> re.Match:
+    """The intervening source marker whose phrase governs `source`.
+
+    A source marker inside a parenthetical that is itself inside an
+    earlier intervening source phrase is part of that phrase, not a
+    rival to it ("... from the archive (exported from the console)
+    in ..."): the qualification belongs to the governing phrase, so
+    walk out - while the selected marker sits inside parentheses,
+    an intervening marker before the opening paren of the pair that
+    encloses it heads the phrase containing the aside and takes its
+    place. A marker in a parenthetical no source phrase contains
+    (an aside on another conjunct, "... to `...` (exported from the
+    console) and ...") governs itself and is returned unchanged.
+    """
+    while True:
+        prefix = head[: source.start()]
+        if prefix.count("(") <= prefix.count(")"):
+            return source
+        opening = None
+        level = 0
+        for index in range(source.start() - 1, -1, -1):
+            if head[index] == ")":
+                level += 1
+            elif head[index] == "(":
+                if level == 0:
+                    opening = index
+                    break
+                level -= 1
+        if opening is None:
+            return source
+        governing = None
+        for candidate in _SOURCE_MARKER.finditer(head, start, opening):
+            governing = candidate
+        if governing is None:
+            return source
+        source = governing
+
+
+def _source_phrase_can_contain(head: str, source: re.Match) -> bool:
+    """The source phrase at `source` can still hold the judged path.
+
+    Two shapes close a "from ..." phrase before the path's locative
+    phrase, so the locative names the verb's destination instead.
+    Saturation is branch B's doctrine, mirrored exactly: a phrase
+    already closed by its own backticked object is spent ("save the
+    extract from `src/archive.json` in `src/extract.json`"). And a
+    phrase inside parentheses that close before the path's
+    preposition is an aside on another conjunct ("save the log to
+    `...` (exported from the console) and the report in `...`"); a
+    parenthetical still open at the preposition can contain the
+    path.
+    """
+    if any(span.start() > source.start() for span in _BACKTICK_SPAN.finditer(head)):
+        return False
+    depth = head[: source.start()].count("(") - head[: source.start()].count(")")
+    if depth <= 0:
+        return True
+    floor = depth
+    for char in head[source.start() :]:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < floor:
+                return False
+    return True
+
+
+def _names_another_destination(suffix: str, token: str) -> bool:
+    """The sentence continues "... in/to <container>" with a container the
+    path is not part of - the path is placed into it, not written."""
+    match = _DESTINATION_AFTER.match(suffix)
+    if match is None:
+        return False
+    word = match.group(1).casefold()
+    if word.endswith("s") and len(word) > 3:
+        word = word[:-1]
+    if word not in _DESTINATION_CONTAINERS:
+        return False
+    parts = token.casefold().split("/")
+    stems = {part.rsplit(".", 1)[0] for part in parts}
+    return word not in parts and word not in stems
+
+
+def _same_file_homes(span: str, token: str) -> bool:
+    """One path is the tail of the other (`lsp.json` / `.github/lsp.json`):
+    the same file named from two roots."""
+    left = span.removeprefix("./").split("/")
+    right = token.removeprefix("./").split("/")
+    if len(left) > len(right):
+        left, right = right, left
+    return right[len(right) - len(left) :] == left
+
+
+def _fence_could_hold(fence_line: str, token: str) -> bool:
+    """A fenced block can hold a file's contents when its language is the
+    file's own kind, or when either side's kind is unknown."""
+    marker = _FENCE.match(fence_line)
+    if marker is None:
+        return False
+    info = fence_line.strip()[len(marker.group(1)) :].strip().split()
+    if not info:
+        return True
+    fence_family = _FENCE_FAMILIES.get(info[0].casefold().rstrip("{"))
+    basename = token.rsplit("/", 1)[-1]
+    extension_family = (
+        _EXTENSION_FAMILIES.get(basename.rsplit(".", 1)[-1].casefold()) if "." in basename else None
+    )
+    return fence_family is None or extension_family is None or fence_family == extension_family
 
 
 _AGENT_DOCUMENT_NAMES = frozenset(
@@ -844,7 +1673,11 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
       link, outside fenced code blocks;
     - whose FIRST segment exists beside the document or at the repository root
       (so it is a path into this project, not an illustration from another one);
-    - that resolves from neither place;
+    - that resolves from no directory between the document and the repository
+      root, both included (a nested ``pkg/.claude/CLAUDE.md`` may name paths
+      relative to ``pkg/``); nothing above the repository root is read, and a
+      path whose resolved location would leave it (through ``..`` segments
+      or a symlink out) is not checked;
     - on a line that does not talk about creating, renaming, removing or
       exemplifying it.
     """
@@ -863,22 +1696,34 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
         base = source.resolve().parent
     except OSError:
         return []
+    anchors = [base]
     roots = [base]
     repo = _repository_root(base)
+    boundary = repo if repo is not None else base
     if repo is not None and repo != base:
-        roots.append(repo)
+        anchors.append(repo)
+        # Every directory from the document up to the repository root, never
+        # above it: `repo` is an ancestor of `base`, so the walk ends there.
+        for parent in base.parents:
+            roots.append(parent)
+            if parent == repo:
+                break
+
+    tracked = _tracked_tree(repo) if repo is not None else None
+    lines = config.system_prompt.split("\n")
+    fenced = _fence_map(lines)
+    segments, line_segment, segment_offsets = _segments(lines, fenced)
+    blocks, line_block = _blocks(lines, fenced)
+    headings = [i for i, line in enumerate(lines) if not fenced[i] and _HEADING_LINE.match(line)]
+    named_directories = _named_directories(lines, fenced)
 
     findings: list[Finding] = []
     seen: set[str] = set()
-    in_fence = False
     offset = 0
-    for line in config.system_prompt.split("\n"):
+    for index, line in enumerate(lines):
         line_offset = offset
         offset += len(line) + 1
-        if _FENCE.match(line):
-            in_fence = not in_fence
-            continue
-        if in_fence or _HYPOTHETICAL_LINE.search(line):
+        if fenced[index] or _HYPOTHETICAL_LINE.search(line):
             continue
         for match in _PATH_CANDIDATE.finditer(line):
             token = (match.group(1) or match.group(2) or "").strip()
@@ -893,14 +1738,64 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 continue
             if re.search(r"(?:^|[/_.-])(?:your|my|foo|bar|baz|example|sample|name|xxx|placeholder)(?:[/_.-]|$)", token, re.I):
                 continue
+            # camelCase `yourModule.ts` / `YourComponent.tsx`. The re.I boundary above
+            # cannot express a camelCase boundary without matching every letter, so a
+            # separate case-sensitive check covers the evidenced token narrowly. `my`,
+            # `bar`, `name` etc. stay out: `MySQLClient.ts`, `barChart.tsx` are real.
+            if re.search(r"(?:^|[/_.-])[Yy]our(?=[A-Z])", token):
+                continue
             if token in seen:
                 continue
             first = token.split("/", 1)[0]
             try:
-                anchored = [root for root in roots if (root / first).is_dir()]
-                if not anchored or any((root / token).exists() for root in roots):
+                anchored = [root for root in anchors if _directory_exists(root / first, repo, tracked)]
+                if not anchored or any(_path_exists(root / token, repo, tracked) for root in roots):
                     continue
-            except OSError:
+                # A symlink out of the repository: reporting the path only when the
+                # target is absent would disclose what exists outside it. Resolved
+                # only here, before a finding, so each candidate is not walked.
+                if any(
+                    (root / token).resolve().parts[: len(boundary.parts)] != boundary.parts for root in roots
+                ):
+                    continue
+                # The path is absent everywhere the document's own frame
+                # points. Before reporting, check the named context classes:
+                # each one is a way the document itself tells the reader
+                # where the path resolves, or that it is not a lookup.
+                segment_index = line_segment[index]
+                segment = segments[segment_index] if segment_index is not None else line
+                group_index = 1 if match.group(1) is not None else 2
+                token_start = segment_offsets[index] + match.start(group_index)
+                token_end = token_start + len(token)
+                block_index = line_block[index]
+                variant = (
+                    _co_listed_variant(blocks[block_index], token) if block_index is not None else None
+                )
+                if variant is not None and any(
+                    _path_exists(root / variant, repo, tracked) for root in roots
+                ):
+                    continue
+                if _is_named_context(
+                    segment,
+                    token_start,
+                    token_end,
+                    token,
+                    line,
+                    match.end(),
+                    lines,
+                    index,
+                    _section_text(lines, fenced, headings, index),
+                ):
+                    continue
+                if any(
+                    _path_exists(candidate / token, repo, tracked)
+                    for candidate in _context_bases(named_directories, roots, token)
+                ):
+                    continue
+                siblings = _sibling_roots(segment, token_start, token_end, base, repo, tracked)
+                if any(_path_exists(sibling / token, repo, tracked) for sibling in siblings):
+                    continue
+            except (OSError, RuntimeError):  # RuntimeError: resolve() on a symlink loop
                 continue
             seen.add(token)
             findings.append(
@@ -913,6 +1808,10 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                     description=(
                         f"Referenced path '{token}' does not exist, although '{first}/' does. An agent "
                         "following this instruction is sent to a file that is not there."
+                        if tracked is not None
+                        else f"Referenced path '{token}' is not present in this checkout, although "
+                        f"'{first}/' is. An agent following this instruction is sent to a file "
+                        "that is not there."
                     ),
                     suggestion="Update the path, or remove the reference if the file is gone.",
                     evidence=line.strip()[:160],
@@ -1293,6 +2192,13 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
     # Vague qualifiers (deduplicate identical matched text)
     seen_vague: set[str] = set()
     for pattern, category in VAGUE_QUALIFIERS:
+        # On a parameter description, "if needed" / "as needed" state the
+        # parameter's own optionality — the correct semantics, not an
+        # ambiguous instruction (WP5 calibration constraint C3: every such
+        # finding on real parameter prose was a false positive). The check
+        # stays live on prompts and on tool/skill descriptions.
+        if getattr(config, "segment_role", "") == "parameter" and category.startswith("Ambiguous conditional"):
+            continue
         matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
         for match in matches:
             if not _is_direct_match(scope, match.start(), match.end()):
@@ -1325,7 +2231,14 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
     instruction_count = (
         len(re.findall(r"[.!?]\s+[A-Z]", prompt)) + prompt.count("\n-") + prompt.count("\n*") + prompt.count("\n1")
     )
-    if is_chat_prompt and instruction_count > 10 and not has_priority:
+    # The count is a property of a whole prompt: it asks whether ONE set of
+    # instructions, read together, orders its own priorities. A description
+    # segment is not that set — a long tool description full of usage prose
+    # has nothing to priority-order against, and the WP5 calibration measured
+    # this sub-check producing only false positives on real descriptions
+    # (constraint C2). It stays off segments; the pattern checks above and
+    # below still read them.
+    if is_chat_prompt and not getattr(config, "segment_role", "") and instruction_count > 10 and not has_priority:
         findings.append(
             Finding(
                 pattern_id="H5",

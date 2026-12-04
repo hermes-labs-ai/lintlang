@@ -59,7 +59,8 @@ workflows from several guides. Inspect the authoritative
 
 Without `--path`, the initializer chooses the first existing candidate in this
 order: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
-`.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`.
+`.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`,
+`SKILL.md`, `.mcp.json`, `mcp.json`.
 It selects one target; it does not combine all detected instruction surfaces.
 
 Use `--path` when more than one candidate exists or when your repository uses a
@@ -104,6 +105,13 @@ see [exit behavior](../llms-full.txt#verdicts-and-exit-behavior).
 Missing, unreadable, malformed, or otherwise uninspectable requested inputs stay
 on the fatal `ERROR` channel, regardless of the verdict threshold. Another valid
 input cannot mask such an error. Invalid command arguments are also nonzero.
+
+A file swept in by scanning a directory (or by `--discover`) that cannot be
+parsed is reported as an `ERROR` result on that file only; the rest of the scan
+proceeds and its verdicts stand. Without a `--fail-on` threshold that file does
+not change the exit status. With one it does — a gate cannot certify a file it
+could not read — and `--write-baseline` likewise refuses to write a baseline
+that would silently omit an unread file.
 
 A file that was read and holds nothing LintLang inspects (a `package.json`, a
 JSON Schema, Python with no prompt) is `SKIPPED` with its reason, never `PASS`,

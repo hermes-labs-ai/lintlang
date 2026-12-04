@@ -1,0 +1,1 @@
+This skill's own sections live here; the scope document lives in the beta skill.

@@ -74,10 +74,14 @@ def test_findings_carry_the_file_line_and_quote_the_whole_line(tmp_path):
 
 
 def test_front_matter_is_not_linted_as_prose(tmp_path):
+    # The front-matter block is not body prose: no detector reads it as
+    # document text. Since WP5 the description itself is screened as its
+    # own segment, located at skill.description — the text below FAILs as
+    # a system prompt, so it is caught there, and only there.
     text = "---\nname: retry-helper\ndescription: Use when a task says keep trying until it works.\n---\n\nBody.\n"
-    assert not [
-        f for f in scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings if f.pattern_id == "H2"
-    ]
+    findings = scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings
+    h2 = [f for f in findings if f.pattern_id == "H2"]
+    assert h2 and {f.location for f in h2} == {"skill.description"}
 
 
 class TestSkillFrontMatter:
@@ -107,17 +111,46 @@ class TestSkillFrontMatter:
         )
 
     def test_description_over_the_limit(self, tmp_path):
-        assert "H1.7" in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1100)
+        found = self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1100)
+        finding = found["H1.7"]
+        assert finding.severity.value == "high"
+        assert finding.description == (
+            "Skill 'pdf-tools' description is 1109 characters; the Agent Skills specification "
+            "and VS Code allow at most 1024."
+        )
+        assert finding.suggestion.startswith("Move detail into the body.")
+        # The rule cites the documented limit; it claims nothing about how hosts enforce it.
+        assert "reject" not in finding.description.lower()
+        assert "truncate" not in finding.description.lower()
+        assert "silently" not in finding.description.lower()
+
+    def test_description_at_the_limit(self, tmp_path):
+        assert "H1.7" not in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1015)
 
     def test_name_must_match_directory(self, tmp_path):
         found = self.codes(tmp_path, "name: pdf-helper\ndescription: Use when the user mentions a PDF file.")
-        assert "does not match its directory" in found["H1.9"].description
+        finding = found["H1.9"]
+        assert finding.severity.value == "medium"
+        assert finding.description == (
+            "Skill name 'pdf-helper' does not match its directory 'pdf-tools'. The Agent Skills "
+            "specification and VS Code require them to match, and `gh skill publish` rejects the "
+            "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
+            "in a Claude Code-only skill."
+        )
+        assert finding.suggestion == "Set 'name: pdf-tools' or rename the directory."
+        assert "resolve the skill by directory" not in finding.description
 
     def test_invalid_name(self, tmp_path):
         found = self.codes(
             tmp_path, "name: PDF_Tools\ndescription: Use when the user mentions a PDF file.", "PDF_Tools"
         )
-        assert "not a valid" in found["H1.9"].description
+        finding = found["H1.9"]
+        assert finding.severity.value == "medium"
+        assert finding.description == (
+            "Skill name 'PDF_Tools' is not a valid Agent Skills name (1-64 characters: "
+            "lowercase letters, digits and single hyphens)."
+        )
+        assert finding.suggestion == "Rename it, for example 'pdf-form-filler'."
 
 
 class TestDanglingReferences:
@@ -173,6 +206,20 @@ def test_ordinary_markdown_metadata_is_not_skill_selection(tmp_path, path, front
 def test_selection_definition_metadata_keeps_findings(tmp_path, path, front, code):
     result = scan(tmp_path, path, f"---\n{front}\n---\n\nBody.\n")
     assert code in {f.code for f in result.structural_findings}
+
+
+@pytest.mark.parametrize("path,label", [
+    (".claude/commands/review.md", "review"),
+    (".claude/commands/release/deploy.md", "deploy"),
+    (".claude/agents/reviewer.md", "reviewer"),
+    (".cursor/rules/style.mdc", "style"),
+])
+def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, label):
+    # Commands rarely carry `name:`; the host names them after the file.
+    result = scan(tmp_path, path, "---\ndescription: Writes a status summary from a template.\n---\n\nBody.\n")
+    (finding,) = [f for f in result.structural_findings if f.code == "H1.8"]
+    assert finding.description.startswith(f"Skill '{label}' description")
+    assert "this file" not in finding.description
 
 
 @pytest.mark.parametrize("front,code,exit_code", [

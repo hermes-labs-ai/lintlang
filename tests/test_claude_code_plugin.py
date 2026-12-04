@@ -319,7 +319,9 @@ def test_executable_is_preferred_over_the_module_route(monkeypatch) -> None:
     # `handler.shutil` is the shared sys.modules singleton, so this patch has to
     # be undone at teardown or it leaks into every later test in the session.
     monkeypatch.setattr(handler.shutil, "which", lambda _name: "/usr/local/bin/lintlang")
-    monkeypatch.setattr(handler, "_is_pinned", lambda command: True)
+    monkeypatch.setattr(
+        handler, "_probe", lambda command: (True, f"reported 'lintlang {handler.PINNED_VERSION}'")
+    )
 
     assert handler._lintlang_command() == ["/usr/local/bin/lintlang"]
 
@@ -334,3 +336,74 @@ def test_isolated_env_drops_relative_pythonpath_entries(monkeypatch) -> None:
 
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([".", "relative/dir"]))
     assert "PYTHONPATH" not in handler._isolated_env()
+
+
+def _fake_lintlang(directory: Path, body: str) -> None:
+    """Put a stand-in `lintlang` executable first on a test PATH."""
+    script = directory / "lintlang"
+    script.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    script.chmod(0o755)
+
+
+def test_slow_version_probe_is_not_reported_as_a_missing_install(tmp_path, monkeypatch) -> None:
+    """A loaded machine can answer `--version` late; the fix is not a reinstall."""
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, "import time\ntime.sleep(5)\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "VERSION_PROBE_TIMEOUT", 0.2)
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    message = handler._unavailable_message(observed)
+
+    assert "did not answer `--version` within 0.2 seconds" in message
+    assert "is not available" not in message
+    assert "Install it with" not in message
+
+
+def test_other_installed_version_is_named_in_the_hook_message(tmp_path, monkeypatch) -> None:
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, "print('lintlang 0.0.1')\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    message = handler._unavailable_message(observed)
+
+    assert "reported 'lintlang 0.0.1'" in message
+    assert f"requires lintlang {handler.PINNED_VERSION}" in message
+    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message
+
+
+def test_rejected_candidate_is_probed_exactly_once(tmp_path, monkeypatch) -> None:
+    """The deciding probe is the reported probe: one `--version` per candidate."""
+    handler = _handler_module()
+    counter = tmp_path / "count"
+    body = "\n".join([
+        "from pathlib import Path",
+        f"p = Path({str(counter)!r})",
+        "p.write_text(str(int(p.read_text()) + 1) if p.exists() else '1')",
+        "print('lintlang 0.0.1')",
+    ])
+    _fake_lintlang(tmp_path, body)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+
+    assert counter.read_text() == "1"
+    assert observed and "reported 'lintlang 0.0.1'" in observed[0]
+
+
+def test_missing_lintlang_keeps_the_install_instruction() -> None:
+    handler = _handler_module()
+
+    message = handler._unavailable_message([])
+
+    assert message.startswith(
+        f"LintLang could not check the changed file because no lintlang {handler.PINNED_VERSION} or newer is available."
+    )
+    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message

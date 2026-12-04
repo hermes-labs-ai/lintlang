@@ -227,7 +227,13 @@ def _is_documented_instruction_path(source_file: str) -> bool:
 
 
 def _is_selection_metadata_path(source_file: str) -> bool:
-    """Recognize selection definitions, without inheriting a directory's assets."""
+    """Recognize selection definition paths.
+
+    - ``SKILL.md`` in any directory.
+    - ``.claude/agents/<name>.md``: direct children only, not subdirectories.
+    - ``.claude/commands/**/*.md``: at any depth.
+    - ``.cursor/rules/<name>.mdc``: direct children only.
+    """
     path = Path(source_file)
     if path.name == "SKILL.md":
         return True
@@ -236,11 +242,28 @@ def _is_selection_metadata_path(source_file: str) -> bool:
     parts = path.parts
     if path.suffix.lower() == ".md" and parts[-3:-1] == (".claude", "agents"):
         return True
+    # Claude Code names every .md under .claude/commands/, at any depth, as a
+    # namespaced command (commands/frontend/component.md -> /frontend:component);
+    # its docs list no carve-out for asset folders, so commands/review/assets/x.md
+    # is /review:assets:x. https://code.claude.com/docs/en/slash-commands
     if path.suffix.lower() == ".md" and any(
         parts[index:index + 2] == (".claude", "commands") for index in range(len(parts) - 2)
     ):
         return True
     return path.suffix.lower() == ".mdc" and parts[-3:-1] == (".cursor", "rules")
+
+
+def _is_cursor_rule_path(source_file: str) -> bool:
+    """A Cursor rule file by extension, wherever it sits in the tree.
+
+    Mirrors the recognition in ``instructions.py``: ``*.mdc`` anywhere is
+    a rule surface (a bare ``.mdc`` with no stem is not a rule file).
+    Discovery reads every such file, so its front-matter ``description``
+    is selection text a model acts on even when the file is kept outside
+    ``.cursor/rules`` — in a rule collection's ``rules/`` root, say.
+    """
+    path = Path(source_file)
+    return path.suffix.lower() == ".mdc" and path.stem != ""
 
 
 def _markdown_is_chat_prompt(body: str) -> bool:
@@ -262,6 +285,7 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
     suffix = Path(source_file).suffix.lower()
     body = text
     skill = None
+    rule = None
     offset = 0
 
     match = _FRONT_MATTER.match(text)
@@ -277,6 +301,12 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
             # description/name keys in docs and nested assets are ordinary metadata.
             if _is_selection_metadata_path(source_file) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
+            elif _is_cursor_rule_path(source_file) and "description" in meta:
+                # Not a selection definition, so no skill classification —
+                # but discovery reads a .mdc anywhere in the tree, and its
+                # description is what a model reads when deciding whether
+                # to apply the rule. Keep it for description screening.
+                rule = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
     if suffix in _MARKDOWN_SUFFIXES:
@@ -287,7 +317,7 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
     leading = len(body) - len(body.lstrip())
     offset += body[:leading].count("\n")
     stripped = body.strip()
-    return AgentConfig(
+    config = AgentConfig(
         system_prompt=stripped,
         source_file=source_file,
         raw={"system_prompt": stripped},
@@ -295,6 +325,8 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
         skill=skill,
         prompt_line_offset=offset,
     )
+    config.rule_description = rule
+    return config
 
 
 def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMeta:

@@ -126,10 +126,23 @@ class AgentConfig:
         # Keep it outside dataclass fields so the existing public model shape
         # (including dataclass serialization) stays compatible.
         self.source_map: SourceMap | None = None
+        # Front matter of a Cursor rule (.mdc) kept outside a selection
+        # definition path. The file is not classified as a skill (no H1
+        # metadata checks run on it), but its description is still the
+        # selection text a model reads when deciding whether to apply the
+        # rule, so the scanner screens it like a skill description.
+        self.rule_description: SkillMeta | None = None
         self.prompt_segments: list[tuple[int, int, str]] = []
         self.message_paths: list[str] = []
         self.message_collection_path: str = ""
         self.schema_paths: list[str] = []
+        # Set only on the throwaway configs the scanner builds to screen one
+        # description segment ("tool", "parameter", or "skill"); empty for a
+        # config's own prompt. Content detectors consult it to scope
+        # prompt-level sub-checks off description segments — a description is
+        # not a whole prompt, and checks that judge whole-prompt shape
+        # (instruction counts, priority ordering) are category errors there.
+        self.segment_role: str = ""
 
 
 @dataclass

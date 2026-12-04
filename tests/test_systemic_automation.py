@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PROOF_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "proof-benchmark.yml"
 RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 RETIRED_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-sync.yml"
-RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.8.3.md"
+RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.9.0.md"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
 SYNC_SCRIPT = REPO_ROOT / "scripts" / "sync-version-docs.py"
@@ -110,25 +110,18 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert all(re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]) for step in action_steps)
 
 
-def test_curated_release_notes_match_the_083_public_contract():
+def test_curated_release_notes_match_the_090_public_contract():
     notes = RELEASE_NOTES.read_text(encoding="utf-8")
 
-    assert notes.startswith("# LintLang v0.8.3 — Better agent-file discovery and diagnostics\n")
-    assert "`.cursor/rules/*.mdc`" in notes
-    assert "Invalid YAML tool names" in notes
-    assert "which return a coverage error" in notes
-    assert "supported CrewAI" not in notes
-    assert "uvx --from lintlang==0.8.3 lintlang scan ." in notes
+    assert notes.startswith(
+        "# LintLang v0.9.0 — Descriptions are screened, and path flags are judged in context\n"
+    )
+    assert "uvx --from lintlang==0.9.0 lintlang scan ." in notes
     assert "No LLM calls during scanning" in notes
-    assert "v0.8.2...v0.8.3" in notes
-    assert "false positive" not in notes.lower()
-    assert "[@Soham-o](https://github.com/Soham-o)" in notes
-    assert "/pull/170" in notes
-    assert "/pull/174" in notes
-    assert "[@yunaremaia](https://github.com/yunaremaia)" in notes
-    assert "/pull/179" in notes
-    assert "/pull/180" in notes
-    assert "bounded NUL-density input-integrity guard" in notes
+    assert "v0.8.4...v0.9.0" in notes
+    assert "7 of 7 are genuine" in notes
+    assert "1,405 tools" in notes
+    assert "matched no eligible input" in notes
 
 
 def test_changelog_keeps_the_encoding_guard_claim_bounded():
@@ -215,6 +208,37 @@ def test_version_sync_updates_known_current_surfaces_and_preserves_held_pins():
     assert evidence == (
         "Use `uvx --from lintlang==0.8.4`. Public evidence pins `lintlang==0.3.1`.\n"
     )
+
+
+def test_managed_files_state_the_current_version_in_prose_pins():
+    """Prose next to a pin must name the same version as the pin.
+
+    At the 0.8.4 bump the sync updated the machine-readable pins but left
+    the sentences explaining them at 0.8.3 ("Keep the `==0.8.3` pin" under a
+    `lintlang==0.8.4` command, a "0.8.3 or newer" acceptance floor under a
+    hook whose minimum version had moved). The sync patterns now cover
+    these shapes in the managed files; this test is the tripwire if a new
+    prose shape drifts.
+    """
+    sync = load_sync_script()
+    current = project_version()
+    shapes = (
+        re.compile(r"==(\d+\.\d+\.\d+)"),
+        re.compile(r"(\d+\.\d+\.\d+)\s+or newer"),
+        re.compile(r"differ from\s+(\d+\.\d+\.\d+)"),
+        re.compile(r"current\s+(\d+\.\d+\.\d+)\s+package"),
+    )
+    stale = []
+    for relative in sorted(sync.CURRENT_PIN_FILES):
+        path = REPO_ROOT / relative
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for shape in shapes:
+            for found in shape.findall(text):
+                if found != current:
+                    stale.append(f"{relative}: prose states {found}, current is {current}")
+    assert stale == []
 
 
 def test_version_sync_checks_the_tag_specific_release_notes(tmp_path):

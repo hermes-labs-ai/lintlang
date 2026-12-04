@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from ..models import AgentConfig, Finding, Severity, SourceRegion, ToolDef, is_localization_reference
 
@@ -473,7 +474,8 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             )
         )
 
-    label = skill.name or skill.dir_name or "this file"
+    # An unnamed command, sub-agent or rule is called after its file by the host.
+    label = skill.name or skill.dir_name or Path(config.source_file).stem or "this file"
     description = skill.description.strip()
     if not description:
         add(
@@ -484,10 +486,19 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         )
     else:
         if len(description) > _SKILL_DESCRIPTION_LIMIT:
+            # The 1024-character maximum is a field requirement of the Agent
+            # Skills specification
+            # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
+            # "Field requirements"). VS Code documents the same maximum
+            # (https://code.visualstudio.com/docs/agent-customization/agent-skills),
+            # so the message cites it as the durable host source. GitHub Copilot
+            # CLI 1.0.36 was reported to drop such skills without a warning
+            # (https://github.com/github/copilot-cli/issues/3494), but 1.0.69
+            # surfaces skill loading warnings, so the message does not cite it.
             add(
                 "H1.7", Severity.HIGH, "description", skill.description_line,
-                f"Skill '{label}' description is {len(description)} characters; the Agent Skills limit is "
-                f"{_SKILL_DESCRIPTION_LIMIT}. Hosts reject or truncate longer descriptions.",
+                f"Skill '{label}' description is {len(description)} characters; the Agent Skills "
+                f"specification and VS Code allow at most {_SKILL_DESCRIPTION_LIMIT}.",
                 "Move detail into the body. Keep the description to what the skill does and when to use it.",
             )
         if len(description) < 20:
@@ -522,10 +533,20 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 evidence=name,
             )
         elif name != skill.dir_name:
+            # The Agent Skills specification (https://agentskills.io/specification)
+            # says `name` must match the parent directory name. VS Code requires
+            # the match (https://code.visualstudio.com/docs/agent-customization/agent-skills),
+            # and `gh skill publish` (https://cli.github.com/manual/gh_skill_publish)
+            # rejects the mismatch with an error-level diagnostic. Claude Code
+            # (https://code.claude.com/docs/en/skills) resolves the command from
+            # the front matter `name` when present and supports a differing name,
+            # so a mismatch may be deliberate in a Claude Code-only skill.
             add(
                 "H1.9", Severity.MEDIUM, "name", skill.name_line,
                 f"Skill name '{name}' does not match its directory '{skill.dir_name}'. The Agent Skills "
-                "format requires them to be identical, and hosts resolve the skill by directory.",
+                "specification and VS Code require them to match, and `gh skill publish` rejects the "
+                "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
+                "in a Claude Code-only skill.",
                 f"Set 'name: {skill.dir_name}' or rename the directory.",
                 evidence=name,
             )

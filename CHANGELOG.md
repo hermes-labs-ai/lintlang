@@ -1,5 +1,104 @@
 # Changelog
 
+## [0.9.0] - Unreleased
+
+### Added
+
+- The instruction-content detectors now read MCP tool descriptions, tool
+  parameter descriptions, and skill front-matter descriptions, screening
+  each one as its own prompt segment instead of only screening system
+  prompts. Findings are located at `tool:<name>.description`,
+  `tool:<name>.parameters.<path>.description`, or `skill.description`. A
+  tool description can now produce an instruction-content finding. Screening runs in the
+  default pattern selection: on 45 real MCP server manifests (1,405
+  tools), 0.14% of tools received a description finding and none was
+  CRITICAL or HIGH.
+- Discovery (`--discover`, and the recognized-instruction definition the
+  pre-commit hook and integrations share) now recognizes `.mcp.json` and
+  `mcp.json` as instruction inputs, so an MCP configuration is scanned
+  without being named explicitly; a directory holding only an MCP
+  configuration no longer reports "matched no eligible input".
+- Discovery now recognizes Cursor rule files by their `.mdc` extension
+  anywhere in the tree, not only under `.cursor/rules/`. Rule collections
+  that keep the same files under other roots are now scanned: the largest
+  public collection keeps its 257 rules under `rules/`, and discovery
+  previously found none of them.
+
+### Changed
+
+- The PyYAML requirement is now `>=6.0.3,<6.0.4`. PyYAML 6.0.4 changed
+  YAML merge-key semantics, composing a merge list second-wins where the
+  specification is first-wins; the requirement stays bounded until the
+  loader owns its merge semantics.
+
+### Fixed
+
+- H4.5 judges whether a referenced path exists against the repository's
+  tracked tree when git can list it, not only against the files a partial
+  checkout (sparse clone, CI export) materialised on disk, so a tracked
+  file the checkout never wrote out is no longer reported missing. When
+  the tracked tree cannot be listed, the finding says the path "is not
+  present in this checkout" rather than claiming it does not exist.
+- H4.5 no longer reports a referenced path when the document itself
+  supplies where it resolves or why it is not a lookup: a working
+  directory the document names, a sibling skill the sentence attributes
+  the path to, a creation verb that makes the path an output (including a
+  path whose contents follow in a fenced block), an example marker or an
+  "or similar" hedge in the sentence, several locations offered for one
+  file, a path the section fetches from a parameterised remote
+  repository, or the same path offered in two casings as alternative
+  spellings of one file, where one exists.
+  References in none of these classes report exactly as before.
+- A file a directory scan or `--discover` run sweeps in but cannot parse
+  no longer aborts the scan: the file is reported as an input error (an
+  `ERROR` verdict on that file) and the rest of the repository scans
+  normally and produces its verdicts. Files the user named keep the fatal
+  input-error channel, and a swept-in parse error still fails the run
+  under `--fail-on`, under `--write-baseline`, or when no file in the
+  scan could be inspected at all.
+
+## [0.8.4] - 2026-11-25
+
+### Fixed
+
+- H4.5 resolves a referenced path from every directory between the document
+  and the repository root, both included, so a nested `pkg/.claude/CLAUDE.md`
+  that names `src/index.ts` for `pkg/src/index.ts` is no longer reported.
+  Nothing above the repository root is read, and which directories anchor a
+  path is unchanged.
+- H4.5 treats a camelCase `your` placeholder (`src/lib/db/yourModule.ts`,
+  `src/YourComponent.tsx`) like the existing `your_`/`your-` placeholders.
+  Real names such as `yourself.ts`, `barChart.tsx` and `MySQLClient.ts` are
+  still reported when missing.
+- H4.5 no longer checks a referenced path that would leave the repository
+  through a `..` segment (`src/../../x.txt`) or a symlink. Before, such a
+  path was reported only when the file outside the repository was absent, so
+  the scan output disclosed which files exist outside it, for example on a CI
+  runner.
+- H1 findings on a command, sub-agent or Cursor rule without a `name:` key
+  name the file (`Skill 'review' ...` for `.claude/commands/review.md`)
+  instead of `Skill 'this file' ...`. Baseline entries for these findings
+  must be regenerated.
+- `.lintlangignore` and `--exclude` patterns ending in `/` (`charts/`) now
+  filter everything below that directory, and a leading `/` anchors a pattern
+  to the scan directory, as in `.gitignore`. Before, both forms silently
+  matched nothing, so a Helm chart listed as `charts/` was still scanned and
+  its templates failed the run as YAML input errors.
+- H1.7 and H1.9 messages now cite the sources that set their limits: the
+  Agent Skills specification and VS Code (H1.7, H1.9) and `gh skill publish`
+  (H1.9). H1.9 notes that Claude Code supports a differing name. Severities
+  are unchanged. Baseline fingerprints include message text, so existing
+  H1.7/H1.9 baseline entries no longer match: write a fresh baseline to a new
+  path with `--write-baseline` and review it before replacing the old one.
+  GitLab Code Quality fingerprints also include message text, so expect a
+  one-time resolved-and-new pair for each H1.7/H1.9 finding in merge request
+  widgets.
+- The Claude Code hook no longer tells the agent that lintlang "is not
+  available" when a usable lintlang is installed but answered `--version`
+  late (a 3-second limit, easily exceeded on a busy machine), or when only
+  an older version is installed. The message names what each candidate
+  reported.
+
 ## [0.8.3] - 2026-10-20
 
 ### Added

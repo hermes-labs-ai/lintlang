@@ -59,6 +59,11 @@ RECOGNIZED_PATHS = [
     ".github/instructions/nested/foo.instructions.md",
     ".cursor/rules/style.mdc",
     ".cursor/rules/nested/review.mdc",
+    "rules/style.mdc",
+    "docs/page.mdc",
+    ".mcp.json",
+    "mcp.json",
+    "packages/worker/mcp.json",
 ]
 
 # Paths that must NOT be selected by the hook's `files:` regex.
@@ -78,6 +83,8 @@ UNRECOGNIZED_PATHS = [
     ".cursor/rules/README.md",
     ".cursor/rules/style.md",
     ".cursor/rules/.mdc",
+    "docs/page.MDC",
+    ".mcp.json.bak",
     "pyproject.toml",
 ]
 

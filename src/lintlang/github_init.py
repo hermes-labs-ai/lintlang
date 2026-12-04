@@ -25,6 +25,8 @@ DEFAULT_INPUT_ORDER = (
     Path("agent.yml"),
     Path("agent.json"),
     Path("SKILL.md"),
+    Path(".mcp.json"),
+    Path("mcp.json"),
 )
 
 _WORKFLOW = """name: LintLang

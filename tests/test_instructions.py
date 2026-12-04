@@ -33,6 +33,8 @@ class TestRecognizedConstants:
                 "agent.yaml",
                 "agent.yml",
                 "agent.json",
+                ".mcp.json",
+                "mcp.json",
             }
         ) == RECOGNIZED_INSTRUCTION_BASENAMES
         assert frozenset(
@@ -63,6 +65,13 @@ class TestIsRecognizedInstructionPath:
             ".cursor/rules/style.mdc",
             ".cursor/rules/nested/review.mdc",
             "packages/worker/.cursor/rules/style.mdc",
+            "rules/style.mdc",
+            "docs/page.mdc",
+            "vendor/lib/rules/deep/rule.mdc",
+            ".mcp.json",
+            "mcp.json",
+            "packages/worker/.mcp.json",
+            "packages/worker/mcp.json",
             "/abs/repo/AGENTS.md",
         ),
     )
@@ -185,6 +194,50 @@ class TestDiscoverInstructionFiles:
             tmp_path / "skills" / "audit" / "SKILL.md",
         ]
         assert found == sorted(found, key=str)
+
+    def test_discovers_mdc_files_outside_cursor_rules(self, tmp_path):
+        """WP2: Cursor rules are recognized by their ``.mdc`` extension
+        wherever they are kept. The largest public rule collection keeps
+        its 257 rules under ``rules/``, not ``.cursor/rules``; discovery
+        that only accepts the project layout sees none of them."""
+        rules = tmp_path / "rules"
+        rules.mkdir()
+        (rules / "style.mdc").write_text("# Rule\n", encoding="utf-8")
+        nested = rules / "nested"
+        nested.mkdir()
+        (nested / "review.mdc").write_text("# Nested rule\n", encoding="utf-8")
+        (rules / "notes.md").write_text("# Not a rule\n", encoding="utf-8")
+
+        assert discover_instruction_files(tmp_path) == [
+            rules / "nested" / "review.mdc",
+            rules / "style.mdc",
+        ]
+
+    def test_discovers_a_directory_holding_only_an_mcp_config(self, tmp_path):
+        """WP4: an MCP configuration is a discovery input on its own; a
+        directory holding nothing else must not come back empty."""
+        (tmp_path / "mcp.json").write_text("{}\n", encoding="utf-8")
+
+        assert discover_instruction_files(tmp_path) == [tmp_path / "mcp.json"]
+
+    def test_discovers_a_dotted_mcp_config(self, tmp_path):
+        (tmp_path / ".mcp.json").write_text("{}\n", encoding="utf-8")
+
+        assert discover_instruction_files(tmp_path) == [tmp_path / ".mcp.json"]
+
+    def test_discovers_the_samples_discovery_fixture(self):
+        """The ``samples/discovery`` fixture pins the WP2 + WP4 surfaces
+        in the repository's own fixture tree (definition of done: a
+        user-visible behavior change carries a ``samples/`` fixture):
+        a ``.mdc`` rule kept outside ``.cursor/rules`` plus both MCP
+        config basenames, all discovered, nothing else."""
+        fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery"
+
+        assert discover_instruction_files(fixture) == [
+            fixture / ".mcp.json",
+            fixture / "mcp.json",
+            fixture / "rules" / "style.mdc",
+        ]
 
     def test_prunes_non_prompt_directories(self, tmp_path):
         (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
