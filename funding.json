@@ -47,7 +47,7 @@
         "guid": "lintlang-ci-maintenance",
         "status": "active",
         "name": "LintLang CI compatibility and maintenance",
-        "description": "A proposed three-month maintenance project beginning after an agreed award. USD 4,000 for 80 hours building consumer-side regression fixtures for the published Python CLI and GitHub Action, including clean installs, version-pin upgrades, report output and exit-code behavior. USD 3,500 for 70 hours reproducing and fixing confirmed compatibility regressions using synthetic fixtures, exercising comparable cases through the published wheel and Action. USD 2,500 for 50 hours publishing migration instructions, supported-version notes, and runnable failure-diagnosis examples tied to those fixtures. Deliverables are a public reproducible consumer test matrix, bounded fixes where failures are confirmed, and the migration guide. All 200 hours are budgeted at USD 50 per hour. No model inference, research corpus, new lint rule, hosting, marketing, or security-hardening cost is included. Work completed before an award is excluded, and any overlap will be removed before acceptance.",
+        "description": "Proposed three-month plan after an agreed award. $4,000 for 80 hours on published wheel and Action install, upgrade, report, and exit-code fixtures. $3,500 for 70 hours to reproduce and fix confirmed consumer regressions. $2,500 for 50 hours on a runnable migration and diagnosis guide. Rate: $50/hour. Costs already covered or work shipped before award are excluded. No corpus, inference, hosting, marketing, security-hardening, or new lint rules.",
         "amount": 10000,
         "currency": "USD",
         "frequency": "one-time",
