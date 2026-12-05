@@ -123,7 +123,7 @@ export default {
       }
       try {
         const output = await runScanner([
-          "scan", "--format", "json", "--allow-uninspected", "--stdin-filename", relative(root, path), "--", "-",
+          "scan", "--format", "json", "--allow-uninspected", `--stdin-filename=${relative(root, path)}`, "--", "-",
         ], 5_000, file)
         const parsed = JSON.parse(output)
         note = formatResult(Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : null)

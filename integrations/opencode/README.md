@@ -38,8 +38,9 @@ The V2 hook checks a successful direct `edit` with an explicit absolute path
 under the plugin's OpenCode location and changed-file metadata. It scans a
 regular local `.yaml`, `.yml`, `.json`, `.txt`, `.md`, `.prompt`, or `.py` file
 up to 256 KiB. It skips relative paths, symlinks, external paths, unchanged
-files, and files without relevant content. `write`, `patch`, shell edits, remote
-workspaces, and nested Code Mode calls are outside this adapter's coverage.
+files, files without relevant content, and paths whose edit metadata contains a
+colon. `write`, `patch`, shell edits, remote workspaces, and nested Code Mode
+calls are outside this adapter's coverage.
 
 Guidance lists up to eight rule IDs with severity and line number when
 available. It can include fixed repair wording. Source excerpts, tool input,

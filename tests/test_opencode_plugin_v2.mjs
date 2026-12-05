@@ -77,7 +77,7 @@ assert.match(finding.result.content[1].text, /\[HIGH H1\.2\] at line 3 Expand th
 assert.doesNotMatch(finding.result.content[1].text, /FAKE_SECRET/)
 assert.equal(await readFile(path, "utf8"), invalid)
 assert.deepEqual((await readFile(log, "utf8")).trim().split("\n").map(JSON.parse), [
-  ["--version"], ["scan", "--format", "json", "--allow-uninspected", "--stdin-filename", basename(path), "--", "-"],
+  ["--version"], ["scan", "--format", "json", "--allow-uninspected", `--stdin-filename=${basename(path)}`, "--", "-"],
 ])
 
 for (const text of [corrected, "uninspected"]) {
@@ -100,11 +100,12 @@ for (const suffix of [".JSON", ".md", ".prompt", ".py", ".txt", ".yaml", ".yml"]
 const missing = join(root, "missing.yaml")
 const unsupported = join(root, "contract.js")
 const outsideFile = join(outside, "agent.yaml")
+const colonFile = join(root, "agent:local.yaml")
 const link = join(root, "link.yaml")
 const linkedDir = join(root, "parent-link")
 const directory = join(root, "folder.yaml")
 const large = join(root, "large.yaml")
-await Promise.all([writeFile(unsupported, invalid), writeFile(outsideFile, invalid), mkdir(directory),
+await Promise.all([writeFile(unsupported, invalid), writeFile(outsideFile, invalid), writeFile(colonFile, invalid), mkdir(directory),
   writeFile(large, Buffer.alloc(256 * 1024 + 1))])
 await symlink(outsideFile, link)
 await symlink(outside, linkedDir)
@@ -117,7 +118,7 @@ delete ambiguous.result.metadata
 const beforeSkips = await readFile(log, "utf8")
 for (const event of [
   eventFor(missing), eventFor(unsupported), eventFor(outsideFile), eventFor(link), eventFor(join(linkedDir, "agent.yaml")),
-  eventFor(directory), eventFor(large), eventFor(basename(path)), remote, unchanged, ambiguous,
+  eventFor(directory), eventFor(large), eventFor(colonFile), eventFor(basename(path)), remote, unchanged, ambiguous,
   { ...eventFor(path), status: "error" }, { ...eventFor(path), tool: "read" }, { ...eventFor(path), tool: "write" },
   { ...eventFor(path), tool: "patch" }, { ...eventFor(path), codemode: true },
 ]) {
@@ -145,11 +146,15 @@ for (const mode of ["wrong-version", "timeout", "malformed", "error", "parse-err
 
 if (actualScanner) {
   process.env.PATH = [dirname(actualScanner), dirname(process.execPath)].join(delimiter)
-  const event = eventFor(path)
-  await after(event)
-  assert.match(event.result.content[1].text, /\[HIGH H1\.2\] at line 3/)
-  assert.match(event.result.content[1].text, /\[MEDIUM H1\.3\] at line 3/)
-  assert.doesNotMatch(event.result.content[1].text, /FAKE_SECRET/)
+  const optionPath = join(root, "-agent.yaml")
+  await writeFile(optionPath, invalid)
+  for (const candidatePath of [path, optionPath]) {
+    const event = eventFor(candidatePath)
+    await after(event)
+    assert.match(event.result.content[1].text, /\[HIGH H1\.2\] at line 3/)
+    assert.match(event.result.content[1].text, /\[MEDIUM H1\.3\] at line 3/)
+    assert.doesNotMatch(event.result.content[1].text, /FAKE_SECRET/)
+  }
   await writeFile(path, corrected)
   const fixed = eventFor(path)
   await after(fixed)
