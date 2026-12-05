@@ -1,0 +1,87 @@
+lockfile_version: '4'
+apm_version: 0.39.4
+manifest_targets:
+- claude
+- codex
+dependencies:
+- repo_url: hermes-labs-ai/lintlang
+  name: lintlang
+  host: github.com
+  resolved_commit: d2838251ab74444cdc2913838f40809c3addd445
+  resolved_ref: d2838251ab74444cdc2913838f40809c3addd445
+  version: unknown
+  virtual_path: skills/lintlang
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/lintlang
+  - .agents/skills/lintlang/LICENSE
+  - .agents/skills/lintlang/SKILL.md
+  - .claude/skills/lintlang
+  - .claude/skills/lintlang/LICENSE
+  - .claude/skills/lintlang/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/lintlang/LICENSE: sha256:0dc0a166306baadec0457c778a1ec59dd583fe6999840f94b2cdbefdc8362153
+    .agents/skills/lintlang/SKILL.md: sha256:16ca83fb9d9fc58d62505405ead885cc9608997193cc2654bf0ded9144c64cc5
+    .claude/skills/lintlang/LICENSE: sha256:0dc0a166306baadec0457c778a1ec59dd583fe6999840f94b2cdbefdc8362153
+    .claude/skills/lintlang/SKILL.md: sha256:16ca83fb9d9fc58d62505405ead885cc9608997193cc2654bf0ded9144c64cc5
+  content_hash: sha256:a59ad107a3d11c649fecad7a4b2b8d8501e462f9596b7cfdaf21fa0a131d9c37
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:0dc0a166306baadec0457c778a1ec59dd583fe6999840f94b2cdbefdc8362153
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/lintlang
+  runtime: null
+  scope: project
+  owners:
+  - hermes-labs-ai/lintlang/skills/lintlang
+  active_owner: hermes-labs-ai/lintlang/skills/lintlang
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/lintlang/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - hermes-labs-ai/lintlang/skills/lintlang
+  active_owner: hermes-labs-ai/lintlang/skills/lintlang
+  content_hash: sha256:0dc0a166306baadec0457c778a1ec59dd583fe6999840f94b2cdbefdc8362153
+- kind: project-relative
+  target: claude
+  value: .claude/skills/lintlang/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - hermes-labs-ai/lintlang/skills/lintlang
+  active_owner: hermes-labs-ai/lintlang/skills/lintlang
+  content_hash: sha256:16ca83fb9d9fc58d62505405ead885cc9608997193cc2654bf0ded9144c64cc5
+- kind: project-relative
+  target: codex
+  value: .agents/skills/lintlang
+  runtime: null
+  scope: project
+  owners:
+  - hermes-labs-ai/lintlang/skills/lintlang
+  active_owner: hermes-labs-ai/lintlang/skills/lintlang
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/lintlang/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - hermes-labs-ai/lintlang/skills/lintlang
+  active_owner: hermes-labs-ai/lintlang/skills/lintlang
+  content_hash: sha256:0dc0a166306baadec0457c778a1ec59dd583fe6999840f94b2cdbefdc8362153
+- kind: project-relative
+  target: codex
+  value: .agents/skills/lintlang/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - hermes-labs-ai/lintlang/skills/lintlang
+  active_owner: hermes-labs-ai/lintlang/skills/lintlang
+  content_hash: sha256:16ca83fb9d9fc58d62505405ead885cc9608997193cc2654bf0ded9144c64cc5

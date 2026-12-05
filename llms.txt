@@ -42,6 +42,10 @@ Key success condition:
 - [Browser workflow builder](https://lintlang.ai/playground#advisory-check) generates the workflow from one tracked file path and supports copy and download.
 - In Context7, query `/hermes-labs-ai/lintlang` with `version=v0.9.0` as a hint for the 0.9.0 example and verify the returned workflow against the copyable source.
 
+## APM project skill for Codex and Claude Code
+
+- [Manifest and lockfile](https://github.com/hermes-labs-ai/lintlang/blob/main/examples/apm-team-skill/README.md) for Microsoft Agent Package Manager 0.39.4. From a consumer repository, `apm install --frozen` restores the exact on-demand skill to `.agents/skills/lintlang/` and `.claude/skills/lintlang/`. Its scanner is the released LintLang 0.9.0.
+
 ## Pi project skill for team instruction reviews
 
 - From the target repository root, review the package source and project settings, then run `pi install git:github.com/hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c -l --approve`. Review and commit the resulting `.pi/settings.json` declaration. Teammates start Pi at the repository root and grant trust after reviewing project configuration.
