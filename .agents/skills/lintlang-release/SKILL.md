@@ -3,6 +3,8 @@ name: lintlang-release
 description: Prepare, verify, publish, resume, or dry-run a LintLang release from merged main. Use for release readiness, version synchronization, release publication, or post-release closeout. This entrypoint selects one phase of the maintained release protocol and delegates mechanical work to the repository's existing scripts and workflow.
 license: Apache-2.0
 compatibility: Requires a LintLang repository checkout; public release steps also require normal GitHub and PyPI maintainer access.
+metadata:
+  internal: true
 ---
 
 # Release LintLang

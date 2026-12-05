@@ -21,10 +21,13 @@ def _skill() -> tuple[dict[str, object], str]:
     return yaml.safe_load(match.group(1)), match.group(2)
 
 
-def test_release_skill_is_discoverable_and_progressively_selects_drive_phase():
+def test_release_skill_is_maintainer_only_and_progressively_selects_drive_phase():
     frontmatter, body = _skill()
 
     assert frontmatter["name"] == SKILL.parent.name == "lintlang-release"
+    metadata = frontmatter["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata.get("internal") is True
     description = str(frontmatter["description"]).lower()
     for trigger in ("prepare", "publish", "resume", "dry-run"):
         assert trigger in description
