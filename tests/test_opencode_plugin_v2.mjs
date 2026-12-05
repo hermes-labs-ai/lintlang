@@ -164,6 +164,8 @@ assert.equal(cleanCreation.result, cleanResult)
 
 const overwrite = creationFor(newPath, newContent)
 overwrite.result.output = overwrite.result.content[0].text = "Wrote file successfully: nested/agent config.yaml"
+const wrongStructuredOutput = creationFor(newPath, newContent)
+wrongStructuredOutput.result.output = overwrite.result.output
 const wrongContentBlock = creationFor(newPath, newContent)
 wrongContentBlock.result.content[0].text = "Unrelated tool response"
 const malformedResult = creationFor(newPath, newContent)
@@ -171,6 +173,7 @@ malformedResult.result.content = {}
 const beforeWriteSkips = await readFile(log, "utf8")
 for (const event of [
   overwrite,
+  wrongStructuredOutput,
   wrongContentBlock,
   malformedResult,
   { ...creationFor(newPath, newContent), result: undefined },
