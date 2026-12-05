@@ -830,6 +830,9 @@ _HYPOTHETICAL_LINE = re.compile(
     re.IGNORECASE,
 )
 
+_RESOURCE_CREATION_PURPOSE = re.compile(r"\b(?:tool|script|helper|command) for creating\b", re.IGNORECASE)
+_TABLE_SEPARATOR = re.compile(r"(?<!\\)(?:\\\\)*\|")
+
 
 # ---------------------------------------------------------------------------
 # H4.5 resolution context.
@@ -1760,9 +1763,14 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             if hypothetical:
                 if not skill_resource_link or not line.lstrip().startswith("|"):
                     continue
+                separator = _TABLE_SEPARATOR.search(line, match.end())
+                if separator is None:
+                    continue
                 # A following table cell can describe what the resource creates.
-                cell_end = line.find("|", match.end())
-                if _HYPOTHETICAL_LINE.search(line[: cell_end if cell_end != -1 else None]):
+                # Keep qualifiers about when the linked resource itself exists.
+                cell_end = separator.end()
+                description = _RESOURCE_CREATION_PURPOSE.sub("", line[cell_end:])
+                if _HYPOTHETICAL_LINE.search(line[:cell_end] + description):
                     continue
             try:
                 paths = [root / token for root in roots]
