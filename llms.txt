@@ -17,6 +17,11 @@ Primary CLI:
 - `lintlang patterns`
 - `printf '%s' 'Is it true that X?' | lintlang preflight - --format json`
 
+## GitHub Actions advisory pull request check
+
+- [Advisory CI setup](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#try-one-advisory-check) shows how to scan one tracked instruction file on a pull request and where to read the findings.
+- [Copyable workflow](https://github.com/hermes-labs-ai/lintlang/blob/main/.github/workflows/lintlang-advisory.yml) uses an immutable release pin and repository read permission. Leave the finding threshold unset for the advisory run.
+
 Outputs:
 - ERROR, PASS, REVIEW, FAIL, or SKIPPED (nothing to inspect; never a pass) scan outcomes
 - an `inspected` count of the tools, prompts and messages each verdict covers
