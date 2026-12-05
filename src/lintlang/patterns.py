@@ -807,6 +807,7 @@ def _shows_cross_context_statefulness(prompt: str, scope: ScopeAnalysis) -> bool
 
 _FENCE = re.compile(r"^[ \t]*(```|~~~)")
 _PATH_CANDIDATE = re.compile(r"`([^`\n]+)`|\]\(([^)\s]+)\)")
+_INLINE_LINK_LABEL = re.compile(r"(?<!\\)\[[^\[\]\n]+$")
 _PATH_EXTENSION = re.compile(
     r"\.(?:md|mdc|txt|json|ya?ml|toml|ini|cfg|py|pyi|js|jsx|mjs|cjs|ts|tsx|go|rs|rb|java|kt|swift|c|h|cc|cpp|hpp|"
     r"cs|php|sh|bash|zsh|ps1|sql|html|css|scss|vue|svelte|lock|env|proto|graphql|tf|gradle|xml|ipynb)$",
@@ -828,6 +829,9 @@ _HYPOTHETICAL_LINE = re.compile(
     r"optional(?:ly)?\b|may\b|might\b|when present\b|if present\b|ignored?\b)",
     re.IGNORECASE,
 )
+
+_RESOURCE_CREATION_PURPOSE = re.compile(r"\b(?:tool|script|helper|command) for creating\b", re.IGNORECASE)
+_TABLE_SEPARATOR = re.compile(r"(?<!\\)(?:\\\\)*\|")
 
 
 # ---------------------------------------------------------------------------
@@ -1661,6 +1665,10 @@ def _repository_root(start: Path) -> Path | None:
     return None
 
 
+def _paths_within_boundary(paths: list[Path], boundary: Path) -> bool:
+    return all(path.resolve().is_relative_to(boundary) for path in paths)
+
+
 def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     """Report file paths an instruction document names that are not there.
 
@@ -1671,8 +1679,9 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
 
     - a literal relative path with a directory part, in backticks or a Markdown
       link, outside fenced code blocks;
-    - whose FIRST segment exists beside the document or at the repository root
-      (so it is a path into this project, not an illustration from another one);
+    - whose first segment exists beside the document or at the repository root,
+      or is an explicit Markdown link to a file directly in a standard Agent
+      Skills resource directory (`scripts/`, `references/`, `assets/`);
     - that resolves from no directory between the document and the repository
       root, both included (a nested ``pkg/.claude/CLAUDE.md`` may name paths
       relative to ``pkg/``); nothing above the repository root is read, and a
@@ -1723,8 +1732,9 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     for index, line in enumerate(lines):
         line_offset = offset
         offset += len(line) + 1
-        if fenced[index] or _HYPOTHETICAL_LINE.search(line):
+        if fenced[index]:
             continue
+        hypothetical = _HYPOTHETICAL_LINE.search(line)
         for match in _PATH_CANDIDATE.finditer(line):
             token = (match.group(1) or match.group(2) or "").strip()
             token = re.sub(r"(?::\d+(?:-\d+)?|#[\w-]+)$", "", token)
@@ -1747,16 +1757,37 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             if token in seen:
                 continue
             first = token.split("/", 1)[0]
-            try:
-                anchored = [root for root in anchors if _directory_exists(root / first, repo, tracked)]
-                if not anchored or any(_path_exists(root / token, repo, tracked) for root in roots):
+            skill_resource_link = (
+                config.skill is not None
+                and match.group(2) is not None
+                and first in {"scripts", "references", "assets"}
+                and token.count("/") == 1
+                and _INLINE_LINK_LABEL.search(line, 0, match.start()) is not None
+            )
+            if hypothetical:
+                if not skill_resource_link or not line.lstrip().startswith("|"):
                     continue
-                # A symlink out of the repository: reporting the path only when the
-                # target is absent would disclose what exists outside it. Resolved
-                # only here, before a finding, so each candidate is not walked.
-                if any(
-                    (root / token).resolve().parts[: len(boundary.parts)] != boundary.parts for root in roots
-                ):
+                separator = _TABLE_SEPARATOR.search(line, match.end())
+                if separator is None:
+                    continue
+                # A following table cell can describe what the resource creates.
+                # Keep qualifiers about when the linked resource itself exists.
+                cell_end = separator.end()
+                description = _RESOURCE_CREATION_PURPOSE.sub("", line[cell_end:])
+                if _HYPOTHETICAL_LINE.search(line[:cell_end] + description):
+                    continue
+            try:
+                paths = [root / token for root in roots]
+                # Verify containment before probing these newly covered, shallow links.
+                if skill_resource_link and not _paths_within_boundary(paths, boundary):
+                    continue
+                anchored = any(_directory_exists(root / first, repo, tracked) for root in anchors)
+                if not anchored and not skill_resource_link:
+                    continue
+                if any(_path_exists(path, repo, tracked) for path in paths):
+                    continue
+                # For other references, stat rejects invalid paths before resolution.
+                if not skill_resource_link and not _paths_within_boundary(paths, boundary):
                     continue
                 # The path is absent everywhere the document's own frame
                 # points. Before reporting, check the named context classes:
@@ -1798,6 +1829,10 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             except (OSError, RuntimeError):  # RuntimeError: resolve() on a symlink loop
                 continue
             seen.add(token)
+            missing = "does not exist" if tracked is not None else "is not present in this checkout"
+            if anchored:
+                verb = "does" if tracked is not None else "is"
+                missing += f", although '{first}/' {verb}"
             findings.append(
                 Finding(
                     pattern_id="H4",
@@ -1806,12 +1841,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                     severity=Severity.MEDIUM,
                     location=f"reference:{token}",
                     description=(
-                        f"Referenced path '{token}' does not exist, although '{first}/' does. An agent "
-                        "following this instruction is sent to a file that is not there."
-                        if tracked is not None
-                        else f"Referenced path '{token}' is not present in this checkout, although "
-                        f"'{first}/' is. An agent following this instruction is sent to a file "
-                        "that is not there."
+                        f"Referenced path '{token}' {missing}. An agent following this instruction "
+                        "is sent to a file that is not there."
                     ),
                     suggestion="Update the path, or remove the reference if the file is gone.",
                     evidence=line.strip()[:160],

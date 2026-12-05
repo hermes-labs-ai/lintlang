@@ -22,6 +22,29 @@ def h45(doc: Path) -> list[str]:
     return [f.location for f in scan_file(doc).structural_findings if f.code == "H4.5"]
 
 
+@pytest.mark.parametrize("resource", ["scripts/collect.py", "references/guide.md", "assets/schema.json"])
+def test_skill_resource_table_link_detects_a_removed_directory(tmp_path, resource):
+    doc = write(
+        tmp_path / "catalog" / "archive-helper" / "SKILL.md",
+        "---\nname: archive-helper\ndescription: Helps review the archive.\n---\n"
+        "\n## Reference files\n\n| File | Purpose |\n| --- | --- |\n"
+        f"| [{resource}]({resource}) | Helper for creating an archive entry. |\n"
+        "| `scripts/mentioned.py` | A prose reference. |\n"
+        "| Example: [future script](scripts/future.py) | Provided by the reader. |\n"
+        "| Example | [Future asset](assets/future.json) |\n"
+        "| Stray link fragment ](scripts/fragment.py) |\n"
+        "| [Other directory](fixtures/related.py) |\n"
+        "| [Nested resource](scripts/helpers/prepare.py) |\n"
+        "| [Format](assets/lookup.json) | Optional; use only when present. |\n"
+        "| [Report](assets/report.json) | Generated on your machine after each run. |\n"
+        "| [Collector](scripts/collector.py) \\| optional local helper | CLI tool for creating entries. |\n"
+        "\n```md\n[Link syntax sample](scripts/syntax.py)\n```\n",
+    )
+    assert h45(doc) == [f"reference:{resource}"]
+    write(doc.parent / resource)
+    assert f"reference:{resource}" not in h45(doc)
+
+
 def nested_repo(root: Path, body: str) -> Path:
     """`repo/pkg/.claude/CLAUDE.md` naming paths relative to `pkg/`; `repo/src/` exists but is empty."""
     (root / ".git").mkdir(parents=True)
