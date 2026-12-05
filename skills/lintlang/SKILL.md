@@ -43,6 +43,9 @@ Python — before they reach a runtime agent.
 
 ## Scan
 
+For any scan of private material, use an approved route that keeps stdin,
+stdout, and stderr private and unlogged. Findings can quote source text.
+
 Audit the file or files the user named. If no file was named, ask which one —
 do not guess, and do not silently sweep a whole repository. Verify each named
 path resolves to an authorized regular file before scanning. The CLI can
@@ -63,7 +66,8 @@ For a requested repo-wide check, resolve the selected root to its authorized,
 readable directory. Before discovery, verify that any `.lintlangignore`
 resolves to a readable regular file within the authorized scan scope. List
 the files you expect discovery to find after applying the ignore file and
-any `--exclude` rules.
+any `--exclude` rules. Use an inventory that reports traversal errors. Treat
+unreadable subtrees as unverified even if the JSON matches the file list.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
 `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
@@ -98,9 +102,8 @@ printf '%s\n' 'You are a support agent.' |
   uvx --from lintlang==0.9.0 lintlang scan --format json --stdin-filename prompt.md -
 ```
 
-For private prompt text, use an approved route that keeps stdin, stdout,
-and stderr private and unlogged. Findings can quote source text. Keep the
-prompt out of command arguments, shell history, and persistent files.
+Keep private prompt text out of command arguments, shell history, and
+persistent files.
 
 The JSON array normally contains one object per file with `file`, `verdict`,
 `input_error`, and `structural_findings`. A scan-level `ERROR` can cover
