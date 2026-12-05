@@ -36,6 +36,9 @@ COMMAND_PIN_REPLACEMENTS = (
     (re.compile(rf"(pip install --no-cache-dir lintlang==){VERSION}"), r"\g<1>{version}"),
 )
 
+PORTABLE_SKILL = Path("skills/lintlang/SKILL.md")
+COMPATIBILITY_SKILL = Path(".agents/skills/lintlang/SKILL.md")
+
 CURRENT_PIN_FILES = {
     Path("docs/baselines.md"),
     Path("integrations/claude-code/README.md"),
@@ -48,7 +51,8 @@ CURRENT_PIN_FILES = {
     Path("mega-linter-plugin-lintlang/README.md"),
     Path("mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml"),
     Path("mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml"),
-    Path("skills/lintlang/SKILL.md"),
+    PORTABLE_SKILL,
+    COMPATIBILITY_SKILL,
 }
 
 JSON_VERSION_FILES = {
@@ -157,7 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     for path in release_surfaces(root, args.version):
         before = path.read_text(encoding="utf-8")
-        after = synchronized_release_surface(path.relative_to(root), before, args.version)
+        relative = path.relative_to(root)
+        source = before
+        if relative == COMPATIBILITY_SKILL and (root / PORTABLE_SKILL).is_file():
+            # Sparse-checkout installers copy only this directory.
+            source = (root / PORTABLE_SKILL).read_text(encoding="utf-8")
+        after = synchronized_release_surface(relative, source, args.version)
         if after == before:
             continue
         changed.append(path)

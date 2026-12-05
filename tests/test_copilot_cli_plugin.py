@@ -63,6 +63,7 @@ def test_copilot_install_path_and_scanner_prerequisite_are_documented() -> None:
     root_skill = (ROOT / ".agents/skills/lintlang/SKILL.md").read_text(encoding="utf-8")
     assert "license: Apache-2.0" in root_skill
     assert "Requires Python 3.10+" in root_skill
+    assert root_skill == (ROOT / "skills/lintlang/SKILL.md").read_text(encoding="utf-8")
 
 
 def test_packaged_skill_scan_command_reports_a_real_finding(tmp_path: Path) -> None:

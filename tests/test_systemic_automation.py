@@ -258,6 +258,24 @@ def test_version_sync_checks_the_tag_specific_release_notes(tmp_path):
     )
 
 
+def test_version_sync_refreshes_the_sparse_install_skill(tmp_path):
+    sync = load_sync_script()
+    primary = tmp_path / sync.PORTABLE_SKILL
+    compatibility = tmp_path / sync.COMPATIBILITY_SKILL
+    primary.parent.mkdir(parents=True)
+    compatibility.parent.mkdir(parents=True)
+    primary.write_text("Use `uvx --from lintlang==0.9.0`.\n", encoding="utf-8")
+    compatibility.write_text("Outdated install instructions.\n", encoding="utf-8")
+    arguments = ["--version", "0.10.0", "--root", str(tmp_path)]
+
+    assert sync.main([*arguments, "--check"]) == 1
+    assert compatibility.read_text(encoding="utf-8") == "Outdated install instructions.\n"
+    assert sync.main(arguments) == 0
+    assert primary.read_text(encoding="utf-8") == "Use `uvx --from lintlang==0.10.0`.\n"
+    assert compatibility.read_bytes() == primary.read_bytes()
+    assert sync.main([*arguments, "--check"]) == 0
+
+
 def test_version_sync_updates_versions_of_record_without_touching_other_fields():
     sync = load_sync_script()
 

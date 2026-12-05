@@ -2,7 +2,8 @@
 name: lintlang
 description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime. Zero-LLM static analysis; no model calls and no network calls during a scan.
 version: 1.0.0
-compatibility: Needs lintlang 0.9.0 on PATH or uvx to fetch that release. Python 3.10+ with pip is an installation option. Scans run fully offline once the release is present.
+license: Apache-2.0
+compatibility: Requires Python 3.10+ and lintlang 0.9.0 on PATH or uvx to fetch that release. Scans run fully offline once the release is present.
 metadata:
   openclaw:
     emoji: 🔍
