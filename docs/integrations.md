@@ -13,6 +13,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
 | GitLab Code Quality | Merge request and default-branch CI job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
+| Dev Containers | Explicit scan inside the container | Debian or Ubuntu dev container and the published LintLang Feature | Advisory by default; opt-in severity gate | [Dev Container setup](#dev-containers) |
 | Vim and Neovim with ALE | Editor lint event or `:ALELint` | ALE, the example on the runtime path, and LintLang 0.9.0 | Advisory findings from the current instruction buffer | [ALE example](../examples/ale/README.md) |
 | Claude Code | Supported `Write`/`Edit`; named-file audit on request | Claude Code plugin support; scanner runner | Non-blocking guidance; no file rewriting | [Claude Code guide](../integrations/claude-code/README.md) |
 | Cursor | Named-file audit on request | Cursor marketplace plugin support; scanner runner | Advisory verdict; no file rewriting | [Cursor setup](../integrations/claude-code/README.md#use-in-cursor) |
@@ -126,6 +127,28 @@ checkout and run it explicitly. Reproduce a finding with the same standalone
 CLI path and flags. To remove this integration, remove only the LintLang entry
 from `.pre-commit-config.yaml`; do not uninstall other hooks that the repository
 still uses.
+
+## Dev Containers
+
+Copy the `features` entry from the [pinned Dev Container example](../integrations/devcontainer/examples/published-feature/.devcontainer/devcontainer.json)
+into your repository's `.devcontainer/devcontainer.json`, preserving its other
+entries. The digest selects the public Feature from GHCR. Its `version` option
+installs LintLang 0.9.0 from PyPI.
+
+Rebuild an existing container in your Dev Container host to apply the new
+Feature. With Docker running and the Dev Container CLI installed, run these
+commands from your repository root. Replace `AGENTS.md` with the path to your
+instruction file relative to the workspace root inside the container.
+
+```bash
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . lintlang --version
+devcontainer exec --workspace-folder . lintlang scan -- AGENTS.md
+```
+
+Inspect the findings and rescan after editing the file. Add `--fail-on fail`
+before `-- AGENTS.md` when you want HIGH or CRITICAL findings to exit 1. This
+setup installs the CLI and leaves the scan trigger to you.
 
 ## Native host integrations
 
