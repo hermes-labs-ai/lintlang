@@ -42,10 +42,17 @@ Key success condition:
 - [Browser workflow builder](https://lintlang.ai/playground#advisory-check) generates the workflow from one tracked file path and supports copy and download.
 - In Context7, query `/hermes-labs-ai/lintlang` with `version=v0.9.0` as a hint for the 0.9.0 example and verify the returned workflow against the copyable source.
 
+## Pi project skill for team instruction reviews
+
+- From the target repository root, review the package source and project settings, then run `pi install git:github.com/hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c -l --approve`. Review and commit the resulting `.pi/settings.json` declaration. Teammates start Pi at the repository root and grant trust after reviewing project configuration.
+- In Pi 1.8.0, the trusted root loaded `skill:lintlang` from the project package in a fresh clone. Invoke `/skill:lintlang` for a named instruction file and confirm the scanner result. The skill uses an installed scanner or the pinned LintLang 0.9.0 `uvx` fallback for advisory checks.
+- Check the loaded skill source if you used the old manual setup. In Pi 1.8.0, a manual personal or project copy took precedence. Back up only the hand-copied LintLang directory outside skill discovery and restart Pi.
+- [Pi package setup, upgrade, and removal](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#pi). The [LintLang Pi guide](https://lintlang.ai/integrations/pi) also explains the named-file workflow.
+
 ## OpenCode V2.4.5 project-local advisory plugin
 
 - For OpenCode 2.4.5, install LintLang 0.9.0 (`pipx install lintlang==0.9.0`) and use the [pinned V2 installer and verification steps](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin). It installs `.opencode/plugins/lintlang/index.js` without replacing an existing plugin file or symlink.
-- Restart OpenCode and test a direct `edit` of an existing local instruction file using its absolute path. The plugin adds guidance to the result. Writes, patches, relative paths, and nested Code Mode calls are outside its coverage.
+- Restart OpenCode and use direct `write` with an absolute path to create `ticket-lookup/SKILL.md` with a mismatched frontmatter name. Look for `H1.9` in the tool result, then use direct `edit` to correct the name and confirm the guidance clears. The hook checks first writes with matching creation metadata and file content, and edits with changed-file metadata. Ordinary `write` overwrites, patches, relative paths, and nested Code Mode calls are outside its coverage.
 - The `lintlang.js` loader targets [OpenCode 1.18.27's legacy plugin API](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/opencode/README.md#opencode-v11827). Use the V2 directory plugin on OpenCode 2.4.5.
 
 ## Trunk Check local custom linter

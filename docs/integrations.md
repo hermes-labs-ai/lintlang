@@ -17,9 +17,9 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Claude Code | Supported `Write`/`Edit`; named-file audit on request | Claude Code plugin support; scanner runner | Non-blocking guidance; no file rewriting | [Claude Code guide](../integrations/claude-code/README.md) |
 | Cursor | Named-file audit on request | Cursor marketplace plugin support; scanner runner | Advisory verdict; no file rewriting | [Cursor setup](../integrations/claude-code/README.md#use-in-cursor) |
 | GitHub Copilot CLI | Named-file audit on request | Copilot CLI plugin support; scanner runner | Advisory verdict; no file rewriting | [Copilot CLI guide](../integrations/copilot-cli/README.md) |
-| Pi | Named-file scan on request | Host-neutral agent skill; runner resolution (installed CLI, pinned `uvx`, pip) | Advisory verdict; no file rewriting | [Pi setup](#pi) |
+| Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
-| OpenCode | Supported post-edit event with an explicit changed path | Version-specific project plugin and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
+| OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
@@ -147,33 +147,57 @@ scanner in an isolated uv environment. The verified Gemini CLI 0.72.0 setup
 [shows a skill-name mismatch and clears it after correction](gemini-cli-extension.md#try-a-finding-and-repair).
 
 The [OpenCode guide](../integrations/opencode/README.md) covers both the V2.4.5
-server plugin and the V1.18.27 legacy adapter. V2 checks successful direct
-`edit` calls that identify a changed local file with an explicit absolute path.
+server plugin and the V1.18.27 legacy adapter. Use the [pinned V2 installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin)
+with LintLang 0.9.0 on the server's PATH. In a scratch project, use direct
+`write` with an absolute path to create `ticket-lookup/SKILL.md` with a different
+frontmatter name. The tool result shows `H1.9`. Use direct `edit` at the same
+path to match the name to `ticket-lookup` and confirm the guidance clears.
+V2 checks first writes with matching creation metadata and file content, and
+edits with changed-file metadata. Ordinary `write` overwrites, `patch`, and
+nested Code Mode calls are outside this coverage.
 
 ## Pi
 
-Install the skill as a Pi package directly from this repository, pinned to a
-release tag:
+Share the LintLang skill with a team through Pi's project settings. Review the
+[LintLang 0.9.0 skill source][pi-skill] and project configuration before granting
+trust. Run the pinned installation command from your repository root.
 
 ```bash
-pi install git:github.com/hermes-labs-ai/lintlang@v0.9.0
-pi list
+pi install git:github.com/hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c -l --approve
 ```
 
-Pi clones the tagged commit and discovers the one `lintlang` skill under the
-conventional `skills/` package directory. The repository has no `package.json`,
-so the install runs no npm step. This is a Git install; it is not an npm
-package or a Pi gallery listing. Add `--local` to declare the package in project
-settings instead. In a new Pi session, `/skill:lintlang` runs it on request.
+Review the change to `.pi/settings.json` and commit the package declaration with
+your project. In a fresh clone, teammates start Pi from the repository root
+and grant trust after reviewing the project configuration. `--approve` grants
+trust for one invocation. In the native Pi 1.8.0 check, a fresh agent directory
+saw `skill:lintlang` from the project package after trust at the repository root.
+Untrusted startup and startup from a nested directory did not load it in that
+check.
 
-The skill does not install the scanner. It uses `lintlang` from `PATH`, then
-`uvx --from lintlang==0.9.0`, and otherwise relays a pip command. It reports an
-advisory verdict for a file you name and does not rewrite files. Its
-[verification step](../skills/lintlang/SKILL.md#verify-the-runner-without-a-checkout)
-checks the runner without a checkout. Recorded installation: Pi 0.99.2
-installed `v0.8.2` into an empty agent directory and listed `skill:lintlang`
-from the package with no resource diagnostics. Remove it with
-`pi remove git:github.com/hermes-labs-ai/lintlang`.
+Invoke `/skill:lintlang` and name an instruction file. The skill checks for
+`lintlang` on PATH, then tries `uvx --from lintlang==0.9.0`. The latter can
+download the scanner on first use. If neither works, the skill gives a pip
+installation command. Confirm that Pi runs the scanner and inspect the JSON
+verdict before acting on the result. The scan is local and advisory. The
+Pi 1.8.0 check invoked the released skill with `/skill:lintlang` and ran its
+pinned scanner through Pi's shell tool on a public DeerFlow example. It returned
+`H1.9` before the correction and `PASS` after it.
+
+If you previously copied the skill into `~/.pi/agent/skills/lintlang/` or
+`.pi/skills/lintlang/`, check which source Pi loads. In Pi 1.8.0, a hand-copied
+skill in either location took precedence over the trusted project package.
+Move only your old hand-copied LintLang skill directory to a backup outside Pi's
+discovery paths, then restart Pi and confirm it loads the project package.
+
+For personal scope, run the same install command without `-l --approve`.
+To upgrade, change the pinned source ref in the appropriate settings file to
+a reviewed commit and follow [Pi package management](https://docs.pi.dev/latest/packages).
+Use `pi remove git:github.com/hermes-labs-ai/lintlang -l --approve` from the
+trusted project root to remove the shared declaration, or omit `-l --approve`
+to remove a personal package. See the [LintLang Pi guide](https://lintlang.ai/integrations/pi)
+for the named-file workflow.
+
+[pi-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
 
 ## OpenClaw
 
