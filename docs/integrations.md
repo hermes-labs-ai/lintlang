@@ -191,6 +191,13 @@ V2 checks first writes with matching creation metadata and file content, and
 edits with changed-file metadata. Ordinary `write` overwrites, `patch`, and
 nested Code Mode calls are outside this coverage.
 
+## Agent Package Manager
+
+Teams using Microsoft APM can share the LintLang skill across Codex and Claude
+Code. The [working manifest and lockfile](../examples/apm-team-skill/README.md)
+pin one reviewed skill and show how to restore it in a fresh checkout and run
+the released LintLang scanner on a named file.
+
 ## Pi
 
 Share the LintLang skill with a team through Pi's project settings. Review the
