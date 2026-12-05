@@ -601,7 +601,13 @@ def _enforce_explicit(result: ScanResult, explicit: bool) -> ScanResult:
     return result
 
 
-def scan_file(path: str | Path, patterns: list[str] | None = None, explicit: bool = False) -> ScanResult:
+def scan_file(
+    path: str | Path,
+    patterns: list[str] | None = None,
+    explicit: bool = False,
+    *,
+    selection_path: Path | None = None,
+) -> ScanResult:
     """Parse a file and produce a full scan result.
 
     Uses HERM v1.1 as the primary scorer with structural detectors
@@ -618,7 +624,7 @@ def scan_file(path: str | Path, patterns: list[str] | None = None, explicit: boo
         if path.suffix == ".py":
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
         text = read_file_text(path)
-        config = parse_source(text, path)
+        config = parse_source(text, path, selection_path=selection_path)
         result = scan_config(config, patterns=patterns)
         return _enforce_explicit(result, explicit)
     except UnicodeDecodeError as error:

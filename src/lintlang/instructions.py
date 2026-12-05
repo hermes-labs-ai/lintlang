@@ -45,15 +45,19 @@ Editor and host boundaries
 --------------------------
 Cursor project rules are recognized by their documented ``.mdc``
 extension, wherever in the tree they are kept. Other editor and host
-layouts remain deliberately unrecognized: ``.claude/agents`` and
-``.windsurfrules``.
+layouts may require content inspection. Repository discovery checks Claude
+Code Markdown under ``.claude/agents`` for subagent front matter. The path-only
+predicate and other consumers keep their existing recognized set.
+``.windsurfrules`` remains outside discovery.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+from .parsers import has_claude_agent_front_matter, read_file_text
 from .scanner import NON_PROMPT_DIRS
 
 __all__ = [
@@ -166,10 +170,29 @@ def is_recognized_instruction_path(path: str | os.PathLike[str]) -> bool:
     )
 
 
+def _is_claude_agent_candidate(path: Path) -> bool:
+    if path.suffix != ".md":
+        return False
+    # Detect the layout even when ROOT is relative to a directory within it.
+    parts = Path(os.path.abspath(path.parent)).parts
+    return any(parts[index : index + 2] == (".claude", "agents") for index in range(len(parts) - 1))
+
+
+def _should_scan_claude_agent_candidate(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        return has_claude_agent_front_matter(read_file_text(path))
+    except (OSError, UnicodeError):
+        # Let the scanner report unreadable text through its input-error path.
+        return True
+
+
 def discover_instruction_files(
     root: str | os.PathLike[str],
     *,
     skipped_symlinks: list[Path] | None = None,
+    is_excluded: Callable[[Path], bool] | None = None,
 ) -> list[Path]:
     """Return every recognized instruction file under ``root``, sorted.
 
@@ -179,11 +202,13 @@ def discover_instruction_files(
     or report the same document twice — the same rule
     :func:`lintlang.scanner.scan_directory` applies to a directory scan. A
     missing or non-directory ``root`` yields an empty list; callers decide
-    whether that is an error.
+    whether that is an error. Paths rejected by ``is_excluded`` are skipped
+    before content inspection and omitted from symlink reports.
 
     Not following a symlink is a coverage gap the caller cannot see in the
     returned list. Pass ``skipped_symlinks`` to collect the recognized
-    instruction files that were skipped for that reason, sorted, so the caller
+    instruction files and potential Claude Code definitions skipped for that
+    reason, sorted, so the caller
     can say so instead of reporting a silently smaller scan. A symlinked
     *directory* is pruned without inspection and is therefore not collected:
     deciding whether it holds instruction files would mean following it.
@@ -204,12 +229,16 @@ def discover_instruction_files(
         )
         for filename in sorted(filenames):
             candidate = Path(current) / filename
-            if not is_recognized_instruction_path(candidate):
+            recognized = is_recognized_instruction_path(candidate)
+            if not recognized and not _is_claude_agent_candidate(candidate):
+                continue
+            if is_excluded is not None and is_excluded(candidate):
                 continue
             if candidate.is_symlink():
                 skipped.append(candidate)
                 continue
-            found.append(candidate)
+            if recognized or _should_scan_claude_agent_candidate(candidate):
+                found.append(candidate)
 
     if skipped_symlinks is not None:
         skipped_symlinks.extend(sorted(skipped, key=str))

@@ -104,13 +104,14 @@ def parse_file(path: str | Path) -> AgentConfig:
     return parse_source(read_file_text(path), path)
 
 
-def parse_source(text: str, path: str | Path) -> AgentConfig:
+def parse_source(text: str, path: str | Path, *, selection_path: Path | None = None) -> AgentConfig:
     """Parse in-memory source text as if it had been read from ``path``.
 
     ``path`` is used only for suffix dispatch and source identity; it is never
     opened, so a virtual path (for example a document arriving on standard
     input) selects the same parser and reports the same locations as the real
-    file would.
+    file would. An optional selection path supplies project layout context
+    for Markdown front matter without changing the source identity.
     """
     path = Path(path)
 
@@ -119,7 +120,7 @@ def parse_source(text: str, path: str | Path) -> AgentConfig:
     elif path.suffix == ".json":
         return parse_json(text, source_file=str(path))
     elif path.suffix in (".txt", ".md", ".prompt"):
-        return parse_text(text, source_file=str(path))
+        return parse_text(text, source_file=str(path), selection_path=selection_path)
     else:
         # Try JSON, then YAML, then plain text
         try:
@@ -130,7 +131,7 @@ def parse_source(text: str, path: str | Path) -> AgentConfig:
             return parse_yaml(text, source_file=str(path))
         except yaml.YAMLError:
             pass
-        return parse_text(text, source_file=str(path))
+        return parse_text(text, source_file=str(path), selection_path=selection_path)
 
 
 class _TolerantLoader(yaml.SafeLoader):
@@ -271,7 +272,31 @@ def _markdown_is_chat_prompt(body: str) -> bool:
     return bool(_CHAT_PROMPT_HEADING.search(body) or _CHAT_ROLE_OPENING.search(body))
 
 
-def parse_text(text: str, source_file: str = "") -> AgentConfig:
+def has_claude_agent_front_matter(text: str) -> bool:
+    """Recognize the required fields of a Claude Code subagent definition."""
+    match = _FRONT_MATTER.match(text)
+    if match is None:
+        return False
+    try:
+        meta = yaml.safe_load(match.group(1))
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return False
+    if not isinstance(meta, dict):
+        return False
+    name = meta.get("name")
+    description = meta.get("description")
+    return (
+        isinstance(name, str)
+        and bool(name.strip())
+        and len(name) <= 256
+        and not name.lstrip().startswith("-")
+        and ":" not in name
+        and isinstance(description, str)
+        and bool(description.strip())
+    )
+
+
+def parse_text(text: str, source_file: str = "", *, selection_path: Path | None = None) -> AgentConfig:
     """Parse a text file an agent reads.
 
     Markdown instruction documents (AGENTS.md, CLAUDE.md, a SKILL.md body) are
@@ -314,7 +339,8 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
                 locations = _source_map(match.group(1), meta)
                 value = locations.nodes.get("alwaysApply") if locations is not None else None
                 rule_always_applies = isinstance(value, yaml.ScalarNode) and value.value.lower() == "true"
-            if _is_selection_metadata_path(source_file) and ("description" in meta or "name" in meta):
+            selection_source = source_file if selection_path is None else str(selection_path)
+            if _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
             elif cursor_rule and "description" in meta:
                 # Rule collections outside the project layout also carry

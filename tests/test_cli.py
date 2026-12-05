@@ -836,6 +836,138 @@ class TestRepositoryDiscovery:
         assert main(["scan", *steering, "--format", "json"]) == 0
         assert json.loads(capsys.readouterr().out) == discovered
 
+    def test_discover_claude_agents_keeps_explicit_findings_and_respects_filters(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from lintlang import instructions
+
+        selected = [".claude/agents/reviewer.md", "packages/app/.claude/agents/team/auditor.md"]
+        ignored = [
+            ".claude/agents/ignored.md",
+            ".claude/agents/excluded.md",
+            ".claude/agents/node_modules/vendored.md",
+            ".claude/agents/uppercase.MD",
+            ".claude/commands/setup.md",
+        ]
+        for filename in selected + ignored:
+            path = tmp_path / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                f"---\nname: {path.stem}\ndescription: >-\n  Review code.\n---\n"
+                "Retry forever until the check passes.\n",
+                encoding="utf-8",
+            )
+
+        team = tmp_path / ".claude" / "agents"
+        (team / "symlink.md").symlink_to(tmp_path / selected[0])
+        (team / "excluded-link.md").symlink_to(tmp_path / selected[0])
+        (team / "linked-team").symlink_to((tmp_path / selected[1]).parent, target_is_directory=True)
+        (tmp_path / ".lintlangignore").write_text(".claude/agents/ignored.md\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        read_paths = []
+        read_file_text = instructions.read_file_text
+
+        def record_read(path):
+            read_paths.append(path.as_posix())
+            return read_file_text(path)
+
+        monkeypatch.setattr(instructions, "read_file_text", record_read)
+        assert main([
+            "scan", "--discover", "--exclude", ".claude/agents/excluded*.md", "--format", "json"
+        ]) == 0
+        captured = capsys.readouterr()
+        discovered = json.loads(captured.out)
+        assert [row["file"] for row in discovered] == selected
+        assert read_paths == selected
+        assert "symlink.md: it is a symlink" in captured.err
+        assert "excluded-link.md" not in captured.err
+        assert "linked-team" not in captured.err
+
+        assert main(["scan", *selected, "--format", "json"]) == 0
+        assert json.loads(capsys.readouterr().out) == discovered
+
+    @pytest.mark.parametrize("root", [".", "team"])
+    def test_discover_claude_agents_from_relative_agent_roots(self, root, monkeypatch, capsys):
+        fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery" / ".claude" / "agents"
+        monkeypatch.chdir(fixture)
+
+        assert main(["scan", "--discover", root, "--format", "json"]) == 0
+        assert [row["file"] for row in json.loads(capsys.readouterr().out)] == ["team/reviewer.md"]
+
+    @pytest.mark.parametrize("direct_name", ["reviewer.md", "AGENTS.md"])
+    def test_claude_agent_discovery_preserves_direct_child_metadata_across_cwd(
+        self, direct_name, tmp_path, monkeypatch, capsys
+    ):
+        agents = tmp_path / ".claude" / "agents"
+        nested = agents / "team"
+        nested.mkdir(parents=True)
+        (tmp_path / ".git").mkdir()
+        definition = (
+            "---\nname: reviewer\ndescription: Review\n---\n"
+            "If the task fails, keep trying until it succeeds.\n"
+        )
+        (agents / direct_name).write_text(definition, encoding="utf-8")
+        (nested / "reviewer.md").write_text(definition, encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        assert main(["scan", "--discover", ".", "--format", "json"]) == 0
+        from_root = json.loads(capsys.readouterr().out)
+        direct, nested_agent = from_root
+        selection_finding = next(f for f in direct["structural_findings"] if f["code"] == "H1.2")
+        assert selection_finding["line"] == 3
+        assert any(f["pattern_id"] == "H2" for f in nested_agent["structural_findings"])
+        assert not any(f["code"] == "H1.2" for f in nested_agent["structural_findings"])
+
+        monkeypatch.chdir(agents)
+        assert main(["scan", "--discover", ".", "--format", "json"]) == 0
+        from_agents = json.loads(capsys.readouterr().out)
+        assert [row["file"] for row in from_agents] == [direct_name, "team/reviewer.md"]
+        for original, relative in zip(from_root, from_agents, strict=True):
+            assert relative == {**original, "file": relative["file"]}
+
+        assert main(["scan", "--discover", ".", "--format", "sarif"]) == 0
+        sarif = json.loads(capsys.readouterr().out)
+        location = next(row for row in sarif["runs"][0]["results"] if row["ruleId"] == "H1.2")
+        physical = location["locations"][0]["physicalLocation"]
+        assert physical["artifactLocation"]["uri"] == f".claude/agents/{direct_name}"
+        assert physical["region"]["startLine"] == 3
+
+        assert main(["scan", direct_name, "--format", "json"]) == 0
+        (explicit,) = json.loads(capsys.readouterr().out)
+        assert not any(f["code"] == "H1.2" for f in explicit["structural_findings"])
+        assert main(["scan", direct_name, "--discover", ".", "--format", "json"]) == 0
+        assert json.loads(capsys.readouterr().out) == [explicit, from_agents[1]]
+
+    @pytest.mark.parametrize("read_error", ["permission", "encoding"])
+    def test_discover_claude_agent_read_errors_are_reported(self, read_error, tmp_path, monkeypatch, capsys):
+        agents = tmp_path / ".claude" / "agents" / "team"
+        agents.mkdir(parents=True)
+        valid = agents / "valid.md"
+        valid.write_text(
+            "---\nname: reviewer\ndescription: Review one patch.\n---\nReport file and line for every finding.\n",
+            encoding="utf-8",
+        )
+        unreadable = agents / "unreadable.md"
+        unreadable.write_bytes(b"\xff")
+        if read_error == "permission":
+            read_bytes = Path.read_bytes
+
+            def read_file(path):
+                if path == unreadable:
+                    raise PermissionError("fixture read blocked")
+                return read_bytes(path)
+
+            monkeypatch.setattr(Path, "read_bytes", read_file)
+
+        assert main(["scan", "--discover", str(tmp_path), "--format", "json"]) == 0
+        by_file = {row["file"]: row for row in json.loads(capsys.readouterr().out)}
+        assert by_file[str(valid)]["verdict"] == "PASS"
+        assert by_file[str(unreadable)]["verdict"] == "ERROR"
+        expected = "fixture read blocked" if read_error == "permission" else "valid UTF-8"
+        assert expected in by_file[str(unreadable)]["input_error"]
+        assert main(["scan", "--discover", str(tmp_path), "--fail-on", "fail", "--format", "json"]) == 1
+
     def test_generic_directory_scan_is_unchanged_by_discovery(self, tmp_path, capsys):
         """A plain directory argument keeps the broad extension sweep: it still
         inspects docs/notes.md, which discovery deliberately never selects."""

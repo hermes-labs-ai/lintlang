@@ -92,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
             "agent.yaml/.yml/.json, .mcp.json, mcp.json, "
             ".github/copilot-instructions.md, "
             "*.instructions.md under .github/instructions/, *.md under "
-            ".kiro/steering/ (including nested files), and *.mdc "
+            ".kiro/steering/ (including nested files), Claude Code subagent definitions "
+            "under .claude/agents/, and *.mdc "
             "(Cursor rules) anywhere. Symlinks are not "
             "followed; a skipped one is named on stderr. Explicit inputs still "
             "win and are unioned with the discovered set."
@@ -367,6 +368,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             continue
 
     inputs = list(args.files)
+    selection_paths: dict[Path, Path] = {}
     if args.discover is not None:
         from .instructions import discover_instruction_files
 
@@ -393,9 +395,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             # that reason is a coverage gap, and a gap the user cannot see is
             # the one failure mode this tool exists to prevent, so name it.
             skipped_symlinks: list[Path] = []
-            for discovered in discover_instruction_files(discovery_root, skipped_symlinks=skipped_symlinks):
-                if is_filtered(discovered):
-                    continue
+            for discovered in discover_instruction_files(
+                discovery_root, skipped_symlinks=skipped_symlinks, is_excluded=is_filtered
+            ):
                 try:
                     resolved = discovered.resolve()
                 except OSError:
@@ -405,9 +407,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 seen.add(resolved)
                 inputs.append(str(discovered))
                 swept.add(str(discovered))
+                if discovered.suffix == ".md":
+                    # A direct Claude agent may have a bare filename relative to ROOT.
+                    layout = Path(os.path.abspath(discovered))
+                    if layout.parent.parts[-2:] == (".claude", "agents"):
+                        selection_paths[discovered] = layout
             for link in skipped_symlinks:
-                if is_filtered(link):
-                    continue
                 print(
                     f"Warning: --discover skipped {link}: it is a symlink, and discovery "
                     "does not follow symlinks. Pass its target as an explicit file to scan it.",
@@ -468,7 +473,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             continue
 
         try:
-            result = scan_file(path, patterns=args.patterns, explicit=not args.allow_uninspected)
+            result = scan_file(
+                path, patterns=args.patterns, explicit=not args.allow_uninspected,
+                selection_path=selection_paths.get(path),
+            )
             result.structural_findings = [
                 f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev
             ]
