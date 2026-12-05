@@ -1,5 +1,23 @@
 # GitHub CI and Code Scanning
 
+## Try one advisory check
+
+Copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
+your repository as `.github/workflows/lintlang-advisory.yml`. Replace
+`skills/lintlang/SKILL.md` in both `pull_request.paths` and the scan step's
+`path` with a tracked instruction file your agent reads, such as `AGENTS.md`.
+Keep the workflow's own path in the trigger so the pull request adding it runs
+the check.
+
+Open a pull request and select **LintLang advisory** in its checks. Expand
+**Scan agent instructions** to see the verdict and any findings. Fix a finding
+you can verify, then inspect the next run. The pinned v0.9.0 Action reports
+findings without failing on their verdicts. Input and execution errors still
+fail the job. The workflow needs Actions enabled and read access to the
+repository.
+
+## Generate a workflow with a finding threshold
+
 ```bash
 lintlang init --github --path AGENTS.md
 ```
