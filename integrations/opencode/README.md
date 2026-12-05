@@ -29,16 +29,25 @@ migrating from V1, remove its copied `lintlang.js` from the active plugin
 directories. OpenCode V2.4.5 logs a load warning when it encounters the legacy
 adapter, and the edit completes without LintLang guidance.
 
-Follow the [finding and correction example](https://lintlang.ai/integrations/opencode#verify-a-finding-and-correction-in-opencode-v2)
-in a scratch project. Ask OpenCode to use direct `edit` with the absolute path of
-`ticket-lookup/SKILL.md` and change `name: ticket-lookup` to `name: different-name`.
-The result should show `[MEDIUM H1.9]`. Use the same tool and path to restore
-`name: ticket-lookup` and confirm the guidance clears.
+Use the [published walkthrough](https://lintlang.ai/integrations/opencode#verify-a-finding-and-correction-in-opencode-v2)
+to check the adapter installed from the site.
 
-To verify creation with the adapter from this checkout, start with no
-`ticket-lookup/SKILL.md` in the scratch project. Use direct `write` and the
-absolute path to create the example skill with `name: different-name`. Expect
-the same finding, then use direct `edit` to correct the name.
+To verify creation with the adapter from this checkout, use direct `write`
+with the absolute path to a new `ticket-lookup/SKILL.md` in a scratch project.
+Give it this content:
+
+```markdown
+---
+name: different-name
+description: Look up an existing ticket by its ID when the user asks for its current status.
+---
+
+# Ticket lookup
+```
+
+The result should show `[MEDIUM H1.9]`. Use direct `edit` with the same path to
+change `name: different-name` to `name: ticket-lookup` and confirm the guidance
+clears.
 
 The V2 adapter in this checkout checks two successful direct tools. Use an
 absolute path under the plugin's OpenCode location for either tool.
@@ -51,9 +60,10 @@ absolute path under the plugin's OpenCode location for either tool.
 
 The hook scans regular local `.yaml`, `.yml`, `.json`, `.txt`, `.md`,
 `.prompt`, and `.py` files up to 256 KiB. Relative paths, symlinks, external paths,
-unchanged edits, files without relevant content, and resources containing a
-colon are skipped. `patch`, shell edits, remote workspaces, and nested Code
-Mode calls are outside this adapter's coverage.
+unchanged edits, and resources containing a colon are skipped. A supported file
+without relevant content can be scanned and produces no guidance. `patch`,
+shell edits, remote workspaces, and nested Code Mode calls are outside this
+adapter's coverage.
 
 Guidance lists up to eight rule IDs with severity and line number when
 available. It can include fixed repair wording. Source excerpts, tool input,
