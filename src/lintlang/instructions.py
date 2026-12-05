@@ -16,6 +16,7 @@ Only exact, documented instruction surfaces:
 * ``*.instructions.md`` files directly or indirectly under a
   ``.github/instructions`` directory — the spelling the vendor documents for
   that layout, not every Markdown file that happens to live there
+* ``*.md`` files directly or indirectly under a ``.kiro/steering`` directory
 * ``*.mdc`` files anywhere in the tree — the Cursor rule extension.
   Cursor's documented project layout keeps them under ``.cursor/rules``,
   but rule collections keep the same files under other roots (the largest
@@ -84,7 +85,8 @@ RECOGNIZED_INSTRUCTION_BASENAMES = frozenset(
 #: Exact multi-segment layouts, matched against the tail of a path.
 RECOGNIZED_INSTRUCTION_RELATIVE_PATHS = frozenset({".github/copilot-instructions.md"})
 
-#: Directory layouts whose contained files are instruction surfaces.
+#: Instruction directories targeted by the GitHub initializer's automatic
+#: single-path selection. Discovery can match other layouts independently.
 RECOGNIZED_INSTRUCTION_DIRECTORIES = frozenset({".github/instructions"})
 
 #: Filename suffixes accepted inside :data:`RECOGNIZED_INSTRUCTION_DIRECTORIES`.
@@ -92,6 +94,14 @@ RECOGNIZED_INSTRUCTION_DIRECTORIES = frozenset({".github/instructions"})
 #: directory is not an instruction file; ``.instructions.md`` is the spelling
 #: the layout documents.
 RECOGNIZED_INSTRUCTION_DIRECTORY_SUFFIXES = frozenset({".instructions.md"})
+
+_DISCOVERY_DIRECTORY_SUFFIXES = {
+    **{
+        tuple(directory.split("/")): RECOGNIZED_INSTRUCTION_DIRECTORY_SUFFIXES
+        for directory in RECOGNIZED_INSTRUCTION_DIRECTORIES
+    },
+    (".kiro", "steering"): frozenset({".md"}),
+}
 
 #: Filename suffixes that name an instruction surface anywhere in the tree.
 #: Cursor project rules use .mdc, under ``.cursor/rules`` in a project and
@@ -142,16 +152,13 @@ def is_recognized_instruction_path(path: str | os.PathLike[str]) -> bool:
     if tail in RECOGNIZED_INSTRUCTION_RELATIVE_PATHS:
         return True
 
-    if any(
-        len(name) > len(suffix) and name.endswith(suffix) for suffix in RECOGNIZED_INSTRUCTION_DIRECTORY_SUFFIXES
-    ):
-        directories = {tuple(entry.split("/")) for entry in RECOGNIZED_INSTRUCTION_DIRECTORIES}
-        for directory in directories:
-            width = len(directory)
-            ancestors = parts[:-1]
-            for index in range(len(ancestors) - width + 1):
-                if ancestors[index : index + width] == directory:
-                    return True
+    ancestors = parts[:-1]
+    for directory, suffixes in _DISCOVERY_DIRECTORY_SUFFIXES.items():
+        if not any(len(name) > len(suffix) and name.endswith(suffix) for suffix in suffixes):
+            continue
+        width = len(directory)
+        if any(ancestors[index : index + width] == directory for index in range(len(ancestors) - width + 1)):
+            return True
 
     return any(
         len(name) > len(suffix) and name.endswith(suffix)

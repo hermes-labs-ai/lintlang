@@ -805,6 +805,28 @@ class TestRepositoryDiscovery:
         data = json.loads(capsys.readouterr().out)
         assert sorted(Path(item["file"]).name for item in data) == ["AGENTS.md", "SKILL.md"]
 
+    def test_discover_scans_only_lowercase_markdown_in_kiro_steering(self, tmp_path, monkeypatch, capsys):
+        steering = [".kiro/steering/review.md", ".kiro/steering/team/style.md"]
+        controls = [
+            ".kiro/specs/notes.md",
+            ".kiro/steering/style.MD",
+            ".kiro/steering/style.txt",
+            ".kiro/steering/.md",
+            "docs/steering/team.md",
+        ]
+        for name in steering + controls:
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("---\ninclusion: manual\n---\nSummarize each change in one sentence.\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        assert main(["scan", "--discover", ".", "--format", "json"]) == 0
+        discovered = json.loads(capsys.readouterr().out)
+        assert [row["file"] for row in discovered] == steering
+
+        assert main(["scan", *steering, "--format", "json"]) == 0
+        assert json.loads(capsys.readouterr().out) == discovered
+
     def test_generic_directory_scan_is_unchanged_by_discovery(self, tmp_path, capsys):
         """A plain directory argument keeps the broad extension sweep: it still
         inspects docs/notes.md, which discovery deliberately never selects."""
