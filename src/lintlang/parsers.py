@@ -286,6 +286,7 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
     body = text
     skill = None
     rule = None
+    rule_always_applies = False
     offset = 0
 
     match = _FRONT_MATTER.match(text)
@@ -297,15 +298,18 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
         if isinstance(meta, dict):
             offset = text[: match.end()].count("\n")
             body = text[match.end() :]
-            # Selection metadata belongs to an explicit definition path;
-            # description/name keys in docs and nested assets are ordinary metadata.
+            cursor_rule = _is_cursor_rule_path(source_file)
+            if cursor_rule and meta.get("alwaysApply") is True:
+                # PyYAML also coerces YAML 1.1 aliases such as "on" to true.
+                # Only the documented boolean form bypasses selection checks.
+                locations = _source_map(match.group(1), meta)
+                value = locations.nodes.get("alwaysApply") if locations is not None else None
+                rule_always_applies = isinstance(value, yaml.ScalarNode) and value.value.lower() == "true"
             if _is_selection_metadata_path(source_file) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
-            elif _is_cursor_rule_path(source_file) and "description" in meta:
-                # Not a selection definition, so no skill classification —
-                # but discovery reads a .mdc anywhere in the tree, and its
-                # description is what a model reads when deciding whether
-                # to apply the rule. Keep it for description screening.
+            elif cursor_rule and "description" in meta:
+                # Rule collections outside the project layout also carry
+                # selection prose, without the skill metadata checks.
                 rule = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
@@ -326,6 +330,7 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
         prompt_line_offset=offset,
     )
     config.rule_description = rule
+    config.rule_always_applies = rule_always_applies
     return config
 
 
