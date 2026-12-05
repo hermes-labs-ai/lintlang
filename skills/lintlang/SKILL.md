@@ -54,7 +54,9 @@ Scan the named files once with JSON output:
 uvx --from lintlang==0.9.0 lintlang scan --format json -- 'path/to/AGENTS.md'
 ```
 
-The `--` keeps a path that begins with `-` from being read as a flag.
+The `--` keeps a path that begins with `-` from being read as a flag. Pass a
+file named exactly `-` as `./-` or by its absolute path. A bare `-` selects
+standard input.
 
 For a requested repo-wide check, list the files you expect discovery to find
 under the selected root, applying `.lintlangignore` and any `--exclude` rules.
@@ -66,6 +68,15 @@ root as one literal argument:
 
 ```bash
 uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo'
+```
+
+Discovery applies the root's `.lintlangignore` automatically. If you used
+additional exclusions for the expected file list, pass the same patterns to
+the scan as literal arguments after `--exclude`. This example excludes the
+`fixtures` directory from discovery:
+
+```bash
+uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo' --exclude 'fixtures/**'
 ```
 
 Use the JSON results to confirm which files were inspected. Report skipped
