@@ -5,6 +5,9 @@ By default, it selects conventionally named agent-instruction, prompt, tool,
 skill, and system files for LintLang's deterministic local scan. The scanner
 makes no LLM calls; loading the plugin and installing its package can use the network.
 
+On GitHub Actions, [try one advisory check on a pull request](../docs/github.md#try-one-advisory-check)
+to review findings for one tracked instruction file before enabling enforcement.
+
 ## Configure
 
 Add the descriptor URL and linter to your existing `.mega-linter.yml`. Preserve
