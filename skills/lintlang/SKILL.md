@@ -44,23 +44,34 @@ Python — before they reach a runtime agent.
 ## Scan
 
 Audit the file or files the user named. If no file was named, ask which one —
-do not guess, and do not silently sweep a whole repository. For a requested
-repo-wide check, list the recognized instruction files under the selected
-root before running `uvx --from lintlang==0.9.0 lintlang scan --format json --discover "path/to/repo"`
-with that root. Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
-`SKILL.md`, `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`, `.github/copilot-instructions.md`,
-`*.instructions.md` under `.github/instructions/`, and `*.mdc` (Cursor rules)
-anywhere.
+do not guess, and do not silently sweep a whole repository. Pass the selected
+paths as individual literal command arguments. If your tool requires a shell
+command, use shell-safe escaping for each path.
 
-Scan once with JSON output. Replace the example path with the named file or
-files, quoting each path separately:
+Scan the named files once with JSON output:
 
 ```bash
-uvx --from lintlang==0.9.0 lintlang scan --format json -- "path/to/AGENTS.md"
+uvx --from lintlang==0.9.0 lintlang scan --format json -- 'path/to/AGENTS.md'
 ```
 
-The `--` keeps a path that begins with `-` from being read as a flag. For
-prompt text with no file, pipe it in instead of writing it to disk:
+The `--` keeps a path that begins with `-` from being read as a flag.
+
+For a requested repo-wide check, list the files you expect discovery to find
+under the selected root, applying `.lintlangignore` and any `--exclude` rules.
+Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
+`agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
+`.github/copilot-instructions.md`, `*.instructions.md` under
+`.github/instructions/`, and `*.mdc` (Cursor rules) anywhere. Pass the selected
+root as one literal argument:
+
+```bash
+uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo'
+```
+
+Use the JSON results to confirm which files were inspected. Report skipped
+files, discovery warnings, and any difference from the expected file list.
+
+For prompt text with no file, pipe it in instead of writing it to disk:
 
 ```bash
 printf '%s\n' 'You are a support agent.' |
