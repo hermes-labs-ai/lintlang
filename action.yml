@@ -36,49 +36,157 @@ runs:
         python-version: ${{ inputs.python-version }}
 
     - name: Install LintLang
+      id: install
       shell: bash
-      run: python -m pip install "$GITHUB_ACTION_PATH"
+      run: |
+        python -I -X utf8 - <<'PY'
+        from configparser import Error, RawConfigParser
+        import json
+        import locale
+        import os
+        from pathlib import Path
+        import subprocess
+        import sys
+        import tempfile
+        import venv
+
+        destinations = ("target", "prefix", "root", "user", "python")
+        package_settings = (
+            "index-url", "extra-index-url", "no-index", "find-links", "cert",
+            "client-cert", "trusted-host", "proxy", "keyring-provider",
+            "constraint", "build-constraint", "requirement", "require-hashes",
+            "no-binary", "only-binary",
+        )
+        package_aliases = {"pypi-url": "index-url"}
+        install_env = os.environ.copy()
+        for option in destinations:
+            install_env.pop(f"PIP_{option.upper()}", None)
+
+        def missing_package_env(configured):
+            configured = {package_aliases.get(option, option) for option in configured}
+            missing = []
+            for option in package_settings:
+                name = f"PIP_{option.upper().replace('-', '_')}"
+                provided = install_env.get(name) or (option == "index-url" and install_env.get("PIP_PYPI_URL"))
+                if option in configured and not provided:
+                    missing.append(name)
+            return missing
+
+        # A new venv has a different pip site configuration from setup-python.
+        if install_env.get("PIP_CONFIG_FILE") != os.devnull:
+            site_file = Path(sys.prefix) / ("pip.ini" if os.name == "nt" else "pip.conf")
+            site = RawConfigParser()
+            encoding = locale.getencoding() if hasattr(locale, "getencoding") else locale.getpreferredencoding(False)
+            try:
+                with site_file.open(encoding=encoding) as config_file:
+                    site.read_file(config_file)
+            except FileNotFoundError:
+                pass
+            except (Error, OSError, UnicodeError):
+                raise SystemExit("Could not inspect the selected Python's pip site configuration.") from None
+            site_options = {
+                option.lstrip("-").replace("_", "-")
+                for section in ("global", "install") if site.has_section(section)
+                for option in site.options(section)
+            }
+            missing_env = missing_package_env(site_options)
+            if missing_env:
+                raise SystemExit(
+                    "The selected Python's pip site configuration does not carry into the isolated Action install. "
+                    "Set these package settings in the Action step's env: " + ", ".join(missing_env)
+                )
+
+        directory = Path(tempfile.mkdtemp(prefix="lintlang-", dir=os.environ["RUNNER_TEMP"]))
+        # Follow the venv CLI's platform defaults for relocatable Python builds.
+        venv.create(directory, with_pip=True, symlinks=os.name != "nt")
+        executable = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        pip = [executable, "-I", "-X", "utf8", "-m", "pip"]
+
+        # Read pip's key inventory without running its CLI or emitting values.
+        # Pip versions group the Configuration.items() keys flat or by file.
+        options = (*destinations, *package_settings, *package_aliases)
+        inventory_keys = [f"{section}.{option}" for section in ("global", "install") for option in options]
+        inventory = subprocess.run(
+            [executable, "-I", "-X", "utf8", "-c", '''
+        import json
+        import sys
+        from pip._internal.configuration import Configuration
+
+        config = Configuration(isolated=False)
+        config.load()
+        allowed = set(sys.argv[1:])
+        keys = set()
+        for name, value in config.items():
+            keys.update(allowed.intersection(value if isinstance(value, dict) else (name,)))
+        print(json.dumps(sorted(keys)))
+        ''', *inventory_keys],
+            env=install_env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        if inventory.returncode != 0:
+            raise SystemExit("Could not inspect pip configuration for the isolated LintLang install.")
+        configured = {key.split(".", 1)[1] for key in json.loads(inventory.stdout)}
+
+        if configured.intersection(destinations):
+            missing_env = missing_package_env(configured)
+            if missing_env:
+                raise SystemExit(
+                    "Pip configuration specifies an alternate interpreter or install destination. "
+                    "Set these package settings in the Action step's env: " + ", ".join(missing_env)
+                )
+            # This also covers the pip subprocess that installs build dependencies.
+            install_env["PIP_CONFIG_FILE"] = os.devnull
+
+        subprocess.run(
+            [*pip, "install", os.environ["GITHUB_ACTION_PATH"]],
+            check=True,
+            env=install_env,
+        )
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"python={executable.as_posix()}", file=output)
+        PY
 
     - name: Scan agent instructions
       if: inputs.sarif-file == ''
       shell: bash
       env:
+        LINTLANG_PYTHON: ${{ steps.install.outputs.python }}
         LINTLANG_PATH: ${{ inputs.path }}
         LINTLANG_FAIL_ON: ${{ inputs.fail-on }}
         LINTLANG_BASELINE: ${{ inputs.baseline }}
       run: |
         LINTLANG_ARGS=(scan "$LINTLANG_PATH")
-        LINTLANG_FAIL_ON_TRIMMED="$(python -c 'import sys; print(sys.argv[1].strip())' "$LINTLANG_FAIL_ON")"
+        LINTLANG_FAIL_ON_TRIMMED="$("$LINTLANG_PYTHON" -I -X utf8 -c 'import sys; print(sys.argv[1].strip(), end="")' "$LINTLANG_FAIL_ON")"
         if [ -n "$LINTLANG_FAIL_ON_TRIMMED" ]; then
           LINTLANG_ARGS+=(--fail-on "$LINTLANG_FAIL_ON_TRIMMED")
         fi
         if [ -n "$LINTLANG_BASELINE" ]; then
           LINTLANG_ARGS+=(--baseline "$LINTLANG_BASELINE")
         fi
-        lintlang "${LINTLANG_ARGS[@]}"
+        "$LINTLANG_PYTHON" -I -X utf8 -m lintlang "${LINTLANG_ARGS[@]}"
 
     - name: Scan agent instructions to SARIF
       if: inputs.sarif-file != ''
       shell: bash
       env:
+        LINTLANG_PYTHON: ${{ steps.install.outputs.python }}
         LINTLANG_PATH: ${{ inputs.path }}
         LINTLANG_FAIL_ON: ${{ inputs.fail-on }}
         LINTLANG_BASELINE: ${{ inputs.baseline }}
         LINTLANG_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
-        LINTLANG_PATH_REAL="$(python -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$LINTLANG_PATH")"
-        LINTLANG_SARIF_REAL="$(python -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$LINTLANG_SARIF_FILE")"
+        LINTLANG_PATH_REAL="$("$LINTLANG_PYTHON" -I -X utf8 -c 'import os, sys; print(os.path.realpath(sys.argv[1]), end="")' "$LINTLANG_PATH")"
+        LINTLANG_SARIF_REAL="$("$LINTLANG_PYTHON" -I -X utf8 -c 'import os, sys; print(os.path.realpath(sys.argv[1]), end="")' "$LINTLANG_SARIF_FILE")"
         if [ "$LINTLANG_PATH_REAL" = "$LINTLANG_SARIF_REAL" ]; then
           echo "Error: inputs path and sarif-file must differ." >&2
           exit 1
         fi
         LINTLANG_ARGS=(scan "$LINTLANG_PATH" --format sarif)
-        LINTLANG_FAIL_ON_TRIMMED="$(python -c 'import sys; print(sys.argv[1].strip())' "$LINTLANG_FAIL_ON")"
+        LINTLANG_FAIL_ON_TRIMMED="$("$LINTLANG_PYTHON" -I -X utf8 -c 'import sys; print(sys.argv[1].strip(), end="")' "$LINTLANG_FAIL_ON")"
         if [ -n "$LINTLANG_FAIL_ON_TRIMMED" ]; then
           LINTLANG_ARGS+=(--fail-on "$LINTLANG_FAIL_ON_TRIMMED")
         fi
         if [ -n "$LINTLANG_BASELINE" ]; then
-          LINTLANG_BASELINE_REAL="$(python -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$LINTLANG_BASELINE")"
+          LINTLANG_BASELINE_REAL="$("$LINTLANG_PYTHON" -I -X utf8 -c 'import os, sys; print(os.path.realpath(sys.argv[1]), end="")' "$LINTLANG_BASELINE")"
           if [ "$LINTLANG_BASELINE_REAL" = "$LINTLANG_SARIF_REAL" ]; then
             echo "Error: inputs baseline and sarif-file must differ." >&2
             exit 1
@@ -93,7 +201,7 @@ runs:
         LINTLANG_SARIF_TMP="$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lintlang-sarif.XXXXXX")"
         trap 'rm -f -- "$LINTLANG_SARIF_TMP"' EXIT
         LINTLANG_STATUS=0
-        lintlang "${LINTLANG_ARGS[@]}" > "$LINTLANG_SARIF_TMP" || LINTLANG_STATUS=$?
+        "$LINTLANG_PYTHON" -I -X utf8 -m lintlang "${LINTLANG_ARGS[@]}" > "$LINTLANG_SARIF_TMP" || LINTLANG_STATUS=$?
         mv -- "$LINTLANG_SARIF_TMP" "$LINTLANG_SARIF_FILE"
         trap - EXIT
         exit "$LINTLANG_STATUS"

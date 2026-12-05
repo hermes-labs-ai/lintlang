@@ -237,6 +237,13 @@ Installation failures may prevent report creation; the workflow deliberately
 uses `if-no-files-found: error`. Check that producer and consumer use the same
 artifact name and report path.
 
+**Private package index or custom certificate:** The isolated installer needs
+package settings from the selected Python's installation-specific `pip.conf`
+or `pip.ini` in the Action step's `env`. It also reports settings to move to
+`env` when another pip configuration specifies an alternate interpreter or
+install destination. For example, use `PIP_INDEX_URL` for your package index or
+`PIP_CERT` for its CA bundle.
+
 **Upload denied or unavailable:** check the event restriction, repository feature
 eligibility, and upload-job permissions. A skipped fork upload is expected.
 When only scanning/artifacts are desired, remove the separate upload job rather
