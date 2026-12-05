@@ -1,9 +1,10 @@
 # Real-world examples
 
-Five worked examples, each a directory with stable paths, so any of them can be linked on its own. Every example has `commands.txt` (the exact `lintlang` invocations), `expected-output.txt` (combined output and exit code, captured with lintlang 0.8.1) and a `README.md` (the job it models, where the input came from, and what the scan cannot tell you). `tests/test_real_world_examples.py` re-runs every `commands.txt` and compares the result to `expected-output.txt`.
+The five transcript examples have `commands.txt` (the exact `lintlang` invocations), `expected-output.txt` (combined output and exit code, captured with lintlang 0.8.1) and a `README.md` for each input. `tests/test_real_world_examples.py` re-runs every `commands.txt` and compares the result to `expected-output.txt`. The merged-fix replay fetches public Git snapshots on demand.
 
 | Example | Input | Shows |
 | --- | --- | --- |
+| [Merged fixes](merged-fixes/) | Exact before-and-after commits from two merged upstream PRs | A broken instruction reference and a skill directory mismatch go from `REVIEW` to `PASS` |
 | [openrouter-skill-benchmarks](openrouter-skill-benchmarks/) | A published `SKILL.md`, pinned by commit | A clean PASS with one LOW finding on a real skill file |
 | [okta-tool-manifest](okta-tool-manifest/) | A 16-tool excerpt of a real MCP manifest | A HIGH H1.2 and two MEDIUM H1.6 findings with file and line locations |
 | [skill-empty-description](skill-empty-description/) | A `SKILL.md` with an empty `description:` | HIGH H1.1, the exit code, and the one-line fix |
