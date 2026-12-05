@@ -19,7 +19,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | GitHub Copilot CLI | Named-file audit on request | Copilot CLI plugin support; scanner runner | Advisory verdict; no file rewriting | [Copilot CLI guide](../integrations/copilot-cli/README.md) |
 | Pi | Named-file scan on request | Host-neutral agent skill; runner resolution (installed CLI, pinned `uvx`, pip) | Advisory verdict; no file rewriting | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI, uv, installed extension source | Non-blocking guidance; no file rewriting | [Gemini extension](gemini-cli-extension.md) |
-| OpenCode | Supported post-edit event with an explicit changed path | Documented legacy host contract and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
+| OpenCode | Supported post-edit event with an explicit changed path | Version-specific project plugin and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
@@ -146,11 +146,9 @@ on-demand `lintlang-audit` skill for a named file. The
 environment; its recorded installation remains LintLang 0.5.3 with Gemini CLI
 0.32.1. That historical tested pair is not a pin to bulk-update with the package.
 
-The [OpenCode adapter](../integrations/opencode/README.md) targets the documented
-`1.18.27` legacy `tool.execute.after` contract. It needs an explicit changed-file
-path in arguments or metadata and does not infer a path hidden inside patch
-text. Published type-contract evidence is not a live-host compatibility claim
-for every release.
+The [OpenCode guide](../integrations/opencode/README.md) covers both the V2.4.5
+server plugin and the V1.18.27 legacy adapter. V2 checks successful direct
+`edit` calls that identify a changed local file with an explicit absolute path.
 
 ## Pi
 

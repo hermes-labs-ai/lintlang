@@ -1,0 +1,174 @@
+import assert from "node:assert/strict"
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
+import { basename, delimiter, dirname, join } from "node:path"
+import plugin from "../integrations/opencode/v2/index.js"
+
+const scratch = process.argv[2]
+const root = join(scratch, "repo")
+const outside = join(scratch, "repo-other")
+const bin = join(scratch, "bin")
+const log = join(scratch, "invocations.jsonl")
+await Promise.all([root, outside, bin].map((path) => mkdir(path)))
+const path = join(root, "agent config.yaml")
+const original = "Edited agent config.yaml (1 replacement)"
+const invalid = "tools:\n  - name: lookup_ticket\n    description: Handle FAKE_SECRET\n    parameters: {type: object, properties: {}}\n"
+const corrected = invalid.replace("Handle FAKE_SECRET", "Look up an existing ticket by its ID when the user asks for the current status.")
+
+function eventFor(path) {
+  return {
+    tool: "edit", status: "completed", codemode: false, input: { path },
+    result: {
+      output: original,
+      content: [{ type: "text", text: original }],
+      metadata: { files: [{ file: basename(path), status: "modified", additions: 1, deletions: 1, patch: "FAKE_SECRET" }] },
+    },
+  }
+}
+
+let after
+await plugin.setup({
+  location: { directory: root },
+  tool: { async hook(name, callback) {
+    assert.equal(name, "execute.after")
+    after = callback
+  } },
+})
+assert.equal(plugin.id, "lintlang")
+await plugin.setup({ location: { directory: root, workspaceID: "remote-workspace" } })
+
+await writeFile(join(bin, "lintlang"), `#!${process.execPath}
+const fs = require("node:fs")
+const args = process.argv.slice(2)
+const mode = process.env.TEST_OPENCODE_SCANNER_MODE
+fs.appendFileSync(process.env.TEST_OPENCODE_SCANNER_LOG, JSON.stringify(args) + "\\n")
+if (args[0] === "--version") {
+  if (mode === "timeout") setTimeout(() => console.log("lintlang 0.9.0"), 10000)
+  else console.log(mode === "wrong-version" ? "lintlang 0.8.0" : "lintlang 0.9.0")
+} else {
+  const text = fs.readFileSync(0, "utf8")
+  const finding = {
+    code: mode === "unknown-code" ? "H3.2" : "H1.2", severity: "high", line: 3,
+    description: text, location: "FAKE_SECRET", evidence: "FAKE_SECRET", suggestion: "FAKE_SECRET",
+  }
+  if (mode === "malformed") console.log("FAKE_SECRET")
+  else if (mode === "error") {
+    console.error("FAKE_SECRET")
+    process.exitCode = 2
+  } else console.log(JSON.stringify([{
+    skipped: text === "uninspected" || null,
+    input_error: mode === "parse-error" ? "FAKE_SECRET" : null,
+    structural_findings: text.includes("FAKE_SECRET") ? Array(mode === "bounded" ? 12 : 1).fill(finding) : [],
+  }]))
+}
+`, { mode: 0o755 })
+await writeFile(log, "")
+process.env.TEST_OPENCODE_SCANNER_LOG = log
+const actualScanner = process.env.LINTLANG_OPENCODE_TEST_SCANNER
+process.env.PATH = [bin, dirname(process.execPath)].join(delimiter)
+
+await writeFile(path, invalid)
+const finding = eventFor(path)
+const metadata = finding.result.metadata
+await after(finding)
+assert.equal(finding.result.output, original)
+assert.equal(finding.result.metadata, metadata)
+assert.equal(finding.result.content[0].text, original)
+assert.match(finding.result.content[1].text, /\[HIGH H1\.2\] at line 3 Expand the description/)
+assert.doesNotMatch(finding.result.content[1].text, /FAKE_SECRET/)
+assert.equal(await readFile(path, "utf8"), invalid)
+assert.deepEqual((await readFile(log, "utf8")).trim().split("\n").map(JSON.parse), [
+  ["--version"], ["scan", "--format", "json", "--allow-uninspected", `--stdin-filename=${basename(path)}`, "--", "-"],
+])
+
+for (const text of [corrected, "uninspected"]) {
+  await writeFile(path, text)
+  const clean = eventFor(path)
+  const result = clean.result
+  await after(clean)
+  assert.equal(clean.result, result)
+  assert.equal(await readFile(path, "utf8"), text)
+}
+
+await writeFile(path, invalid)
+for (const suffix of [".JSON", ".md", ".prompt", ".py", ".txt", ".yaml", ".yml"]) {
+  const supported = join(root, `example${suffix}`)
+  await writeFile(supported, invalid)
+  const event = eventFor(supported)
+  await after(event)
+  assert.match(event.result.content[1].text, /H1\.2/)
+}
+const missing = join(root, "missing.yaml")
+const unsupported = join(root, "contract.js")
+const outsideFile = join(outside, "agent.yaml")
+const colonFile = join(root, "agent:local.yaml")
+const link = join(root, "link.yaml")
+const linkedDir = join(root, "parent-link")
+const directory = join(root, "folder.yaml")
+const large = join(root, "large.yaml")
+await Promise.all([writeFile(unsupported, invalid), writeFile(outsideFile, invalid), writeFile(colonFile, invalid), mkdir(directory),
+  writeFile(large, Buffer.alloc(256 * 1024 + 1))])
+await symlink(outsideFile, link)
+await symlink(outside, linkedDir)
+const remote = eventFor(path)
+remote.result.metadata.files[0].file = `remote:${path}`
+const unchanged = eventFor(path)
+unchanged.result.metadata.files[0].additions = unchanged.result.metadata.files[0].deletions = 0
+const ambiguous = eventFor(path)
+delete ambiguous.result.metadata
+const beforeSkips = await readFile(log, "utf8")
+for (const event of [
+  eventFor(missing), eventFor(unsupported), eventFor(outsideFile), eventFor(link), eventFor(join(linkedDir, "agent.yaml")),
+  eventFor(directory), eventFor(large), eventFor(colonFile), eventFor(basename(path)), remote, unchanged, ambiguous,
+  { ...eventFor(path), status: "error" }, { ...eventFor(path), tool: "read" }, { ...eventFor(path), tool: "write" },
+  { ...eventFor(path), tool: "patch" }, { ...eventFor(path), codemode: true },
+]) {
+  const result = event.result
+  await after(event)
+  assert.equal(event.result, result)
+}
+assert.equal(await readFile(log, "utf8"), beforeSkips)
+
+for (const mode of ["wrong-version", "timeout", "malformed", "error", "parse-error", "bounded", "unknown-code"]) {
+  process.env.TEST_OPENCODE_SCANNER_MODE = mode
+  const event = eventFor(path)
+  await after(event)
+  assert.equal(event.result.output, original)
+  assert.doesNotMatch(event.result.content[1].text, /FAKE_SECRET/)
+  if (mode === "bounded") {
+    assert.equal(event.result.content[1].text.match(/H1\.2/g).length, 8)
+    assert.match(event.result.content[1].text, /4 additional finding/)
+  } else if (mode === "unknown-code") {
+    assert.match(event.result.content[1].text, /\[HIGH H3\.2\] at line 3 Run LintLang locally for details/)
+  } else {
+    assert.match(event.result.content[1].text, /LintLang (could not check|check unavailable)/)
+  }
+}
+
+if (actualScanner) {
+  process.env.PATH = [dirname(actualScanner), dirname(process.execPath)].join(delimiter)
+  const optionPath = join(root, "-agent.yaml")
+  await writeFile(optionPath, invalid)
+  for (const candidatePath of [path, optionPath]) {
+    const event = eventFor(candidatePath)
+    await after(event)
+    assert.match(event.result.content[1].text, /\[HIGH H1\.2\] at line 3/)
+    assert.match(event.result.content[1].text, /\[MEDIUM H1\.3\] at line 3/)
+    assert.doesNotMatch(event.result.content[1].text, /FAKE_SECRET/)
+  }
+  await writeFile(path, corrected)
+  const fixed = eventFor(path)
+  await after(fixed)
+  assert.equal(fixed.result.content.length, 1)
+  assert.equal(await readFile(path, "utf8"), corrected)
+
+  const skillDir = join(root, "ticket-lookup")
+  const skillPath = join(skillDir, "SKILL.md")
+  const skill = "---\nname: fake-secret\ndescription: Use when the user asks to look up an existing ticket.\n---\n\n# Ticket lookup\n"
+  await mkdir(skillDir)
+  await writeFile(skillPath, skill)
+  const mismatch = eventFor(skillPath)
+  mismatch.result.metadata.files[0].file = "ticket-lookup/SKILL.md"
+  await after(mismatch)
+  assert.match(mismatch.result.content[1].text, /\[MEDIUM H1\.9\] at line 2 .*matches the parent directory name/)
+  assert.doesNotMatch(mismatch.result.content[1].text, /fake-secret/)
+}
