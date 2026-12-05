@@ -454,7 +454,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     hyphens; ``description`` non-empty and at most 1024 characters.
     """
     skill = config.skill
-    if skill is None:
+    if skill is None or config.rule_always_applies:
         return []
     findings: list[Finding] = []
 

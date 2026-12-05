@@ -221,11 +221,12 @@ def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, lab
     assert "this file" not in finding.description
 
 
-def test_cursor_rule_description_finding_names_the_rule_file(tmp_path):
+@pytest.mark.parametrize("always_apply", ["false", "yes", "on", '"true"'])
+def test_cursor_rule_description_finding_names_the_rule_file(tmp_path, always_apply):
     result = scan(
         tmp_path,
         ".cursor/rules/style.mdc",
-        "---\nalwaysApply: false\ndescription: style\n---\n\nUse two-space indentation.\n",
+        f"---\nalwaysApply: {always_apply}\ndescription: style\n---\n\nUse two-space indentation.\n",
     )
     (finding,) = [f for f in result.structural_findings if f.code == "H1.2"]
     assert finding.description.startswith("Cursor rule 'style.mdc'")
@@ -246,6 +247,19 @@ def test_always_applied_cursor_rule_checks_the_body_without_requiring_a_descript
     assert result.inspected["instructions"] == 1
     (finding,) = [f for f in result.structural_findings if f.code == "H5"]
     assert finding.source_region.start_line == 6
+
+
+def test_always_applied_project_rule_keeps_dangling_reference_detection(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nalwaysApply: true\ndescription: style\n---\n\nRead `src/missing.py`.\n",
+    )
+    (finding,) = [f for f in result.structural_findings if f.code == "H4.5"]
+    assert finding.source_region.start_line == 6
+    assert "skill_description" not in result.inspected
 
 
 @pytest.mark.parametrize("front,code,exit_code", [
