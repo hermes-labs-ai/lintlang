@@ -3,6 +3,7 @@ import shutil
 import sys
 import tarfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from hatchling.build import build_sdist
 
@@ -17,6 +18,21 @@ from hatchling.build import build_sdist
 # written against the example rather than the rule.
 _LOCAL_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+/")
 _PRIVATE_REFERENCES = ("ai-infra", "Documents/HAL", "Documents/Codex")
+
+
+def test_package_readme_links_work_outside_the_repository() -> None:
+    # PyPI renders the root README without GitHub's repository-relative URLs.
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    markdown_links = re.findall(r"\]\(\s*<?([^\s)>]+)", readme)
+    reference_links = re.findall(r"(?m)^ {0,3}\[[^]\n]+\]:[ \t]*<?([^\s>]+)", readme)
+    html_links = re.findall(r"\b(?:src|href)\s*=\s*[\"']([^\"']+)[\"']", readme)
+
+    relative_links = [
+        target
+        for target in markdown_links + reference_links + html_links
+        if not urlsplit(target).netloc
+    ]
+    assert not relative_links, f"Links in the published README need an absolute URL: {relative_links}"
 
 
 def test_common_virtualenv_directories_are_excluded_from_source_builds(

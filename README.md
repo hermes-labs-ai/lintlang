@@ -2,7 +2,7 @@
 
 # LintLang
 
-<img src="assets/lintlang-header.jpg" alt="LintLang — catch agent failures before your agent runs" width="960">
+<img src="https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/assets/lintlang-header.jpg" alt="LintLang — catch agent failures before your agent runs" width="960">
 
 **Catch agent failures before your agent runs.**
 
@@ -10,10 +10,10 @@
 [![PyPI](https://img.shields.io/pypi/v/lintlang)](https://pypi.org/project/lintlang/)
 [![Downloads](https://img.shields.io/pypi/dm/lintlang?label=downloads%2Fmonth)](https://pypistats.org/packages/lintlang)
 [![Python](https://img.shields.io/pypi/pyversions/lintlang)](https://pypi.org/project/lintlang/)
-[![License](https://img.shields.io/pypi/l/lintlang)](LICENSE)
+[![License](https://img.shields.io/pypi/l/lintlang)](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/hermes-labs-ai/lintlang/badge)](https://scorecard.dev/viewer/?uri=github.com/hermes-labs-ai/lintlang)
 
-[Product page](https://lintlang.ai/) · [Playground](https://hermes-labs.ai/lintlang#playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](llms-full.txt) · [简体中文](docs/zh-CN/README.md)
+[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md)
 
 </div>
 
@@ -29,7 +29,7 @@ uvx lintlang scan .
 
 <p><strong>See LintLang in action.</strong> A stylized view of the real DeerFlow finding behind <a href="https://github.com/bytedance/deer-flow/pull/5656">merged PR #5656</a>.</p>
 
-<img src="assets/lintlang-deerflow-scan-expanded.png" alt="Stylized LintLang terminal showing an H1.9 finding in ByteDance DeerFlow's Vercel skill" width="1080">
+<img src="https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/assets/lintlang-deerflow-scan-expanded.png" alt="Stylized LintLang terminal showing an H1.9 finding in ByteDance DeerFlow's Vercel skill" width="1080">
 
 </div>
 
@@ -74,7 +74,7 @@ LintLang catches problems like:
 
 Each result says what LintLang inspected. Content with no recognized agent-facing structures is reported as `SKIPPED`, never `PASS`. Tool comparisons are within one parsed input; a directory scan does not combine tools from separate files into one selection namespace.
 
-For exact extraction rules and detector behavior, see the [technical reference](llms-full.txt).
+For exact extraction rules and detector behavior, see the [technical reference](https://lintlang.ai/llms-full.txt).
 
 ## Quickstart
 
@@ -123,13 +123,13 @@ lintlang scan . --fail-on review
 ```
 
 LintLang also emits JSON, SARIF, and GitLab Code Quality reports for automation.
-See the [GitLab CI guide](docs/gitlab.md) for a copyable Code Quality job.
+See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md) for a copyable Code Quality job.
 
 ## Put it in CI
 
 [Build an advisory GitHub Actions workflow](https://lintlang.ai/playground#advisory-check)
 for one instruction file your agent already reads. Enter its path once, then
-copy or download the workflow and [run it on a pull request](docs/github.md#try-one-advisory-check).
+copy or download the workflow and [run it on a pull request](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#try-one-advisory-check).
 
 Generate a pinned GitHub Actions workflow that scans the repository directory:
 
@@ -138,7 +138,7 @@ lintlang init --github --path .
 ```
 
 The generated workflow enables a HIGH or CRITICAL finding threshold and SARIF
-output. [Review the generated workflow](docs/github.md#generate-and-verify)
+output. [Review the generated workflow](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#generate-and-verify)
 before committing it.
 
 For an existing repository with known findings, record a reviewed baseline:
@@ -155,7 +155,7 @@ lintlang scan . \
   --fail-on review
 ```
 
-See [GitHub CI and Code Scanning](docs/github.md) and [baseline adoption](docs/baselines.md).
+See [GitHub CI and Code Scanning](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md) and [baseline adoption](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/baselines.md).
 
 ## Measured
 
@@ -165,35 +165,35 @@ What we can claim today, and what we can't:
 - **Regression corpus** (`evals/corpus/cases.jsonl`, 2 cases and 23 variants today): immutable case IDs with positive/negative controls per phrase class, each linked to a focused test. It guards detector boundaries against drift — it does not estimate accuracy or false-positive rates.
 - **Sample detection check** (`evals/sample-detection-rate.sh`): 4 deliberately-broken fixtures must fail, 1 clean fixture must pass. A release gate, not a benchmark.
 - **Daily proof loop** (`.github/workflows/proof-benchmark.yml`): a clean clone scans a broken fixture to SARIF, swaps in the clean one, and must go fail → pass in under 300 seconds. It proves the wiring and timing, not accuracy.
-- **Field evidence:** [Replay two merged fixes](examples/real-world/merged-fixes/) with LintLang 0.9.0. See a broken `CLAUDE.md` reference in DBHub and a skill name/directory mismatch in DeerFlow go from `REVIEW` to `PASS` on the exact upstream commits.
+- **Field evidence:** [Replay two merged fixes](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/merged-fixes) with LintLang 0.9.0. See a broken `CLAUDE.md` reference in DBHub and a skill name/directory mismatch in DeerFlow go from `REVIEW` to `PASS` on the exact upstream commits.
 
-What we don't publish yet: accuracy and false-positive rates on real-world projects. The corpus measures reproducible boundaries, not prevalence. Reproducible false positives are the most useful bug reports; see [Contributing](#contributing).
+What we don't publish yet: accuracy and false-positive rates on real-world projects. The corpus measures reproducible boundaries, not prevalence. Reproducible false positives are the most useful bug reports; see [Contributing](https://github.com/hermes-labs-ai/lintlang/blob/main/README.md#contributing).
 
 ## Integrations
 
 LintLang works with GitHub Actions, GitHub Code Scanning, pre-commit, Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI, Pi, OpenCode, Hermes Agent, and MegaLinter.
 
-See the [integration guide](docs/integrations.md) for setup and compatibility.
+See the [integration guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md) for setup and compatibility.
 
 LintLang does not run models, observe runtime tool choices, or establish that an agent is production-safe. A clean scan means only that the selected static checks found no covered defects in the recognized content.
 
 ## Documentation
 
-- [Technical reference](llms-full.txt) — supported structures, detector behavior, CLI, JSON, and SARIF
-- [GitHub CI and Code Scanning](docs/github.md)
-- [Baselines](docs/baselines.md)
-- [Research: relational tool-description analysis (H1.6)](docs/research.md) — the [Tool Differentia technical note](https://doi.org/10.5281/zenodo.21817243) and its scope, and the [taxonomy of epistemic failure modes](https://doi.org/10.5281/zenodo.19042468) that motivates the tool
-- [Integrations](docs/integrations.md)
-- [Changelog](CHANGELOG.md)
+- [Technical reference](https://lintlang.ai/llms-full.txt) — supported structures, detector behavior, CLI, JSON, and SARIF
+- [GitHub CI and Code Scanning](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md)
+- [Baselines](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/baselines.md)
+- [Research: relational tool-description analysis (H1.6)](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/research.md) — the [Tool Differentia technical note](https://doi.org/10.5281/zenodo.21817243) and its scope, and the [taxonomy of epistemic failure modes](https://doi.org/10.5281/zenodo.19042468) that motivates the tool
+- [Integrations](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md)
+- [Changelog](https://github.com/hermes-labs-ai/lintlang/blob/main/CHANGELOG.md)
 
 ## Contributing
 
 Bug reports, disputed findings, reproducible false positives, documentation corrections, and focused contributions are welcome.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/hermes-labs-ai/lintlang/blob/main/CONTRIBUTING.md) and [SECURITY.md](https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md).
 
 LintLang is developed by [Hermes Labs](https://hermes-labs.ai/).
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
