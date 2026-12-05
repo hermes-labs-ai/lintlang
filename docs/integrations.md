@@ -18,7 +18,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Cursor | Named-file audit on request | Cursor marketplace plugin support; scanner runner | Advisory verdict; no file rewriting | [Cursor setup](../integrations/claude-code/README.md#use-in-cursor) |
 | GitHub Copilot CLI | Named-file audit on request | Copilot CLI plugin support; scanner runner | Advisory verdict; no file rewriting | [Copilot CLI guide](../integrations/copilot-cli/README.md) |
 | Pi | Named-file scan on request | Host-neutral agent skill; runner resolution (installed CLI, pinned `uvx`, pip) | Advisory verdict; no file rewriting | [Pi setup](#pi) |
-| Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI, uv, installed extension source | Non-blocking guidance; no file rewriting | [Gemini extension](gemini-cli-extension.md) |
+| Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | Supported post-edit event with an explicit changed path | Version-specific project plugin and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
@@ -142,9 +142,9 @@ exposes that portable audit skill on request. The
 [GitHub Copilot CLI plugin](../integrations/copilot-cli/README.md) provides an
 on-demand `lintlang-audit` skill for a named file. The
 [Pi skill](#pi) installs from this repository as a Git package. The
-[Gemini extension](gemini-cli-extension.md) runs bundled source in an isolated uv
-environment; its recorded installation remains LintLang 0.5.3 with Gemini CLI
-0.32.1. That historical tested pair is not a pin to bulk-update with the package.
+[Gemini extension](gemini-cli-extension.md) runs the bundled LintLang 0.9.0
+scanner in an isolated uv environment. The verified Gemini CLI 0.72.0 setup
+[shows a skill-name mismatch and clears it after correction](gemini-cli-extension.md#try-a-finding-and-repair).
 
 The [OpenCode guide](../integrations/opencode/README.md) covers both the V2.4.5
 server plugin and the V1.18.27 legacy adapter. V2 checks successful direct
