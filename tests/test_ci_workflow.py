@@ -109,12 +109,15 @@ def test_advisory_summary_lists_codes_and_lines_without_source_text(tmp_path):
     assert summary.count("- `H1.1` at line 7") == 20
     assert "Showing the first 20 findings." in summary
     assert "Fixture tool description" not in summary
-    begin, *details, end = result.stdout.splitlines()
+    begin, *details, end, notice = result.stdout.splitlines()
     assert begin.startswith("::stop-commands::")
     token = begin.removeprefix("::stop-commands::")
     assert len(token) == 32
     assert end == f"::{token}::"
     assert details.count("H1.1 — Fixture tool description") == 21
+    assert notice.startswith("::notice title=LintLang advisory scan::Structural findings: 21.")
+    assert notice.count("H1.1 at line 7") == 4
+    assert "Fixture tool description" not in notice
 
 
 def test_advisory_summary_distinguishes_clean_output_from_a_failed_scan(tmp_path):
@@ -122,8 +125,10 @@ def test_advisory_summary_distinguishes_clean_output_from_a_failed_scan(tmp_path
     assert result.returncode == 0, result.stderr
     assert "The scan did not complete" in summary
     assert "Structural findings" not in summary
+    assert result.stdout.startswith("::notice title=LintLang advisory scan::The scan did not complete.")
 
     (tmp_path / "summary.md").unlink()
     result, summary = _run_advisory_summary(tmp_path, "success", [])
     assert result.returncode == 0, result.stderr
     assert "Structural findings: **0**" in summary
+    assert result.stdout.strip() == "::notice title=LintLang advisory scan::Structural findings: 0."

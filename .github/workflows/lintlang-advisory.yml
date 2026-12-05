@@ -39,13 +39,16 @@ jobs:
 
           summary = ["### LintLang advisory scan", ""]
           if os.environ["SCAN_OUTCOME"] != "success":
-              summary.append("The scan did not complete. See the job log for details.")
+              notice = "The scan did not complete. See the job log for details."
+              summary.append(notice)
           else:
               report = json.loads(Path(os.environ["SCAN_REPORT"]).read_text(encoding="utf-8"))
               run, = report["runs"]
               if run["invocations"][0]["executionSuccessful"] is not True:
                   raise SystemExit("LintLang reported incomplete coverage. See the scan log.")
               findings = run["results"]
+              notice = f"Structural findings: {len(findings)}."
+              previews = []
               summary.extend([f"Structural findings: **{len(findings)}**", ""])
               for finding in findings[:20]:
                   code = finding["ruleId"]
@@ -54,6 +57,9 @@ jobs:
                   line = region.get("startLine")
                   where = f" at line {line}" if type(line) is int and line > 0 else ""
                   summary.append(f"- {label}{where}")
+                  previews.append(f"{label.replace('`', '')}{where}")
+              if previews:
+                  notice += " " + ", ".join(previews[:4])
               if len(findings) > 20:
                   summary.extend(["", "Showing the first 20 findings."])
               summary.extend(["", "[LintLang rule reference](https://lintlang.ai/rules)"])
@@ -64,4 +70,5 @@ jobs:
 
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
               output.write("\n".join(summary) + "\n")
+          print(f"::notice title=LintLang advisory scan::{notice}")
           PY
