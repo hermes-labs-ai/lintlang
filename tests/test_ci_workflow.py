@@ -11,8 +11,11 @@ CI_WORKFLOW = yaml.safe_load(
 LINTLANG_WORKFLOW = yaml.safe_load(
     (REPO_ROOT / ".github" / "workflows" / "lintlang.yml").read_text(encoding="utf-8")
 )
+LINTLANG_ADVISORY_WORKFLOW = yaml.safe_load(
+    (REPO_ROOT / ".github" / "workflows" / "lintlang-advisory.yml").read_text(encoding="utf-8")
+)
 
-REUSABLE_LINTLANG_WORKFLOW_SHA = "24f689992794ea08d905419f1e94a0274ba99ae4"
+LINTLANG_ACTION = "hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c"
 
 
 def test_ci_checkout_credentials_are_not_available_to_repository_code():
@@ -27,14 +30,34 @@ def test_ci_checkout_credentials_are_not_available_to_repository_code():
     assert all(step.get("with", {}).get("persist-credentials") is False for step in checkout_steps)
 
 
-def test_lintlang_reusable_workflow_is_pinned_and_keeps_sarif_permission():
+def test_lintlang_required_workflow_keeps_the_blocking_and_sarif_contract():
     job = LINTLANG_WORKFLOW["jobs"]["language-contract"]
 
-    assert job["uses"] == (
-        "hermes-labs-ai/.github/.github/workflows/reusable-lintlang.yml@"
-        f"{REUSABLE_LINTLANG_WORKFLOW_SHA}"
-    )
+    assert job["name"] == "language-contract / language-contract"
     assert LINTLANG_WORKFLOW["permissions"] == {
         "contents": "read",
         "security-events": "write",
     }
+    checkout, scan, upload = job["steps"]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["persist-credentials"] is False
+    assert scan["uses"] == LINTLANG_ACTION
+    assert scan["with"] == {"path": "AGENTS.md", "fail-on": "fail", "sarif-file": "lintlang.sarif"}
+    assert upload["uses"].startswith("github/codeql-action/upload-sarif@")
+    assert upload["with"]["sarif_file"] == scan["with"]["sarif-file"]
+    assert upload["if"] == (
+        "always() && (github.event_name == 'push' || (github.actor != 'dependabot[bot]'"
+        " && github.event.pull_request.head.repo.full_name == github.repository))"
+    )
+
+
+def test_lintlang_advisory_workflow_uses_the_release_without_a_finding_threshold():
+    workflow = LINTLANG_ADVISORY_WORKFLOW
+    checkout, scan = workflow["jobs"]["inspect-instructions"]["steps"]
+
+    assert workflow["permissions"] == {"contents": "read"}
+    assert checkout["with"]["persist-credentials"] is False
+    assert scan["name"] == "Scan agent instructions"
+    assert scan["uses"] == LINTLANG_ACTION
+    assert scan["with"] == {"path": "integrations/copilot-cli/skills/lintlang-audit/SKILL.md"}
+    assert (REPO_ROOT / scan["with"]["path"]).is_file()
