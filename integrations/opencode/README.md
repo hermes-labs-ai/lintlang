@@ -1,10 +1,10 @@
 # LintLang for OpenCode
 
-The OpenCode plugins append advisory guidance to supported edits. Choose the
-adapter for the server version that `opencode --version` reports. OpenCode 2.4.5
-uses [the project-local V2 plugin](#opencode-v245). The legacy `lintlang.js`
-loader is for [OpenCode 1.18.27](#opencode-v11827). Both use the offline LintLang
-scanner and leave file edits to the host.
+The OpenCode plugins append advisory guidance after supported file changes.
+Choose the adapter for the server version that `opencode --version` reports.
+OpenCode 2.4.5 uses [the project-local V2 plugin](#opencode-v245). The legacy
+`lintlang.js` loader is for [OpenCode 1.18.27](#opencode-v11827). Both use the
+offline LintLang scanner and leave file edits to the host.
 
 ## Install the scanner
 
@@ -20,16 +20,9 @@ lintlang --version
 This project-local adapter was verified with OpenCode 2.4.5 on macOS and the
 released LintLang 0.9.0 scanner. From the root of the project you want to check,
 run the [pinned installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin).
-It leaves any existing plugin file or symlink at the destination in place.
-
-```bash
-plugin=.opencode/plugins/lintlang/index.js
-mkdir -p .opencode/plugins/lintlang
-test ! -e "$plugin" && test ! -L "$plugin" &&
-  curl --fail --show-error --location --remove-on-error \
-    https://raw.githubusercontent.com/hermes-labs-ai/lintlang/57010061ef61446b084e3e08d6d135dd95144bc7/integrations/opencode/v2/index.js \
-    --output "$plugin"
-```
+It leaves any existing plugin file or symlink at the destination in place. To test
+this checkout, use [its V2 adapter](v2/index.js) at
+`.opencode/plugins/lintlang/index.js` in a scratch project.
 
 Restart OpenCode with `lintlang 0.9.0` on the server's `PATH`. If you are
 migrating from V1, remove its copied `lintlang.js` from the active plugin
@@ -42,13 +35,25 @@ in a scratch project. Ask OpenCode to use direct `edit` with the absolute path o
 The result should show `[MEDIUM H1.9]`. Use the same tool and path to restore
 `name: ticket-lookup` and confirm the guidance clears.
 
-The V2 hook checks a successful direct `edit` of an existing file with an explicit
-absolute path under the plugin's OpenCode location and changed-file metadata. It
-scans a regular local `.yaml`, `.yml`, `.json`, `.txt`, `.md`, `.prompt`, or `.py`
-file up to 256 KiB. It skips relative paths, symlinks, external paths, unchanged
-files, files without relevant content, and paths whose edit metadata contains a
-colon. `write`, `patch`, shell edits, remote workspaces, and nested Code Mode
-calls are outside this adapter's coverage.
+To verify creation with the adapter from this checkout, start with no
+`ticket-lookup/SKILL.md` in the scratch project. Use direct `write` and the
+absolute path to create the example skill with `name: different-name`. Expect
+the same finding, then use direct `edit` to correct the name.
+
+The V2 adapter in this checkout checks two successful direct tools. Use an
+absolute path under the plugin's OpenCode location for either tool.
+
+- `edit` checks an existing file when OpenCode reports changed-file metadata.
+- `write` checks a newly created file when OpenCode's creation result identifies
+  the same path relative to the plugin location and the file still contains the
+  exact UTF-8 bytes supplied to the tool. It skips overwrites and creations
+  whose bytes changed during formatting or another operation.
+
+The hook scans regular local `.yaml`, `.yml`, `.json`, `.txt`, `.md`,
+`.prompt`, and `.py` files up to 256 KiB. Relative paths, symlinks, external paths,
+unchanged edits, files without relevant content, and resources containing a
+colon are skipped. `patch`, shell edits, remote workspaces, and nested Code
+Mode calls are outside this adapter's coverage.
 
 Guidance lists up to eight rule IDs with severity and line number when
 available. It can include fixed repair wording. Source excerpts, tool input,

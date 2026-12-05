@@ -40,7 +40,27 @@ function editedPath(event) {
   return resolve(path)
 }
 
-async function readEditedFile(root, path) {
+function createdFile(event, root) {
+  if (event.status !== "completed" || event.codemode !== false) return
+  const { path, content } = event.input ?? {}
+  if (typeof path !== "string" || !isAbsolute(path) || !SUPPORTED_SUFFIXES.has(extname(path).toLowerCase())) return
+  if (typeof content !== "string" || content.length > MAX_FILE_BYTES || Buffer.byteLength(content) > MAX_FILE_BYTES) return
+
+  const target = resolve(path)
+  if (!isWithin(root, target)) return
+  // OpenCode v2.4.5 emits this marker only for a new file and reports its resource
+  // relative to the session cwd. The hook does not expose the cwd, so require the
+  // absolute input path and an exact match to the plugin location's relative path.
+  const resource = relative(root, target).split(sep).join("/")
+  if (resource.includes(":")) return
+  const output = `Created file successfully: ${resource}`
+  const blocks = event.result?.content
+  if (event.result?.output !== output || !Array.isArray(blocks) || blocks.length !== 1 ||
+      blocks[0]?.type !== "text" || blocks[0].text !== output) return
+  return { path: target, content: Buffer.from(content) }
+}
+
+async function readProjectFile(root, path) {
   if (!isWithin(root, path)) return
   const canonicalRoot = await realpath(root)
   const expected = resolve(canonicalRoot, relative(root, path))
@@ -54,7 +74,11 @@ async function readEditedFile(root, path) {
     if ((await realpath(expected)) !== expected) return
     const buffer = Buffer.alloc(opened.size + 1)
     const { bytesRead } = await file.read(buffer)
-    if (bytesRead === opened.size) return buffer.subarray(0, bytesRead)
+    if (bytesRead !== opened.size) return
+    const current = await lstat(expected)
+    if (opened.dev !== current.dev || opened.ino !== current.ino || opened.size !== current.size ||
+        opened.mtimeMs !== current.mtimeMs || opened.ctimeMs !== current.ctimeMs) return
+    if ((await realpath(expected)) === expected) return buffer.subarray(0, bytesRead)
   } finally {
     await file.close()
   }
@@ -75,7 +99,7 @@ function runScanner(args, timeout, input) {
   })
 }
 
-function formatResult(result) {
+function formatResult(result, action) {
   if (!result || result.input_error || !Array.isArray(result.structural_findings)) throw new Error("Invalid scan result")
   if (result.skipped || !result.structural_findings.length) return
   const lines = result.structural_findings.slice(0, MAX_FINDINGS).map((finding) => {
@@ -88,7 +112,7 @@ function formatResult(result) {
   })
   const count = result.structural_findings.length
   if (count > MAX_FINDINGS) lines.push(`- ${count - MAX_FINDINGS} additional finding(s). ${LOCAL_DIAGNOSTICS}`)
-  return [`LintLang found ${count} issue(s) in the edited file.`, ...lines].join("\n")
+  return [`LintLang found ${count} issue(s) in the ${action} file.`, ...lines].join("\n")
 }
 
 function append(result, note) {
@@ -103,16 +127,18 @@ export default {
     const root = ctx.location?.directory
     if (!root || !isAbsolute(root) || ctx.location.workspaceID) return
     await ctx.tool.hook("execute.after", async (event) => {
-      const path = editedPath(event)
+      const created = event.tool === "write" ? createdFile(event, root) : undefined
+      const path = created?.path ?? editedPath(event)
       if (!path) return
       let file
       try {
-        file = await readEditedFile(root, path)
+        file = await readProjectFile(root, path)
       } catch {
-        return // The previously edited path disappeared or cannot be read.
+        return // The path disappeared or cannot be read.
       }
-      if (!file) return
+      if (!file || (created && !file.equals(created.content))) return
 
+      const action = created ? "created" : "edited"
       let note
       try {
         const version = await runScanner(["--version"], 3_000)
@@ -126,9 +152,9 @@ export default {
           "scan", "--format", "json", "--allow-uninspected", `--stdin-filename=${relative(root, path)}`, "--", "-",
         ], 5_000, file)
         const parsed = JSON.parse(output)
-        note = formatResult(Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : null)
+        note = formatResult(Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : null, action)
       } catch {
-        note = "LintLang could not check the edited file. Run LintLang locally for diagnostics."
+        note = `LintLang could not check the ${action} file. Run LintLang locally for diagnostics.`
       }
       if (note) event.result = append(event.result, note)
     })
