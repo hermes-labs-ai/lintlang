@@ -63,11 +63,13 @@ file named exactly `-` as `./-` or by its absolute path. A bare `-` selects
 standard input.
 
 For a requested repo-wide check, resolve the selected root to its authorized,
-readable directory. Before discovery, verify that any `.lintlangignore`
-resolves to a readable regular file within the authorized scan scope. List
-the files you expect discovery to find after applying the ignore file and
-any `--exclude` rules. Use an inventory that reports traversal errors. Treat
-unreadable subtrees as unverified even if the JSON matches the file list.
+readable directory. Check that any root `.lintlangignore` resolves to a
+readable regular file in that scope. Use an inventory that reports traversal
+errors to list the expected files. Discovery prunes symlinks and built-in
+directory names such as `.git`, `node_modules`, `.venv`, and `build`, plus
+`*.egg-info` directories. Use the [v0.9.0 directory rules](https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/src/lintlang/scanner.py#L72-L90)
+along with `.lintlangignore` and any `--exclude` rules. Report unreadable
+subtrees and symlinked paths as outside verified coverage.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
 `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
@@ -90,10 +92,8 @@ uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo'
 The example uses `/-drafts/**` to exclude a root directory named `-drafts`.
 A single dash-leading glob also accepts the attached form `--exclude='-drafts/**'`.
 
-Read JSON on stdout and discovery warnings on stderr separately. Compare
-returned `file` paths with the expected list and report missing or unexpected
-paths. Report coverage gaps shown by `SKIPPED`, `ERROR`, and `not_inspected`,
-even when the file verdict is `PASS`.
+Compare the returned `file` paths with the expected list. Report missing
+or unexpected paths and any discovery warnings from stderr.
 
 For prompt text with no file, pipe it in instead of writing it to disk:
 
@@ -116,20 +116,23 @@ coverage failure for the affected inputs. Each finding carries `code` like
 If a command produces no valid JSON, summarize the failure from stderr and
 report unverified coverage.
 
-- `input_error` non-null → the scan never ran on that file (missing,
-  unreadable, unsupported). `verdict` is `ERROR`. Report what the message
-  says. This is not a clean result.
-- `verdict` is `FAIL` (`CRITICAL` or `HIGH` present), `REVIEW` (`MEDIUM`
-  present), or `PASS` (nothing above `LOW`).
+For named files, stdin, and discovery, read every row before summarizing.
 
-A scannable file exits `0` whatever its verdict, unless `--fail-on` was
-passed — read the verdict from the output, never from the exit status. Add
-`--fail-on review` (MEDIUM and above) or `--fail-on fail` (HIGH and above)
-only when the user asked for a gate or a CI exit status; exit `1` then means
-findings at or above the threshold, which is the gate working, not a broken
-command. An input that cannot be scanned exits `1` either way — check
-`input_error` to tell "the linter found something" from "the linter never
-ran".
+- `ERROR` or non-null `input_error` means the scan did not cover the input.
+  Report the reason.
+- `SKIPPED` or non-null `skipped` means no content was inspected for the
+  affected input. Report the reason.
+- Non-empty `not_inspected` lists coverage gaps even when the verdict is
+  `PASS`. Include those gaps with the findings.
+- `FAIL` means HIGH or CRITICAL findings, `REVIEW` means MEDIUM findings,
+  and `PASS` means no findings above LOW in the content inspected.
+
+For advisory scans, a scannable input can produce findings with exit `0`.
+A mixed discovery can also exit `0` with an error on a discovered file.
+An error on a named input exits `1`. Use `--fail-on review` (MEDIUM and
+above) or `--fail-on fail` (HIGH and above) only for a requested gate.
+Use the JSON to distinguish an input or coverage failure from a threshold
+finding.
 
 ## Report honestly
 
