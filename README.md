@@ -136,6 +136,10 @@ files in `.claude/agents/`.
 for one instruction file your agent already reads. Enter its path once, then
 copy or download the workflow and [run it on a pull request](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#try-one-advisory-check).
 
+BMAD UltraCode Goal uses LintLang 0.8.1 to check its skill instructions.
+The check passed on a [pull request](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/47342464971/job/145073550162)
+and [again after it merged](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/47343467468/job/145076988120).
+
 Generate a pinned GitHub Actions workflow that scans the repository directory:
 
 ```bash
