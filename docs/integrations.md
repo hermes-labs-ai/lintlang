@@ -22,7 +22,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | OpenCode | Supported post-edit event with an explicit changed path | Documented legacy host contract and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
-| Hermes Agent | First coding-turn `pre_verify` attempt | Plugin-capable host; LintLang in its Python environment | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
+| Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
 | MegaLinter | Existing MegaLinter run | External descriptor and `AI_LINTLANG` enabled | FAIL blocks; REVIEW is advisory | [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) |
 
 The CLI itself reports findings without blocking unless a threshold is requested;
@@ -236,18 +236,23 @@ Use the exec result to confirm that a scan ran before relying on the reply.
 
 ## Hermes Agent
 
-Install LintLang with the Python interpreter for the environment that runs
-Hermes Agent, then check plugin discovery:
+On Hermes Agent 0.23.6 or later, install the managed plugin from the LintLang repository:
 
 ```bash
-python -m pip install lintlang==0.9.0
+hermes plugins install hermes-labs-ai/lintlang/integrations/hermes-agent --enable
 hermes plugins list
 ```
 
-The package registers the `hermes_agent.plugins` entry point. An isolated
-installation in some other Python environment does not make that entry point
-available to the host. This route requires a host supporting the documented
-`pre_verify` hook; it is not a claim about all Hermes Agent releases.
+Approve the Python dependency prompt and start a fresh Hermes session. Check
+that `lintlang` appears as enabled. The plugin asks Hermes to install the released
+0.9.0 scanner into its managed environment. To find the package's exact version
+pin, see the [plugin manifest](../integrations/hermes-agent/plugin.yaml).
+
+If you supply Hermes Agent's Python environment yourself, declare LintLang in
+that environment and enable `lintlang` in the profile's plugin settings.
+The scanner exposes a `hermes_agent.plugins` entry point for that installation
+model. Use the managed plugin above when Hermes selects and rebuilds its own
+Python environment. [Hermes packaging guide](https://hermes-agent.nousresearch.com/docs/developer-guide/plugins#distribute-via-pip)
 
 The hook checks existing changed files whose names or locations identify agent
 instructions, prompts, skills, tools, or agent configuration. It is not a scan of
@@ -256,11 +261,9 @@ attempt. PASS and REVIEW do not interrupt that turn; FAIL or ERROR on an eligibl
 file requests one continuation with a reproduction command. Later attempts do
 not repeatedly hold the turn open.
 
-For a missing plugin, check the host's actual Python environment and entry-point
-discovery before changing scan rules. For a reported issue, run
-`lintlang scan <path> --fail-on fail` on the named input. Use the host's plugin
-controls to disable only LintLang, or uninstall LintLang from that environment
-when it is no longer used. The implementation boundary is recorded in
+To reproduce a finding separately with the same released scanner, run
+`uvx --from lintlang==0.9.0 lintlang scan <path> --fail-on fail` on the named input.
+Use `hermes plugins disable lintlang` to turn off the hook. The implementation boundary is recorded in
 [the adapter](../src/lintlang/integrations/hermes_agent.py) and
 [its tests](../tests/test_hermes_agent_integration.py).
 
