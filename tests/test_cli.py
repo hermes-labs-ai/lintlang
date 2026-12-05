@@ -27,6 +27,7 @@ class TestCLI:
         assert "No structural issues found" not in markdown
 
         summary = format_summary_table({"one": result, "two": result}, elapsed=0.01)
+        assert "0 of 2 inputs inspected in 0.01s" in summary
         assert "2 ERROR" in summary
         assert "0 FAIL" in summary
         assert "input error" in summary
@@ -480,7 +481,7 @@ class TestCLI:
         exit_code = main([])
         assert exit_code == 0
 
-    def test_multiple_files(self):
+    def test_multiple_files(self, capsys):
         exit_code = main(
             [
                 "scan",
@@ -489,6 +490,7 @@ class TestCLI:
             ]
         )
         assert exit_code == 0
+        assert "2 of 2 inputs inspected in " in capsys.readouterr().out
 
     def test_missing_file_returns_error(self):
         """CLI should return 1 when no files are successfully scanned."""
@@ -588,20 +590,27 @@ class TestCLI:
         assert by_file[str(missing)]["input_error"] == "File not found"
         assert f"Input error: {missing}: File not found" in captured.err
 
-    def test_terminal_reports_and_counts_valid_and_missing_inputs(self, tmp_path, capsys):
+    def test_terminal_reports_and_counts_inspected_skipped_and_missing_inputs(self, tmp_path, capsys):
         valid = tmp_path / "valid.yaml"
         valid.write_text("system_prompt: You are helpful.")
+        review = tmp_path / "review.yaml"
+        review.write_text("system_prompt: Respond in JSON and Markdown.")
+        fail = tmp_path / "fail.yaml"
+        fail.write_text("system_prompt: Keep trying until it works.")
+        skipped = tmp_path / "skipped.yaml"
+        skipped.write_text("settings: {}")
         missing = tmp_path / "missing.yaml"
 
-        exit_code = main(["scan", str(valid), str(missing)])
+        exit_code = main(["scan", str(valid), str(review), str(fail), str(skipped), str(missing)])
 
         assert exit_code == 1
         captured = capsys.readouterr()
-        assert str(valid) in captured.out
-        assert str(missing) in captured.out
-        assert "ERROR" in captured.out
-        assert "2 files scanned" in captured.out
-        assert "1 ERROR" in captured.out
+        summary = captured.out.rsplit("SUMMARY", 1)[1]
+        for path in (valid, review, fail, skipped, missing):
+            assert str(path) in summary
+        assert "3 of 5 inputs inspected in " in summary
+        for verdict in ("PASS", "REV", "FAIL", "SKIP", "ERROR"):
+            assert f"1 {verdict}" in summary
         assert "Input error" in captured.err
 
     def test_fail_on_with_directory_parse_error_is_input_error(self, tmp_path, capsys):

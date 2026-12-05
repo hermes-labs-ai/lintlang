@@ -376,10 +376,7 @@ def _verdict_short(verdict: str) -> tuple[str, str]:
 
 
 def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
-    """Format a summary table for multi-file scans.
-
-    Only produced when more than one file was scanned.
-    """
+    """Format a summary table when more than one input has a result."""
     if len(results) <= 1:
         return ""
 
@@ -406,9 +403,9 @@ def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
     col_findings = max(col_findings, 23)
 
     # Also need room for footer text
-    n_files = len(results)
-    footer_file = f"{n_files} files scanned in {elapsed:.2f}s"
-    col_file = max(col_file, len(footer_file))
+    inspected = verdict_counts["PASS"] + verdict_counts["REVIEW"] + verdict_counts["FAIL"]
+    footer_coverage = f"{inspected} of {len(results)} inputs inspected in {elapsed:.2f}s"
+    col_file = max(col_file, len(footer_coverage))
 
     lines: list[str] = []
     lines.append("")
@@ -443,10 +440,10 @@ def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
     fail_str = f"{BRIGHT_RED}{verdict_counts['FAIL']} FAIL{RESET}"
     error_str = f"{BRIGHT_RED}{verdict_counts['ERROR']} ERROR{RESET}"
 
-    # Row 1: file count + PASS + cost
+    # Row 1: coverage + PASS + cost
     cost_str = "$0.00 | 0 LLM calls"
     lines.append(
-        f"  \u2502 {footer_file:<{col_file}} "
+        f"  \u2502 {footer_coverage:<{col_file}} "
         f"\u2502 {pass_str}{' ' * (col_verdict - _ansi_len(pass_str))} "
         f"\u2502 {cost_str:<{col_findings}} \u2502"
     )
