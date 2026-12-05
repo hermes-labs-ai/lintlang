@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 _WORKFLOW_PATH = Path(".github/workflows/lintlang.yml")
+_ADVISORY_WORKFLOW_PATH = Path(".github/workflows/lintlang-advisory.yml")
 
 #: Deterministic first-match order for automatic scan-target selection.
 #:
@@ -87,6 +88,30 @@ jobs:
           sarif_file: lintlang.sarif
 """
 
+_ADVISORY_WORKFLOW = """name: LintLang advisory
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-instructions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan agent instructions
+        uses: hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c # v0.9.0
+        with:
+          path: __LINTLANG_INPUT__
+"""
+
 
 def configure_init_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the repository initialization command."""
@@ -98,7 +123,12 @@ def configure_init_parser(subparsers: argparse._SubParsersAction) -> None:
     destination.add_argument(
         "--github",
         action="store_true",
-        help="Create .github/workflows/lintlang.yml with SARIF upload",
+        help="Create .github/workflows/lintlang.yml with SARIF upload by default",
+    )
+    parser.add_argument(
+        "--advisory",
+        action="store_true",
+        help="Create lintlang-advisory.yml for pull requests without a finding threshold or SARIF upload",
     )
     parser.add_argument(
         "--path",
@@ -142,9 +172,9 @@ def _scan_target(root: Path, requested: str | None) -> Path:
     return relative
 
 
-def _workflow(scan_target: Path) -> str:
+def _workflow(scan_target: Path, template: str) -> str:
     yaml_path = json.dumps(scan_target.as_posix(), ensure_ascii=False)
-    return _WORKFLOW.replace("__LINTLANG_INPUT__", yaml_path)
+    return template.replace("__LINTLANG_INPUT__", yaml_path)
 
 
 def run_init(args: argparse.Namespace) -> int:
@@ -164,18 +194,22 @@ def run_init(args: argparse.Namespace) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    destination = root / _WORKFLOW_PATH
-    content = _workflow(scan_target)
+    if args.advisory:
+        workflow_path, template = _ADVISORY_WORKFLOW_PATH, _ADVISORY_WORKFLOW
+    else:
+        workflow_path, template = _WORKFLOW_PATH, _WORKFLOW
+    destination = root / workflow_path
+    content = _workflow(scan_target, template)
     if destination.exists():
         if not destination.is_file():
-            print(f"Error: workflow destination is not a file: {_WORKFLOW_PATH}", file=sys.stderr)
+            print(f"Error: workflow destination is not a file: {workflow_path}", file=sys.stderr)
             return 1
         if destination.read_text(encoding="utf-8") == content:
-            print(f"Up to date: {_WORKFLOW_PATH} scans {scan_target.as_posix()}")
+            print(f"Up to date: {workflow_path} scans {scan_target.as_posix()}")
             return 0
         if not args.force:
             print(
-                f"Error: {_WORKFLOW_PATH} already exists and differs; review it or rerun with --force",
+                f"Error: {workflow_path} already exists and differs; review it or rerun with --force",
                 file=sys.stderr,
             )
             return 1
@@ -184,12 +218,14 @@ def run_init(args: argparse.Namespace) -> int:
     if destination.exists():
         destination.write_text(content, encoding="utf-8")
         action = "Updated"
+        next_step = "git diff"
     else:
         with destination.open("x", encoding="utf-8") as handle:
             handle.write(content)
         action = "Created"
+        next_step = "git status --short"
 
-    print(f"{action}: {_WORKFLOW_PATH}")
+    print(f"{action}: {workflow_path}")
     print(f"Scans: {scan_target.as_posix()}")
-    print(f"Next: git diff -- {_WORKFLOW_PATH}")
+    print(f"Next: {next_step} -- {workflow_path}")
     return 0

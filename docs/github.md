@@ -16,6 +16,16 @@ findings without failing on their verdicts. Input and execution errors still
 fail the job. The workflow needs Actions enabled and read access to the
 repository.
 
+When `lintlang init --help` lists `--advisory`, you can generate a read-only
+advisory workflow for a tracked instruction file from the repository root.
+
+```bash
+lintlang init --github --advisory --path AGENTS.md
+```
+
+Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
+runs on pull requests and reports findings in its log.
+
 ## Generate a workflow with a finding threshold
 
 ```bash
