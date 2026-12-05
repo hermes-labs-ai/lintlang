@@ -44,9 +44,10 @@ Python — before they reach a runtime agent.
 ## Scan
 
 Audit the file or files the user named. If no file was named, ask which one —
-do not guess, and do not silently sweep a whole repository. Pass the selected
-paths as individual literal command arguments. If your tool requires a shell
-command, use shell-safe escaping for each path.
+do not guess, and do not silently sweep a whole repository. Verify each named
+path resolves to an authorized regular file before scanning. The CLI can
+recurse into directory arguments. Pass each file as a literal argument and
+use shell-safe escaping if your tool requires a shell command.
 
 Scan the named files once with JSON output:
 
@@ -71,16 +72,21 @@ uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo'
 ```
 
 Discovery applies the root's `.lintlangignore` automatically. If you used
-additional exclusions for the expected file list, pass the same patterns to
-the scan as literal arguments after `--exclude`. This example excludes the
-`fixtures` directory from discovery:
+additional exclusions for the expected file list, put the root first and
+pass `--exclude` once, followed by all literal glob arguments:
 
 ```bash
-uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo' --exclude 'fixtures/**'
+uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo' \
+  --exclude 'fixtures/**' 'notes/**' '/-drafts/**'
 ```
 
-Use the JSON results to confirm which files were inspected. Report skipped
-files, discovery warnings, and any difference from the expected file list.
+Prefix a root-relative glob beginning with `-` with `/`, as shown above.
+Use `**/-name` for a dash-leading basename at any depth. A single dash-leading
+glob also accepts the attached form `--exclude='-drafts/**'`.
+
+Read JSON on stdout and discovery warnings on stderr separately. Use the
+per-file verdicts to confirm which files were inspected and report gaps in
+coverage, including `SKIPPED` or `ERROR` entries.
 
 For prompt text with no file, pipe it in instead of writing it to disk:
 
@@ -89,9 +95,9 @@ printf '%s\n' 'You are a support agent.' |
   uvx --from lintlang==0.9.0 lintlang scan --format json --stdin-filename prompt.md -
 ```
 
-For private prompt text, pipe it from an approved source that does not log
-its contents. Keep it out of command arguments, shell history, and persistent
-files.
+For private prompt text, use an approved route that keeps stdin, stdout,
+and stderr private and unlogged. Findings can quote source text. Keep the
+prompt out of command arguments, shell history, and persistent files.
 
 The JSON array contains one object per input file with `file`, `verdict`,
 `input_error`, and `structural_findings`. Each finding carries `code` like
