@@ -52,6 +52,10 @@ def test_native_descriptor_adds_only_native_host_configuration() -> None:
     assert native["linters"][0].pop("native_install") == {
         "method": "runtime_provided",
         "version": __version__,
+        "suggest": dict.fromkeys(
+            ("darwin", "linux", "windows"),
+            f"python -m pip install lintlang=={__version__}",
+        ),
         "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"],
     }
     assert native == _descriptor()
