@@ -13,9 +13,12 @@ your repository as `.github/workflows/lintlang-advisory.yml`. Replace
 Keep the workflow's own path in the trigger so the pull request adding it runs
 the check.
 
-Open a pull request and select **LintLang advisory** in its checks. Expand
-**Scan agent instructions** to see the verdict and any findings. Fix a finding
-you can verify, then inspect the next run. The pinned v0.9.0 Action reports
+Open a pull request and select **LintLang advisory** in its checks. The manual
+workflow shows the finding count, rule codes, and available line numbers in the
+run's **Summary**. The **Summarize the advisory scan** log contains the finding
+descriptions and suggestions. For a workflow from the builder, expand **Scan
+agent instructions** to read the verdict and findings. Fix a finding you can
+verify, then inspect the next run. The pinned v0.9.0 Action reports
 findings without failing on their verdicts. Input and execution errors still
 fail the job. The workflow needs Actions enabled and read access to the
 repository.

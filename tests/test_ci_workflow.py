@@ -1,5 +1,8 @@
 """Security contracts for the repository CI workflow."""
 
+import json
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -55,12 +58,72 @@ def test_lintlang_required_workflow_keeps_the_blocking_and_sarif_contract():
 
 def test_lintlang_advisory_workflow_uses_the_release_without_a_finding_threshold():
     workflow = LINTLANG_ADVISORY_WORKFLOW
-    checkout, scan = workflow["jobs"]["inspect-instructions"]["steps"]
+    checkout, scan, summary = workflow["jobs"]["inspect-instructions"]["steps"]
 
     assert workflow["permissions"] == {"contents": "read"}
     assert checkout["uses"] == CHECKOUT_ACTION
     assert checkout["with"]["persist-credentials"] is False
     assert scan["name"] == "Scan agent instructions"
+    assert scan["id"] == "scan"
     assert scan["uses"] == LINTLANG_ACTION
-    assert scan["with"] == {"path": "integrations/copilot-cli/skills/lintlang-audit/SKILL.md"}
+    assert scan["with"] == {
+        "path": "integrations/copilot-cli/skills/lintlang-audit/SKILL.md",
+        "sarif-file": "${{ runner.temp }}/lintlang-advisory.sarif",
+    }
     assert (REPO_ROOT / scan["with"]["path"]).is_file()
+    assert summary["if"] == "${{ !cancelled() }}"
+    assert summary["env"] == {
+        "SCAN_OUTCOME": "${{ steps.scan.outcome }}",
+        "SCAN_REPORT": scan["with"]["sarif-file"],
+    }
+    assert summary["shell"] == "bash"
+
+
+def _run_advisory_summary(tmp_path, outcome, results=None):
+    report = tmp_path / "report.sarif"
+    summary = tmp_path / "summary.md"
+    if results is not None:
+        run = {"invocations": [{"executionSuccessful": True}], "results": results}
+        report.write_text(json.dumps({"runs": [run]}), encoding="utf-8")
+    script = LINTLANG_ADVISORY_WORKFLOW["jobs"]["inspect-instructions"]["steps"][-1]["run"]
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=dict(os.environ, SCAN_OUTCOME=outcome, SCAN_REPORT=str(report), GITHUB_STEP_SUMMARY=str(summary)),
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    return result, summary.read_text(encoding="utf-8") if summary.is_file() else ""
+
+
+def test_advisory_summary_lists_codes_and_lines_without_source_text(tmp_path):
+    finding = {
+        "ruleId": "H1.1",
+        "message": {"text": "Fixture tool description"},
+        "locations": [{"physicalLocation": {"region": {"startLine": 7}}}],
+    }
+    result, summary = _run_advisory_summary(tmp_path, "success", [finding] * 21)
+    assert result.returncode == 0, result.stderr
+    assert "Structural findings: **21**" in summary
+    assert summary.count("- `H1.1` at line 7") == 20
+    assert "Showing the first 20 findings." in summary
+    assert "Fixture tool description" not in summary
+    begin, *details, end = result.stdout.splitlines()
+    assert begin.startswith("::stop-commands::")
+    token = begin.removeprefix("::stop-commands::")
+    assert len(token) == 32
+    assert end == f"::{token}::"
+    assert details.count("H1.1 — Fixture tool description") == 21
+
+
+def test_advisory_summary_distinguishes_clean_output_from_a_failed_scan(tmp_path):
+    result, summary = _run_advisory_summary(tmp_path, "failure")
+    assert result.returncode == 0, result.stderr
+    assert "The scan did not complete" in summary
+    assert "Structural findings" not in summary
+
+    (tmp_path / "summary.md").unlink()
+    result, summary = _run_advisory_summary(tmp_path, "success", [])
+    assert result.returncode == 0, result.stderr
+    assert "Structural findings: **0**" in summary
