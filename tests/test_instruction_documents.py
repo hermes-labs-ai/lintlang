@@ -212,7 +212,6 @@ def test_selection_definition_metadata_keeps_findings(tmp_path, path, front, cod
     (".claude/commands/review.md", "review"),
     (".claude/commands/release/deploy.md", "deploy"),
     (".claude/agents/reviewer.md", "reviewer"),
-    (".cursor/rules/style.mdc", "style"),
 ])
 def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, label):
     # Commands rarely carry `name:`; the host names them after the file.
@@ -220,6 +219,33 @@ def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, lab
     (finding,) = [f for f in result.structural_findings if f.code == "H1.8"]
     assert finding.description.startswith(f"Skill '{label}' description")
     assert "this file" not in finding.description
+
+
+def test_cursor_rule_description_finding_names_the_rule_file(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nalwaysApply: false\ndescription: style\n---\n\nUse two-space indentation.\n",
+    )
+    (finding,) = [f for f in result.structural_findings if f.code == "H1.2"]
+    assert finding.description.startswith("Cursor rule 'style.mdc'")
+    assert "rule" in finding.suggestion
+    assert finding.location == "frontmatter.description"
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("description", ["", "style", "A style guide for every file in the project."])
+@pytest.mark.parametrize("path", [".cursor/rules/style.mdc", ".cursor/rules/nested/style.mdc", "rules/style.mdc"])
+def test_always_applied_cursor_rule_checks_the_body_without_requiring_a_description(tmp_path, path, description):
+    result = scan(
+        tmp_path,
+        path,
+        f"---\nalwaysApply: true\ndescription: {description}\n---\n\nMaybe try to be helpful if possible.\n",
+    )
+    assert not any(f.pattern_id == "H1" for f in result.structural_findings)
+    assert result.inspected["instructions"] == 1
+    (finding,) = [f for f in result.structural_findings if f.code == "H5"]
+    assert finding.source_region.start_line == 6
 
 
 @pytest.mark.parametrize("front,code,exit_code", [
