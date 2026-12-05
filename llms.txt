@@ -42,6 +42,17 @@ Key success condition:
 - [Browser workflow builder](https://lintlang.ai/playground#advisory-check) generates the workflow from one tracked file path and supports copy and download.
 - In Context7, query `/hermes-labs-ai/lintlang` with `version=v0.9.0` as a hint for the 0.9.0 example and verify the returned workflow against the copyable source.
 
+## OpenCode V2.4.5 project-local advisory plugin
+
+- For OpenCode 2.4.5, install LintLang 0.9.0 (`pipx install lintlang==0.9.0`) and use the [pinned V2 installer and verification steps](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin). It installs `.opencode/plugins/lintlang/index.js` without replacing an existing plugin file or symlink.
+- Restart OpenCode and test a direct `edit` of an existing local instruction file using its absolute path. The plugin adds guidance to the result. Writes, patches, relative paths, and nested Code Mode calls are outside its coverage.
+- The `lintlang.js` loader targets [OpenCode 1.18.27's legacy plugin API](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/opencode/README.md#opencode-v11827). Use the V2 directory plugin on OpenCode 2.4.5.
+
+## Trunk Check local custom linter
+
+- [Configure the local Trunk Check linter](https://lintlang.ai/integrations/trunk-check#add-the-local-linter) in `.trunk/trunk.yaml` with `lintlang@0.9.0` and selectors such as `AGENTS.md` and `agent.yaml`.
+- Run `TRUNK_TELEMETRY=off trunk check --all --filter=lintlang --no-fix --print-failures` from the repository root to inspect matching files, including unchanged ones. Trunk reads LintLang's SARIF output and applies its own threshold. Use `level: none` for advisory findings or `level: medium` to make medium and higher findings block the check.
+
 ## Third-party adoption (public sources)
 
 - Character.AI's Larch repository pins `lintlang==0.3.1` in CI and fails on HIGH or CRITICAL findings; its linting reference links this repository as the upstream: https://github.com/character-ai/larch/blob/210d08a8f6c1b0dd14c27b709c66471bd31a5636/docs/linting.md (pin recorded in https://github.com/character-ai/larch/blob/7963b4c432747f32bcba22960745568a330344f3/.github/workflows/requirements-agent-linters.txt, merged via https://github.com/character-ai/larch/pull/7960)
