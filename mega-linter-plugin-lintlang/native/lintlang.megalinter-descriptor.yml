@@ -12,6 +12,9 @@ linters:
     name: AI_LINTLANG
     linter_url: https://lintlang.ai/
     linter_repo: https://github.com/hermes-labs-ai/lintlang
+    linter_text: >-
+      This catalog entry uses the Docker descriptor. For a local scan without
+      Docker, see the [native beta setup with SARIF](https://lintlang.ai/integrations/megalinter#native-mode-beta).
     cli_lint_mode: list_of_files
     supported_cli_lint_modes:
       - list_of_files
