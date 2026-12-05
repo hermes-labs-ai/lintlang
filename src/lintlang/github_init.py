@@ -218,14 +218,13 @@ def run_init(args: argparse.Namespace) -> int:
     if destination.exists():
         destination.write_text(content, encoding="utf-8")
         action = "Updated"
-        next_step = "git diff"
     else:
         with destination.open("x", encoding="utf-8") as handle:
             handle.write(content)
         action = "Created"
-        next_step = "git status --short"
 
     print(f"{action}: {workflow_path}")
     print(f"Scans: {scan_target.as_posix()}")
-    print(f"Next: {next_step} -- {workflow_path}")
+    print(f"Review before committing: {workflow_path}")
+    print(f"Next: git status --short -- {workflow_path}")
     return 0

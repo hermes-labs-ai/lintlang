@@ -89,6 +89,7 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert f"lintlang@{LINTLANG_V070_SHA} # v0.7.0" in text
     out = capsys.readouterr().out
     assert "Created: .github/workflows/lintlang.yml" in out
+    assert "Review before committing: .github/workflows/lintlang.yml" in out
     assert "Next: git status --short -- .github/workflows/lintlang.yml" in out
 
 
@@ -135,7 +136,9 @@ def test_init_github_advisory_requires_force_to_replace_its_own_workflow(
     assert main([*command, "--force"]) == 0
     assert "name: LintLang advisory" in advisory.read_text(encoding="utf-8")
     assert not (root / ".github/workflows/lintlang.yml").exists()
-    assert f"Next: git diff -- {ADVISORY_PATH}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"Review before committing: {ADVISORY_PATH}" in out
+    assert f"Next: git status --short -- {ADVISORY_PATH}" in out
 
 
 def test_init_github_is_idempotent(tmp_path, monkeypatch, capsys):
