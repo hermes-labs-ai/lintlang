@@ -127,9 +127,9 @@ See the [GitLab CI guide](docs/gitlab.md) for a copyable Code Quality job.
 
 ## Put it in CI
 
-Start with [one advisory GitHub Actions check](docs/github.md#try-one-advisory-check)
-on an instruction file your agent already reads. Open a pull request and inspect
-the scan log before enabling a finding threshold.
+[Build an advisory GitHub Actions workflow](https://lintlang.ai/playground#advisory-check)
+for one instruction file your agent already reads. Enter its path once, then
+copy or download the workflow and [run it on a pull request](docs/github.md#try-one-advisory-check).
 
 Generate a pinned GitHub Actions workflow that scans the repository directory:
 
