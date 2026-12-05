@@ -1665,6 +1665,10 @@ def _repository_root(start: Path) -> Path | None:
     return None
 
 
+def _paths_within_boundary(paths: list[Path], boundary: Path) -> bool:
+    return all(path.resolve().is_relative_to(boundary) for path in paths)
+
+
 def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     """Report file paths an instruction document names that are not there.
 
@@ -1676,8 +1680,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     - a literal relative path with a directory part, in backticks or a Markdown
       link, outside fenced code blocks;
     - whose first segment exists beside the document or at the repository root,
-      or is an explicit Markdown link into a standard Agent Skills resource
-      directory (`scripts/`, `references/`, `assets/`);
+      or is an explicit Markdown link to a file directly in a standard Agent
+      Skills resource directory (`scripts/`, `references/`, `assets/`);
     - that resolves from no directory between the document and the repository
       root, both included (a nested ``pkg/.claude/CLAUDE.md`` may name paths
       relative to ``pkg/``); nothing above the repository root is read, and a
@@ -1757,7 +1761,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 config.skill is not None
                 and match.group(2) is not None
                 and first in {"scripts", "references", "assets"}
-                and ".." not in token.split("/")
+                and token.count("/") == 1
                 and _INLINE_LINK_LABEL.search(line, 0, match.start()) is not None
             )
             if hypothetical:
@@ -1774,13 +1778,16 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                     continue
             try:
                 paths = [root / token for root in roots]
-                # Keep existence checks inside the repository or standalone skill.
-                if any(not path.resolve().is_relative_to(boundary) for path in paths):
+                # Verify containment before probing these newly covered, shallow links.
+                if skill_resource_link and not _paths_within_boundary(paths, boundary):
                     continue
                 anchored = any(_directory_exists(root / first, repo, tracked) for root in anchors)
                 if not anchored and not skill_resource_link:
                     continue
                 if any(_path_exists(path, repo, tracked) for path in paths):
+                    continue
+                # For other references, stat rejects invalid paths before resolution.
+                if not skill_resource_link and not _paths_within_boundary(paths, boundary):
                     continue
                 # The path is absent everywhere the document's own frame
                 # points. Before reporting, check the named context classes:

@@ -34,6 +34,7 @@ def test_skill_resource_table_link_detects_a_removed_directory(tmp_path, resourc
         "| Example | [Future asset](assets/future.json) |\n"
         "| Stray link fragment ](scripts/fragment.py) |\n"
         "| [Other directory](fixtures/related.py) |\n"
+        "| [Nested resource](scripts/helpers/prepare.py) |\n"
         "| [Format](assets/lookup.json) | Optional; use only when present. |\n"
         "| [Report](assets/report.json) | Generated on your machine after each run. |\n"
         "| [Collector](scripts/collector.py) \\| optional local helper | CLI tool for creating entries. |\n"
