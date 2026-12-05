@@ -157,6 +157,18 @@ The linked guides own their installation commands, payload boundaries,
 verification, and removal; scanning a host's Markdown instruction file requires
 none of these plugins.
 
+From a current source checkout, `lintlang scan --discover` also selects
+[project Claude Code subagents](https://code.claude.com/docs/en/sub-agents)
+in `.claude/agents/`, including nested `.md` definitions. Discovery requires
+YAML front matter at the start of the file with a subagent name and a nonempty
+description. Helper prose and incomplete templates stay out of this selection.
+Discovery reports an input error when it cannot read a candidate file.
+For nested definitions, LintLang checks the body with the existing Markdown
+parser. Selection-description checks apply to discovered direct children of
+`.claude/agents/`, and to explicit paths that include that directory.
+With released LintLang 0.9.0, use an explicit path such as
+`lintlang scan .claude/agents/reviewer.md`.
+
 The [Claude Code plugin](../integrations/claude-code/README.md) has two distinct
 surfaces: an on-demand `lintlang-audit` skill for a named file and an automatic
 `PostToolUse` hook for supported edits. The

@@ -7,6 +7,7 @@ discovery and ``lintlang init``.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -127,15 +128,17 @@ class TestIsRecognizedInstructionPath:
         strict=True,
         reason="documented limitation: these editor and host instruction layouts are not discovery targets yet",
     )
-    @pytest.mark.parametrize("path", (".claude/agents/reviewer.md", ".windsurfrules"))
-    def test_documented_omissions_should_be_recognized(self, path):
+    def test_documented_omissions_should_be_recognized(self):
         """DESIRED BEHAVIOUR, not today's behaviour.
 
         These remaining editor/host instruction surfaces still need their own
         file-shape decisions. Passing such a file as an explicit scan argument
         works today and remains canonical.
         """
-        assert is_recognized_instruction_path(path) is True
+        assert is_recognized_instruction_path(".windsurfrules") is True
+
+    def test_claude_agent_candidates_are_not_path_only_inputs(self):
+        assert is_recognized_instruction_path(".claude/agents/reviewer.md") is False
 
     @pytest.mark.parametrize(
         "path",
@@ -226,18 +229,51 @@ class TestDiscoverInstructionFiles:
         assert discover_instruction_files(tmp_path) == [tmp_path / ".mcp.json"]
 
     def test_discovers_the_samples_discovery_fixture(self):
-        """The ``samples/discovery`` fixture pins the WP2 + WP4 surfaces
-        in the repository's own fixture tree (definition of done: a
-        user-visible behavior change carries a ``samples/`` fixture):
-        a ``.mdc`` rule kept outside ``.cursor/rules`` plus both MCP
-        config basenames, all discovered, nothing else."""
+        """Discover real instruction inputs and skip the Claude agent template."""
         fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery"
 
         assert discover_instruction_files(fixture) == [
+            fixture / ".claude" / "agents" / "team" / "reviewer.md",
             fixture / ".mcp.json",
             fixture / "mcp.json",
             fixture / "rules" / "style.mdc",
         ]
+
+    @pytest.mark.parametrize(
+        "contents",
+        [
+            "A helper document without front matter.\n",
+            "Example first.\n---\nname: reviewer\ndescription: Reviews changes.\n---\n",
+            "---\nname: reviewer\ndescription: Reviews changes.\n",
+            "---\nname: reviewer\ndescription: [unclosed\n---\n",
+            "---\n- name: reviewer\n- description: Reviews changes.\n---\n",
+            "---\nname: reviewer\ndescription: 10\n---\n",
+            "---\nname: reviewer\ndescription: '   '\n---\n",
+            "---\nname: '-reviewer'\ndescription: Reviews changes.\n---\n",
+            "---\nname: 'team:reviewer'\ndescription: Reviews changes.\n---\n",
+            f"---\nname: {'a' * 257}\ndescription: Reviews changes.\n---\n",
+        ],
+    )
+    def test_claude_agent_discovery_skips_non_definitions(self, tmp_path, contents):
+        team = tmp_path / ".claude" / "agents" / "team"
+        team.mkdir(parents=True)
+        (team / "reviewer.md").write_text(contents, encoding="utf-8")
+
+        assert discover_instruction_files(tmp_path) == []
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires named pipes")
+    def test_claude_agent_discovery_skips_special_files(self, tmp_path, monkeypatch):
+        from lintlang import instructions
+
+        agent_dir = tmp_path / ".claude" / "agents"
+        agent_dir.mkdir(parents=True)
+        os.mkfifo(agent_dir / "pipe.md")
+
+        def reject_read(path):
+            pytest.fail(f"unexpected read of special file: {path}")
+
+        monkeypatch.setattr(instructions, "read_file_text", reject_read)
+        assert discover_instruction_files(tmp_path) == []
 
     def test_prunes_non_prompt_directories(self, tmp_path):
         (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
