@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -74,11 +75,11 @@ def _emit(context: str | None = None) -> None:
 
 def _parse_version(text: str) -> tuple[int, ...] | None:
     """Parse `lintlang X.Y.Z` into a version tuple, or None if unparseable."""
-    parts = text.strip().split()
-    if len(parts) != 2 or parts[0] != "lintlang":
+    version = re.fullmatch(r"lintlang ([0-9]+)\.([0-9]+)\.([0-9]+)", text.strip())
+    if version is None:
         return None
     try:
-        return tuple(int(p) for p in parts[1].split("."))
+        return tuple(int(part) for part in version.groups())
     except ValueError:
         return None
 
@@ -96,7 +97,8 @@ def _probe(command: list[str]) -> tuple[bool, str]:
             [*command, "--version"],
             capture_output=True,
             check=False,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=VERSION_PROBE_TIMEOUT,
             cwd=NEUTRAL_CWD,
             env=_isolated_env(),
@@ -105,13 +107,13 @@ def _probe(command: list[str]) -> tuple[bool, str]:
         return False, f"did not answer `--version` within {VERSION_PROBE_TIMEOUT:g} seconds"
     except OSError as error:
         return False, f"could not be run ({error.strerror or error})"
-    reported = completed.stdout.strip()
-    if completed.returncode != 0 or not reported:
+    if completed.returncode != 0:
         return False, f"exited with status {completed.returncode} on `--version`"
-    version = _parse_version(reported)
+    version = _parse_version(completed.stdout)
     if version is None:
-        return False, f"reported '{reported}'"
-    return version >= _MINIMUM_VERSION, f"reported '{reported}'"
+        return False, "returned an unrecognized `--version` response"
+    normalized = ".".join(str(part) for part in version)
+    return version >= _MINIMUM_VERSION, f"reported 'lintlang {normalized}'"
 
 
 def _is_pinned(command: list[str]) -> bool:
