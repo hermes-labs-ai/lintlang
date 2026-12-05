@@ -10,6 +10,9 @@ import yaml
 from lintlang.cli import main
 
 LINTLANG_V070_SHA = "175a9a19414aff9a1752d3b9850d6cf58d59fb32"
+LINTLANG_V090_SHA = "8c624b1cc71d99b57efc92148ac8d3e05209e45c"
+CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+ADVISORY_PATH = Path(".github/workflows/lintlang-advisory.yml")
 UPLOAD_ARTIFACT_V7_SHA = "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
 DOWNLOAD_ARTIFACT_V8_SHA = "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
 UPLOAD_SARIF_V4_SHA = "5595ccaf912efad79be6eef63a5619ff05969be3"
@@ -84,7 +87,58 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert sarif_upload["uses"] == f"github/codeql-action/upload-sarif@{UPLOAD_SARIF_V4_SHA}"
     assert sarif_upload["with"]["sarif_file"] == preserve["with"]["path"]
     assert f"lintlang@{LINTLANG_V070_SHA} # v0.7.0" in text
-    assert "Created: .github/workflows/lintlang.yml" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Created: .github/workflows/lintlang.yml" in out
+    assert "Review before committing: .github/workflows/lintlang.yml" in out
+    assert "Next: git status --short -- .github/workflows/lintlang.yml" in out
+
+
+def test_init_github_advisory_creates_a_read_only_pr_workflow(tmp_path, monkeypatch, capsys):
+    root = _repository(tmp_path)
+    monkeypatch.chdir(root)
+    assert main(["init", "--github"]) == 0
+    sarif_path = root / ".github/workflows/lintlang.yml"
+    sarif_before = sarif_path.read_bytes()
+    capsys.readouterr()
+
+    assert main(["init", "--github", "--advisory"]) == 0
+
+    document = yaml.safe_load((root / ADVISORY_PATH).read_text(encoding="utf-8"))
+    assert document[True] == {"pull_request": None}
+    assert document["permissions"] == {"contents": "read"}
+    assert list(document["jobs"]) == ["inspect-instructions"]
+    checkout, scan = document["jobs"]["inspect-instructions"]["steps"]
+    assert checkout["uses"] == f"actions/checkout@{CHECKOUT_V7_SHA}"
+    assert checkout["with"] == {"persist-credentials": False}
+    assert scan["name"] == "Scan agent instructions"
+    assert scan["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V090_SHA}"
+    assert scan["with"] == {"path": "AGENTS.md"}
+    assert sarif_path.read_bytes() == sarif_before
+    assert f"Next: git status --short -- {ADVISORY_PATH}" in capsys.readouterr().out
+
+
+def test_init_github_advisory_requires_force_to_replace_its_own_workflow(
+    tmp_path, monkeypatch, capsys
+):
+    root = _repository(tmp_path)
+    monkeypatch.chdir(root)
+    command = ["init", "--github", "--advisory"]
+    assert main(command) == 0
+    assert main(command) == 0
+    assert "Up to date" in capsys.readouterr().out
+
+    advisory = root / ADVISORY_PATH
+    advisory.write_text("name: existing\n", encoding="utf-8")
+    assert main(command) == 1
+    assert advisory.read_text(encoding="utf-8") == "name: existing\n"
+    assert f"{ADVISORY_PATH} already exists and differs" in capsys.readouterr().err
+
+    assert main([*command, "--force"]) == 0
+    assert "name: LintLang advisory" in advisory.read_text(encoding="utf-8")
+    assert not (root / ".github/workflows/lintlang.yml").exists()
+    out = capsys.readouterr().out
+    assert f"Review before committing: {ADVISORY_PATH}" in out
+    assert f"Next: git status --short -- {ADVISORY_PATH}" in out
 
 
 def test_init_github_is_idempotent(tmp_path, monkeypatch, capsys):
