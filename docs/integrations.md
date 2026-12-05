@@ -9,7 +9,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 
 | Integration/workflow | Trigger | Prerequisite | Advisory or blocking | Setup and limits |
 | --- | --- | --- | --- | --- |
-| GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Action defaults to blocking HIGH/CRITICAL | [GitHub guide](github.md) |
+| GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Advisory by default; opt-in finding threshold | [Advisory GitHub check](github.md#try-one-advisory-check) |
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
 | GitLab Code Quality | Merge request and default-branch CI job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |

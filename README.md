@@ -127,13 +127,19 @@ See the [GitLab CI guide](docs/gitlab.md) for a copyable Code Quality job.
 
 ## Put it in CI
 
+Start with [one advisory GitHub Actions check](docs/github.md#try-one-advisory-check)
+on an instruction file your agent already reads. Open a pull request and inspect
+the scan log before enabling a finding threshold.
+
 Generate a pinned GitHub Actions workflow that scans the repository directory:
 
 ```bash
 lintlang init --github --path .
 ```
 
-The generated Action gates HIGH or CRITICAL findings by default. Use a narrower path when CI should check only one configuration source.
+The generated workflow enables a HIGH or CRITICAL finding threshold and SARIF
+output. [Review the generated workflow](docs/github.md#generate-and-verify)
+before committing it.
 
 For an existing repository with known findings, record a reviewed baseline:
 
