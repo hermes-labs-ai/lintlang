@@ -36,6 +36,7 @@ def test_megalinter_descriptor_contract() -> None:
     linter = descriptor["linters"][0]
     assert linter["linter_name"] == "lintlang"
     assert linter["name"] == "AI_LINTLANG"
+    assert "(https://lintlang.ai/integrations/megalinter#native-mode-beta)" in linter["linter_text"]
     assert linter["cli_lint_mode"] == "list_of_files"
     assert linter["supported_cli_lint_modes"] == ["list_of_files"]
     assert linter["cli_lint_extra_args"] == ["scan", "--fail-on", "fail"]
