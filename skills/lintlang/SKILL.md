@@ -83,12 +83,12 @@ uvx --from lintlang==0.9.0 lintlang scan --format json --discover='path/to/repo'
   --exclude 'fixtures/**' 'notes/**' '/-drafts/**'
 ```
 
-Prefix a root-relative glob beginning with `-` with `/`, as shown above.
-Use `**/-name` for a dash-leading basename at any depth. A single dash-leading
-glob also accepts the attached form `--exclude='-drafts/**'`.
+The example uses `/-drafts/**` to exclude a root directory named `-drafts`.
+A single dash-leading glob also accepts the attached form `--exclude='-drafts/**'`.
 
-Read JSON on stdout and discovery warnings on stderr separately. Report
-coverage gaps shown by `SKIPPED`, `ERROR`, and any `not_inspected` entries,
+Read JSON on stdout and discovery warnings on stderr separately. Compare
+returned `file` paths with the expected list and report missing or unexpected
+paths. Report coverage gaps shown by `SKIPPED`, `ERROR`, and `not_inspected`,
 even when the file verdict is `PASS`.
 
 For prompt text with no file, pipe it in instead of writing it to disk:
