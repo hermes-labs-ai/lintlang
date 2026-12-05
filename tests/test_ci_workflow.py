@@ -15,7 +15,9 @@ LINTLANG_ADVISORY_WORKFLOW = yaml.safe_load(
     (REPO_ROOT / ".github" / "workflows" / "lintlang-advisory.yml").read_text(encoding="utf-8")
 )
 
+CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 LINTLANG_ACTION = "hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c"
+UPLOAD_SARIF_ACTION = "github/codeql-action/upload-sarif@cdf488f595d80d6e07e03d4674febd5ab45fa938"
 
 
 def test_ci_checkout_credentials_are_not_available_to_repository_code():
@@ -39,11 +41,11 @@ def test_lintlang_required_workflow_keeps_the_blocking_and_sarif_contract():
         "security-events": "write",
     }
     checkout, scan, upload = job["steps"]
-    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["uses"] == CHECKOUT_ACTION
     assert checkout["with"]["persist-credentials"] is False
     assert scan["uses"] == LINTLANG_ACTION
     assert scan["with"] == {"path": "AGENTS.md", "fail-on": "fail", "sarif-file": "lintlang.sarif"}
-    assert upload["uses"].startswith("github/codeql-action/upload-sarif@")
+    assert upload["uses"] == UPLOAD_SARIF_ACTION
     assert upload["with"]["sarif_file"] == scan["with"]["sarif-file"]
     assert upload["if"] == (
         "always() && (github.event_name == 'push' || (github.actor != 'dependabot[bot]'"
@@ -56,6 +58,7 @@ def test_lintlang_advisory_workflow_uses_the_release_without_a_finding_threshold
     checkout, scan = workflow["jobs"]["inspect-instructions"]["steps"]
 
     assert workflow["permissions"] == {"contents": "read"}
+    assert checkout["uses"] == CHECKOUT_ACTION
     assert checkout["with"]["persist-credentials"] is False
     assert scan["name"] == "Scan agent instructions"
     assert scan["uses"] == LINTLANG_ACTION
