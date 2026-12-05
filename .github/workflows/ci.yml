@@ -48,8 +48,31 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up the caller's Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the caller's PyYAML
+        run: python -m pip install PyYAML==6.0.4
+
+      - name: Configure alternate pip install destinations for the smoke test
+        run: |
+          cat > "$RUNNER_TEMP/lintlang-caller-pip.conf" <<EOF
+          [global]
+          python = $(command -v python)
+          [install]
+          target = $RUNNER_TEMP/lintlang-caller-target
+          prefix = $RUNNER_TEMP/lintlang-caller-prefix
+          root = $RUNNER_TEMP/lintlang-caller-root
+          user = true
+          EOF
+
       - name: Action succeeds on a clean fixture
         uses: ./
+        env:
+          PIP_CONFIG_FILE: ${{ runner.temp }}/lintlang-caller-pip.conf
+          PIP_TARGET: ${{ runner.temp }}/lintlang-caller-env-target
         with:
           path: samples/clean_config.yaml
 
@@ -65,11 +88,31 @@ jobs:
         with:
           path: samples/bad_tool_descriptions.yaml
           fail-on: fail
+          sarif-file: lintlang-current.sarif
 
-      - name: Assert failing fixture returned failure
+      - name: Assert current Action findings, exit status, and caller isolation
         env:
           ACTION_OUTCOME: ${{ steps.failing-scan.outcome }}
-        run: test "$ACTION_OUTCOME" = "failure"
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          import os
+          import tomllib
+          from importlib.metadata import version
+          from pathlib import Path
+
+          assert version("PyYAML") == "6.0.4"
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          for destination in ("target", "prefix", "root", "env-target"):
+              assert not (runner_temp / f"lintlang-caller-{destination}").exists()
+          report = json.loads(Path("lintlang-current.sarif").read_text(encoding="utf-8"))
+          assert report["version"] == "2.1.0"
+          scan = report["runs"][0]
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          assert scan["tool"]["driver"]["semanticVersion"] == project["version"]
+          assert {"H1.1", "H3"} <= {result["ruleId"] for result in scan["results"]}
+          PY
 
       - name: Released Action writes clean SARIF
         uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
