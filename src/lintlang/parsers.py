@@ -277,12 +277,14 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
     Markdown instruction documents (AGENTS.md, CLAUDE.md, a SKILL.md body) are
     distinct from Markdown that explicitly presents itself as a chat prompt.
     Chat-prompt shape checks apply only when the content supplies that evidence.
+    A closed YAML front matter block in SKILL.md must parse successfully.
 
     YAML front matter carrying ``name`` / ``description`` on a selection
     definition path is the selection-time metadata of a skill or sub-agent. It is read as such and kept out of the
     body, so its keys are neither linted as prose nor silently ignored.
     """
-    suffix = Path(source_file).suffix.lower()
+    path = Path(source_file)
+    suffix = path.suffix.lower()
     body = text
     skill = None
     rule = None
@@ -293,7 +295,14 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
     if match:
         try:
             meta = yaml.safe_load(match.group(1))
-        except yaml.YAMLError:
+        except yaml.YAMLError as error:
+            if path.name == "SKILL.md":
+                message = "Invalid YAML front matter in SKILL.md"
+                mark = getattr(error, "problem_mark", None)
+                if mark is not None:
+                    # The opening fence is on line 1, before the parsed YAML.
+                    message += f" at line {mark.line + 2}, column {mark.column + 1}"
+                raise ValueError(message) from None
             meta = None
         if isinstance(meta, dict):
             offset = text[: match.end()].count("\n")
