@@ -197,7 +197,7 @@ def test_ordinary_markdown_metadata_is_not_skill_selection(tmp_path, path, front
 
 @pytest.mark.parametrize("path", [
     "my-skill/SKILL.md", ".claude/agents/reviewer.md", ".claude/commands/review.md",
-    ".cursor/rules/style.mdc", ".claude/commands/release/deploy.md",
+    ".claude/commands/release/deploy.md",
 ])
 @pytest.mark.parametrize("front,code", [
     ("name: reviewer", "H1.1"),
@@ -212,7 +212,6 @@ def test_selection_definition_metadata_keeps_findings(tmp_path, path, front, cod
     (".claude/commands/review.md", "review"),
     (".claude/commands/release/deploy.md", "deploy"),
     (".claude/agents/reviewer.md", "reviewer"),
-    (".cursor/rules/style.mdc", "style"),
 ])
 def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, label):
     # Commands rarely carry `name:`; the host names them after the file.
@@ -237,3 +236,35 @@ def test_directory_cli_scans_cursor_rules_without_classifying_assets(tmp_path, c
     assert code in {finding["code"] for finding in results[str(tmp_path / rule)]["structural_findings"]}
     for path in controls:
         assert not any(finding["pattern_id"] == "H1" for finding in results[str(tmp_path / path)]["structural_findings"])
+
+
+def test_cursor_rule_short_description_is_labelled_as_a_rule(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nYou should maybe try to be helpful.\n",
+    )
+    (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.2"]
+    assert "Cursor rule 'style'" in finding.description
+    assert "Skill" not in finding.description
+    assert "when the agent should apply this rule" in finding.suggestion
+
+
+def test_cursor_rule_missing_description_is_labelled_as_a_rule(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nWrite clear code.\n",
+    )
+    (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.1"]
+    assert "Cursor rule 'style'" in finding.description
+    assert "when the agent should apply it" in finding.suggestion
+
+
+def test_cursor_rule_with_always_apply_true_is_not_selection_checked(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: true\n---\n\nWrite clear code.\n",
+    )
+    assert not any(finding.pattern_id == "H1" for finding in result.structural_findings)

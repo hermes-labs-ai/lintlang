@@ -299,14 +299,10 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
             body = text[match.end() :]
             # Selection metadata belongs to an explicit definition path;
             # description/name keys in docs and nested assets are ordinary metadata.
-            if _is_selection_metadata_path(source_file) and ("description" in meta or "name" in meta):
-                skill = _skill_meta(meta, match.group(1), source_file)
-            elif _is_cursor_rule_path(source_file) and "description" in meta:
-                # Not a selection definition, so no skill classification —
-                # but discovery reads a .mdc anywhere in the tree, and its
-                # description is what a model reads when deciding whether
-                # to apply the rule. Keep it for description screening.
+            if _is_cursor_rule_path(source_file):
                 rule = _skill_meta(meta, match.group(1), source_file)
+            elif _is_selection_metadata_path(source_file) and ("description" in meta or "name" in meta):
+                skill = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
     if suffix in _MARKDOWN_SUFFIXES:
@@ -339,6 +335,7 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
     name = meta.get("name")
     description = meta.get("description")
     path = Path(source_file)
+    always_apply = meta.get("alwaysApply")
     return SkillMeta(
         name=name if isinstance(name, str) else "",
         description=description if isinstance(description, str) else "",
@@ -347,6 +344,7 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
         name_line=line_of("name"),
         description_line=line_of("description"),
         dir_name=path.parent.name if path.name == "SKILL.md" else "",
+        always_apply=always_apply if isinstance(always_apply, bool) else None,
     )
 
 

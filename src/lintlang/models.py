@@ -87,6 +87,7 @@ class SkillMeta:
     name_line: int = 0
     description_line: int = 0
     dir_name: str = ""
+    always_apply: bool | None = None
 
 
 @dataclass
