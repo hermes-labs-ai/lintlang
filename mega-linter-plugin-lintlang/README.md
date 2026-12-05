@@ -81,8 +81,7 @@ nonzero exit. With the SARIF reporter off, LintLang uses its terminal format.
 MegaLinter’s native mode is beta. In a checkout you have reviewed and trust,
 replace the LintLang descriptor URL with the pinned native descriptor. Add
 `AI_LINTLANG` to `ENABLE_LINTERS` and `NATIVE_LINTERS`. Keep other plugins and
-linters in their existing lists. This local example scans the whole checkout
-with the configured file selectors.
+linters in their existing lists.
 
 ```yaml
 PLUGINS:
@@ -91,7 +90,6 @@ ENABLE_LINTERS:
   - AI_LINTLANG
 NATIVE_LINTERS:
   - AI_LINTLANG
-VALIDATE_ALL_CODEBASE: true
 ```
 
 From the repository root, activate a fresh Python 3.13 virtual environment and
@@ -104,8 +102,9 @@ megalinter run --trust-repo-commands --runtimes never --json --sarif
 ```
 
 Use `--trust-repo-commands` only in a checkout whose config, commands, and plugin
-sources you trust. MegaLinter ignores plugins by default in native mode. The
-option also enables commands and remote extensions declared by the repository.
+sources you trust. A fresh native setup requires this option to load
+repository-declared plugins. The option also enables commands and remote
+extensions declared by the repository.
 Native mode uses the installed scanner. Keep the original descriptor in Docker
 workflows that run an older MegaLinter.
 
