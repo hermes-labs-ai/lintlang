@@ -93,6 +93,9 @@ def test_release_sync_updates_both_megalinter_pins(tmp_path):
     linter = yaml.safe_load(dest.read_text(encoding="utf-8"))["linters"][0]
     assert linter["install"]["dockerfile"] == ["RUN pip install --no-cache-dir lintlang==1.2.3"]
     assert linter["native_install"]["version"] == "1.2.3"
+    assert linter["native_install"]["suggest"] == dict.fromkeys(
+        ("darwin", "linux", "windows"), "python -m pip install lintlang==1.2.3"
+    )
     assert subprocess.run(
         [*command, "--check"], text=True, capture_output=True, check=True
     ).stdout == ""
