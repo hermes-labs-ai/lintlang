@@ -962,6 +962,17 @@ class TestRepositoryDiscovery:
         assert all("fixtures" not in item["file"] for item in data)
         assert sorted(Path(item["file"]).name for item in data) == ["AGENTS.md", "SKILL.md"]
 
+    @pytest.mark.parametrize("scan_root", [["--discover", "."], ["."]], ids=["discovery", "directory"])
+    def test_scan_accumulates_repeated_exclude_globs(self, tmp_path, monkeypatch, capsys, scan_root):
+        self._repository(tmp_path)
+        (tmp_path / "docs" / "AGENTS.md").write_text("Follow the steps.\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        exit_code = main(["scan", *scan_root, "--exclude", "docs/*", "--exclude", "skills/**", "--format", "json"])
+
+        assert exit_code == 0
+        assert [item["file"] for item in json.loads(capsys.readouterr().out)] == ["AGENTS.md"]
+
     def test_discover_honours_lintlangignore(self, tmp_path, monkeypatch, capsys):
         self._repository(tmp_path)
         vendored = tmp_path / "vendor" / "pkg"

@@ -180,9 +180,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     scan_parser.add_argument(
         "--exclude",
+        action="extend",
         nargs="+",
         default=None,
-        help="Glob patterns to exclude (e.g., 'CHANGELOG.md' 'docs/**'). Non-prompt files (README, LICENSE, etc.) are skipped automatically.",
+        help=(
+            "Glob patterns to exclude (e.g., 'CHANGELOG.md' 'docs/**'). May be repeated. "
+            "Non-prompt files (README, LICENSE, etc.) are skipped automatically."
+        ),
     )
     baseline_group = scan_parser.add_mutually_exclusive_group()
     baseline_group.add_argument(
