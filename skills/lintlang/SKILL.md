@@ -60,8 +60,10 @@ file named exactly `-` as `./-` or by its absolute path. A bare `-` selects
 standard input.
 
 For a requested repo-wide check, resolve the selected root to its authorized,
-readable directory. List the files you expect discovery to find after applying
-`.lintlangignore` and any `--exclude` rules.
+readable directory. Before discovery, verify that any `.lintlangignore`
+resolves to a readable regular file within the authorized scan scope. List
+the files you expect discovery to find after applying the ignore file and
+any `--exclude` rules.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
 `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
@@ -85,9 +87,9 @@ Prefix a root-relative glob beginning with `-` with `/`, as shown above.
 Use `**/-name` for a dash-leading basename at any depth. A single dash-leading
 glob also accepts the attached form `--exclude='-drafts/**'`.
 
-Read JSON on stdout and discovery warnings on stderr separately. Use the
-per-file verdicts to confirm which files were inspected and report gaps in
-coverage, including `SKIPPED` or `ERROR` entries.
+Read JSON on stdout and discovery warnings on stderr separately. Report
+coverage gaps shown by `SKIPPED`, `ERROR`, and any `not_inspected` entries,
+even when the file verdict is `PASS`.
 
 For prompt text with no file, pipe it in instead of writing it to disk:
 
