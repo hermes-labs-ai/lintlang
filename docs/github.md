@@ -2,7 +2,11 @@
 
 ## Try one advisory check
 
-Copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
+Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).
+Copy or download the YAML and save it as `.github/workflows/lintlang-advisory.yml` in
+your repository.
+
+For manual setup, copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
 your repository as `.github/workflows/lintlang-advisory.yml`. Replace
 `integrations/copilot-cli/skills/lintlang-audit/SKILL.md` in both `pull_request.paths` and the scan step's
 `path` with a tracked instruction file your agent reads, such as `AGENTS.md`.
