@@ -1,0 +1,11 @@
+name: lintlang
+version: 0.9.0
+description: Check changed agent instructions before a coding turn finishes.
+author: Hermes Labs
+manifest_version: 2
+api_version: 1
+requires_hermes: ">=0.23.6"
+license: Apache-2.0
+homepage: https://lintlang.ai/
+python_dependencies:
+  - lintlang==0.9.0
