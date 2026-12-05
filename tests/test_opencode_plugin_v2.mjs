@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
-import { basename, delimiter, dirname, join } from "node:path"
+import { basename, delimiter, dirname, join, relative, sep } from "node:path"
 import plugin from "../integrations/opencode/v2/index.js"
 
 const scratch = process.argv[2]
@@ -22,6 +22,14 @@ function eventFor(path) {
       content: [{ type: "text", text: original }],
       metadata: { files: [{ file: basename(path), status: "modified", additions: 1, deletions: 1, patch: "FAKE_SECRET" }] },
     },
+  }
+}
+
+function creationFor(path, content, resource = relative(root, path).split(sep).join("/")) {
+  const output = `Created file successfully: ${resource}`
+  return {
+    tool: "write", status: "completed", codemode: false, input: { path, content },
+    result: { output, content: [{ type: "text", text: output }] },
   }
 }
 
@@ -128,6 +136,71 @@ for (const event of [
 }
 assert.equal(await readFile(log, "utf8"), beforeSkips)
 
+const newDir = join(root, "nested")
+const newPath = join(newDir, "agent config.yaml")
+await mkdir(newDir)
+const newContent = invalid.replace("Handle", "Hándle")
+await writeFile(newPath, newContent)
+const created = creationFor(newPath, newContent)
+const createdOutput = created.result.output
+const originalBlock = created.result.content[0]
+const beforeCreation = await readFile(log, "utf8")
+await after(created)
+assert.equal(created.result.output, createdOutput)
+assert.equal(created.result.content[0], originalBlock)
+assert.match(created.result.content[1].text, /in the created file\.\n- \[HIGH H1\.2\] at line 3/)
+assert.doesNotMatch(created.result.content[1].text, /FAKE_SECRET|Hándle/)
+assert.equal(await readFile(newPath, "utf8"), newContent)
+assert.deepEqual((await readFile(log, "utf8")).slice(beforeCreation.length).trim().split("\n").map(JSON.parse), [
+  ["--version"], ["scan", "--format", "json", "--allow-uninspected", `--stdin-filename=${relative(root, newPath)}`, "--", "-"],
+])
+
+const cleanPath = join(newDir, "clean.yaml")
+await writeFile(cleanPath, corrected)
+const cleanCreation = creationFor(cleanPath, corrected)
+const cleanResult = cleanCreation.result
+await after(cleanCreation)
+assert.equal(cleanCreation.result, cleanResult)
+
+const overwrite = creationFor(newPath, newContent)
+overwrite.result.output = overwrite.result.content[0].text = "Wrote file successfully: nested/agent config.yaml"
+const wrongStructuredOutput = creationFor(newPath, newContent)
+wrongStructuredOutput.result.output = overwrite.result.output
+const wrongContentBlock = creationFor(newPath, newContent)
+wrongContentBlock.result.content[0].text = "Unrelated tool response"
+const malformedResult = creationFor(newPath, newContent)
+malformedResult.result.content = {}
+const beforeWriteSkips = await readFile(log, "utf8")
+for (const event of [
+  overwrite,
+  wrongStructuredOutput,
+  wrongContentBlock,
+  malformedResult,
+  { ...creationFor(newPath, newContent), result: undefined },
+  { ...creationFor(newPath, newContent), status: "error" },
+  { ...creationFor(newPath, newContent), codemode: true },
+  { ...creationFor(newPath, newContent), codemode: undefined },
+  creationFor("nested/agent config.yaml", newContent, "nested/agent config.yaml"),
+  creationFor(newPath, newContent, "agent config.yaml"),
+  creationFor(newPath, newContent, newPath),
+  creationFor(newPath, newContent.replace("Hándle", "Hèndle")),
+  creationFor(newPath, undefined),
+  creationFor(newPath, "é".repeat(128 * 1024 + 1)),
+  creationFor(missing, invalid),
+  creationFor(unsupported, invalid),
+  creationFor(outsideFile, invalid),
+  creationFor(colonFile, invalid),
+  creationFor(link, invalid),
+  creationFor(join(linkedDir, "agent.yaml"), invalid),
+  creationFor(directory, invalid),
+  creationFor(large, ""),
+]) {
+  const result = event.result
+  await after(event)
+  assert.equal(event.result, result)
+}
+assert.equal(await readFile(log, "utf8"), beforeWriteSkips)
+
 for (const mode of ["wrong-version", "timeout", "malformed", "error", "parse-error", "bounded", "unknown-code"]) {
   process.env.TEST_OPENCODE_SCANNER_MODE = mode
   const event = eventFor(path)
@@ -166,9 +239,25 @@ if (actualScanner) {
   const skill = "---\nname: fake-secret\ndescription: Use when the user asks to look up an existing ticket.\n---\n\n# Ticket lookup\n"
   await mkdir(skillDir)
   await writeFile(skillPath, skill)
+  const skillCreation = creationFor(skillPath, skill)
+  const skillOutput = skillCreation.result.output
+  await after(skillCreation)
+  assert.equal(skillCreation.result.output, skillOutput)
+  assert.match(skillCreation.result.content[1].text, /\[MEDIUM H1\.9\] at line 2 .*matches the parent directory name/)
+  assert.doesNotMatch(skillCreation.result.content[1].text, /fake-secret/)
+
   const mismatch = eventFor(skillPath)
   mismatch.result.metadata.files[0].file = "ticket-lookup/SKILL.md"
   await after(mismatch)
   assert.match(mismatch.result.content[1].text, /\[MEDIUM H1\.9\] at line 2 .*matches the parent directory name/)
   assert.doesNotMatch(mismatch.result.content[1].text, /fake-secret/)
+
+  const repaired = skill.replace("name: fake-secret", "name: ticket-lookup")
+  await writeFile(skillPath, repaired)
+  const repair = eventFor(skillPath)
+  repair.result.metadata.files[0].file = "ticket-lookup/SKILL.md"
+  const repairResult = repair.result
+  await after(repair)
+  assert.equal(repair.result, repairResult)
+  assert.equal(await readFile(skillPath, "utf8"), repaired)
 }
