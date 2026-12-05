@@ -37,26 +37,26 @@ LintLang 是一个本地运行、结果确定的静态检查工具，检查对�
 不安装，直接运行一次：
 
 ```bash
-uvx lintlang scan .
+uvx lintlang scan --discover .
 ```
 
 用 pip 安装：
 
 ```bash
 pip install lintlang
-lintlang scan .
+lintlang scan --discover .
 ```
 
 macOS 上用 Homebrew：
 
 ```bash
 brew install hermes-labs-ai/tap/lintlang
-lintlang scan .
+lintlang scan --discover .
 ```
 
 ## 第一次运行
 
-在项目目录下运行上面的 `uvx lintlang scan .`，或指定单个配置来源：
+在项目目录下运行 `uvx lintlang scan --discover .`，查找常见位置中受支持的指令、技能和 MCP 配置。要扩大目录扫描范围，请运行 `uvx lintlang scan .`。也可以直接指定文件：
 
 ```bash
 uvx lintlang scan AGENTS.md

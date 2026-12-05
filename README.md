@@ -19,10 +19,10 @@
 
 LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs. Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files, and over tool, parameter, and skill descriptions, each screened as its own segment; tool definitions are also checked structurally.
 
-**Point it at a project directory.** LintLang finds supported agent-facing content inside the files you already use, and structurally lints MCP and function-tool definitions nested in JSON/YAML (note: `mcp.json` and `.mcp.json` are picked up by a directory scan, by name, or by `--discover`): parameter schemas, system prompts, messages, output contracts, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, and supported Python prompt code.
+**Start with the files your agent reads.** Discovery selects supported instruction files such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, and common MCP configs. Name a file directly to check other supported inputs, including tool definitions in JSON or YAML and prompt code in Python.
 
 ```bash
-uvx lintlang scan .
+uvx lintlang scan --discover .
 ```
 
 <div align="center">
@@ -83,7 +83,7 @@ Requires Python 3.10+.
 Run once without installing:
 
 ```bash
-uvx lintlang scan .
+uvx lintlang scan --discover .
 ```
 
 Or name a specific configuration source:
@@ -94,18 +94,20 @@ uvx lintlang scan SKILL.md
 uvx lintlang scan agent.yaml
 ```
 
+For a broader directory scan that includes supported files outside the discovery paths, run `uvx lintlang scan .`.
+
 Install with pip:
 
 ```bash
 pip install lintlang
-lintlang scan .
+lintlang scan --discover .
 ```
 
 Or with Homebrew on macOS:
 
 ```bash
 brew install hermes-labs-ai/tap/lintlang
-lintlang scan .
+lintlang scan --discover .
 ```
 
 Findings are advisory by default.
