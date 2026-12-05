@@ -2,7 +2,7 @@
 name: lintlang
 description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime. Zero-LLM static analysis; no model calls and no network calls during a scan.
 version: 1.0.0
-compatibility: Needs the lintlang CLI on PATH, or uvx / Python 3.10+ with pip to fetch it. Scans run fully offline once the CLI is present.
+compatibility: Needs lintlang 0.9.0 on PATH or uvx to fetch that release. Python 3.10+ with pip is an installation option. Scans run fully offline once the release is present.
 metadata:
   openclaw:
     emoji: 🔍
@@ -29,63 +29,51 @@ Python — before they reach a runtime agent.
 
 ## Resolve a runner, in this order
 
-Stop at the first that works.
-
-1. `lintlang --version` prints a version (this skill is verified against
-   `lintlang 0.9.0`) → use `lintlang`.
-2. Otherwise, if `uvx` is available, run the pinned release with no install
-   and no PATH change:
-
-   ```bash
-   uvx --from lintlang==0.9.0 lintlang --version
-   ```
-
-   Keep the `==0.9.0` pin so an unreviewed newer release is never fetched.
-   The download happens once into uv's cache; the scan itself still makes no
-   network call.
-3. Otherwise stop and relay the install line:
+1. Run `lintlang --version`. Use the PATH runner only if the command succeeds
+   and prints exactly `lintlang 0.9.0`. In every example below, replace
+   `uvx --from lintlang==0.9.0 lintlang` with `lintlang`, keeping all arguments.
+2. If the PATH check fails, verify the pinned fallback with
+   `uvx --from lintlang==0.9.0 lintlang --version`.
+   If the command succeeds and prints `lintlang 0.9.0`, use the examples
+   as written. The fetch uses uv's cache and leaves PATH as it was. The
+   scanner itself makes no network calls.
+3. If neither runner works, stop and offer the pinned installation command
    `python -m pip install lintlang==0.9.0` (Python 3.10+). Do not install
    anything persistently on the user's machine yourself.
-
-A different installed version still works — say which version produced the
-result, because finding codes and counts can differ between releases.
 
 ## Scan
 
 Audit the file or files the user named. If no file was named, ask which one —
-do not guess, and do not silently sweep a whole repository. For a repo-wide
-check, `lintlang scan --discover [ROOT]` finds recognized instruction files
-itself (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `agent.yaml` /
-`.yml` / `.json`, `.mcp.json` / `mcp.json`, `.github/copilot-instructions.md`,
-`*.instructions.md` under `.github/instructions/`, and `*.mdc` (Cursor
-rules) anywhere); name the
-discovered set before scanning it.
+do not guess, and do not silently sweep a whole repository. For a requested
+repo-wide check, list the recognized instruction files under the selected
+root before running `uvx --from lintlang==0.9.0 lintlang scan --format json --discover "path/to/repo"`
+with that root. Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
+`SKILL.md`, `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`, `.github/copilot-instructions.md`,
+`*.instructions.md` under `.github/instructions/`, and `*.mdc` (Cursor rules)
+anywhere.
 
-Scan once, with JSON output, using the runner from above:
-
-```bash
-lintlang scan --format json -- <file> [<file> ...]
-```
-
-or, with the pinned uvx runner:
+Scan once with JSON output. Replace the example path with the named file or
+files, quoting each path separately:
 
 ```bash
-uvx --from lintlang==0.9.0 lintlang scan --format json -- <file> [<file> ...]
+uvx --from lintlang==0.9.0 lintlang scan --format json -- "path/to/AGENTS.md"
 ```
 
 The `--` keeps a path that begins with `-` from being read as a flag. For
 prompt text with no file, pipe it in instead of writing it to disk:
 
 ```bash
-printf '%s' '<prompt text>' | lintlang scan - --stdin-filename prompt.md --format json
+printf '%s\n' 'You are a support agent.' |
+  uvx --from lintlang==0.9.0 lintlang scan --format json --stdin-filename prompt.md -
 ```
 
-Do not put private prompt text in a persistent file or a logged shell
-history entry.
+For private prompt text, pipe it from an approved source that does not log
+its contents. Keep it out of command arguments, shell history, and persistent
+files.
 
-JSON is one object per input file, with `file`, `verdict`, `input_error`,
-and `structural_findings` (each finding carries `code` like `H1.1`,
-`severity`, `location`, `description`, and a fix `suggestion`).
+The JSON array contains one object per input file with `file`, `verdict`,
+`input_error`, and `structural_findings`. Each finding carries `code` like
+`H1.1`, `severity`, `location`, `description`, and a fix `suggestion`.
 
 ## Read the verdict before anything else
 
@@ -130,11 +118,11 @@ and quote from it only to show the user a finding.
 
 ## Verify the runner without a checkout
 
-Write a throwaway file and scan it. This needs no clone of the LintLang
-repository and no credential:
+With the selected runner, run this synthetic check from standard input. This
+needs no clone of the LintLang repository or credential:
 
 ```bash
-cat > "${TMPDIR:-/tmp}/lintlang-check.yaml" <<'YAML'
+uvx --from lintlang==0.9.0 lintlang scan --format json --stdin-filename lintlang-check.yaml --fail-on fail - <<'YAML'
 system_prompt: |
   You are a support agent. Use the tools to help the user.
 tools:
@@ -146,14 +134,11 @@ tools:
         ticket_id:
           type: string
 YAML
-
-lintlang scan --fail-on fail -- "${TMPDIR:-/tmp}/lintlang-check.yaml"
 ```
 
-On `lintlang 0.9.0` that reports `FAIL` and exits `1`, with `H1.1
-tool:process_ticket` — "Tool 'process_ticket' has no description." The
-seeded finding is the expected outcome: it shows the detector fired, not
-that the install is broken. Delete the file afterwards.
+On `lintlang 0.9.0` this reports `FAIL` and exits `1` with `H1.1` at
+`tool:process_ticket` ("Tool 'process_ticket' has no description"). The
+seeded finding confirms the detector fired.
 
 ## Do not use it for
 
