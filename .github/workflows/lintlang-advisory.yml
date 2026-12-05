@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/lintlang-advisory.yml
-      - skills/lintlang/SKILL.md
+      - integrations/copilot-cli/skills/lintlang-audit/SKILL.md
 
 permissions:
   contents: read
@@ -20,4 +20,4 @@ jobs:
       - name: Scan agent instructions
         uses: hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c # v0.9.0
         with:
-          path: skills/lintlang/SKILL.md
+          path: integrations/copilot-cli/skills/lintlang-audit/SKILL.md

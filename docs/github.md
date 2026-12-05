@@ -4,7 +4,7 @@
 
 Copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
 your repository as `.github/workflows/lintlang-advisory.yml`. Replace
-`skills/lintlang/SKILL.md` in both `pull_request.paths` and the scan step's
+`integrations/copilot-cli/skills/lintlang-audit/SKILL.md` in both `pull_request.paths` and the scan step's
 `path` with a tracked instruction file your agent reads, such as `AGENTS.md`.
 Keep the workflow's own path in the trigger so the pull request adding it runs
 the check.
