@@ -9,7 +9,6 @@ import yaml
 
 from lintlang.cli import main
 
-LINTLANG_V070_SHA = "175a9a19414aff9a1752d3b9850d6cf58d59fb32"
 LINTLANG_V090_SHA = "8c624b1cc71d99b57efc92148ac8d3e05209e45c"
 CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 ADVISORY_PATH = Path(".github/workflows/lintlang-advisory.yml")
@@ -67,7 +66,7 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     sarif_upload = next(step for step in upload["steps"] if step["name"] == "Upload SARIF")
 
     assert checkout["with"]["persist-credentials"] is False
-    assert lintlang["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V070_SHA}"
+    assert lintlang["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V090_SHA}"
     assert lintlang["with"] == {
         "path": "AGENTS.md",
         "fail-on": "fail",
@@ -86,7 +85,7 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert download["with"]["name"] == preserve["with"]["name"]
     assert sarif_upload["uses"] == f"github/codeql-action/upload-sarif@{UPLOAD_SARIF_V4_SHA}"
     assert sarif_upload["with"]["sarif_file"] == preserve["with"]["path"]
-    assert f"lintlang@{LINTLANG_V070_SHA} # v0.7.0" in text
+    assert f"lintlang@{LINTLANG_V090_SHA} # v0.9.0" in text
     out = capsys.readouterr().out
     assert "Created: .github/workflows/lintlang.yml" in out
     assert "Review before committing: .github/workflows/lintlang.yml" in out

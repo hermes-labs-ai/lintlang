@@ -77,14 +77,14 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The current template pins the released LintLang v0.7.0 Action by its full
-commit SHA. The Action runs the scanner from that release. Existing generated
-workflows require review before replacing their older pin.
+job. The maintained template pins the released LintLang v0.9.0 Action by its
+full commit SHA. The Action runs the scanner from that release.
 
-The complete maintained example is
-[examples/github-code-scanning.yml](../examples/github-code-scanning.yml).
-Use that example and the generated file rather than copying competing full
-workflows from several guides. Inspect the authoritative
+The installed LintLang v0.9.0 CLI still generates a workflow pinned to the
+v0.7.0 Action. For a new workflow with the v0.9.0 Action, copy the maintained
+[code-scanning example](../examples/github-code-scanning.yml) and set your
+scan path. To upgrade an existing workflow, review the example's LintLang
+commit pin and update your `uses:` line. Inspect the
 [Action inputs](../action.yml) when adapting a step.
 
 ### Automatic path detection

@@ -62,7 +62,7 @@ this does not exclude every JSON report or historical baseline in that directory
 Add the optional `baseline` input to your existing LintLang Action step:
 
 ```yaml
-- uses: hermes-labs-ai/lintlang@175a9a19414aff9a1752d3b9850d6cf58d59fb32 # v0.7.0
+- uses: hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c # v0.9.0
   with:
     path: AGENTS.md
     baseline: .lintlang-baseline.json
