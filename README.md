@@ -131,8 +131,15 @@ Start with [one advisory GitHub Actions check](docs/github.md#try-one-advisory-c
 on an instruction file your agent already reads. Open a pull request and inspect
 the scan log before enabling a finding threshold.
 
-For a blocking workflow with SARIF output, see
-[Generate and verify](docs/github.md#generate-and-verify).
+Generate a pinned GitHub Actions workflow that scans the repository directory:
+
+```bash
+lintlang init --github --path .
+```
+
+The generated workflow enables a HIGH or CRITICAL finding threshold and SARIF
+output. [Review the generated workflow](docs/github.md#generate-and-verify)
+before committing it.
 
 For an existing repository with known findings, record a reviewed baseline:
 
