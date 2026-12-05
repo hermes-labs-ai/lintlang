@@ -37,8 +37,8 @@ Python — before they reach a runtime agent.
    If the command succeeds and prints `lintlang 0.9.0`, use the examples
    as written. The fetch uses uv's cache and leaves PATH as it was. The
    scanner itself makes no network calls.
-3. If neither runner works, stop and offer the pinned installation command
-   `python -m pip install lintlang==0.9.0` (Python 3.10+). Do not install
+3. If neither runner works, stop, summarize any setup error from stderr, and
+   offer `python -m pip install lintlang==0.9.0` (Python 3.10+). Do not install
    anything persistently on the user's machine yourself.
 
 ## Scan
@@ -59,8 +59,9 @@ The `--` keeps a path that begins with `-` from being read as a flag. Pass a
 file named exactly `-` as `./-` or by its absolute path. A bare `-` selects
 standard input.
 
-For a requested repo-wide check, list the files you expect discovery to find
-under the selected root, applying `.lintlangignore` and any `--exclude` rules.
+For a requested repo-wide check, resolve the selected root to its authorized,
+readable directory. List the files you expect discovery to find after applying
+`.lintlangignore` and any `--exclude` rules.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
 `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
@@ -99,11 +100,16 @@ For private prompt text, use an approved route that keeps stdin, stdout,
 and stderr private and unlogged. Findings can quote source text. Keep the
 prompt out of command arguments, shell history, and persistent files.
 
-The JSON array contains one object per input file with `file`, `verdict`,
-`input_error`, and `structural_findings`. Each finding carries `code` like
+The JSON array normally contains one object per file with `file`, `verdict`,
+`input_error`, and `structural_findings`. A scan-level `ERROR` can cover
+multiple paths, for example when every input was skipped. Report that as a
+coverage failure for the affected inputs. Each finding carries `code` like
 `H1.1`, `severity`, `location`, `description`, and a fix `suggestion`.
 
 ## Read the verdict before anything else
+
+If a command produces no valid JSON, summarize the failure from stderr and
+report unverified coverage.
 
 - `input_error` non-null → the scan never ran on that file (missing,
   unreadable, unsupported). `verdict` is `ERROR`. Report what the message
