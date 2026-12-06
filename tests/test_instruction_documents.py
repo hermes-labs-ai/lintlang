@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from lintlang.cli import main
 from lintlang.report import compute_verdict
-from lintlang.scanner import scan_file
+from lintlang.scanner import scan_file, scan_source
 
 LONG_GUIDE = (
     "# Guide\n\n" + "\n".join(f"- Step {i}: Run the formatter. Then commit the result." for i in range(40)) + "\n"
+)
+INVALID_SKILL = (
+    "---\n"
+    "name: invalid-yaml\n"
+    "description: Use when collecting logs: redaction-marker\n"
+    "---\n\n"
+    "Collect the requested log files.\n"
 )
 
 
@@ -82,6 +90,55 @@ def test_front_matter_is_not_linted_as_prose(tmp_path):
     findings = scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings
     h2 = [f for f in findings if f.pattern_id == "H2"]
     assert h2 and {f.location for f in h2} == {"skill.description"}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "expected_exit"),
+    [
+        (["SKILL.md"], 1),
+        (["SKILL.md", "--fail-on", "fail"], 1),
+        ([".", "--fail-on", "fail"], 1),
+        (["--discover", ".", "--fail-on", "fail"], 1),
+        (["--discover", "."], 0),
+    ],
+)
+def test_invalid_skill_front_matter_is_an_input_error(tmp_path, monkeypatch, capsys, inputs, expected_exit):
+    monkeypatch.chdir(tmp_path)
+    Path("SKILL.md").write_text(INVALID_SKILL, encoding="utf-8")
+    Path("AGENTS.md").write_text(LONG_GUIDE, encoding="utf-8")
+
+    assert main(["scan", *inputs, "--format", "json"]) == expected_exit
+    captured = capsys.readouterr()
+    rows = {Path(item["file"]).name: item for item in json.loads(captured.out)}
+    assert rows["SKILL.md"]["verdict"] == "ERROR"
+    assert rows["SKILL.md"]["input_error"] == (
+        "Failed to parse: Invalid YAML front matter in SKILL.md at line 3, column 38"
+    )
+    assert rows["SKILL.md"]["structural_findings"] == []
+    assert "redaction-marker" not in captured.out + captured.err
+    if "." in inputs:
+        assert rows["AGENTS.md"]["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("name", ["notes.md", "skill.md", ".claude/commands/sample.md"])
+def test_invalid_skill_yaml_does_not_change_other_markdown_parsing(name):
+    result = scan_source(INVALID_SKILL, name)
+    assert result.input_error is None
+    assert compute_verdict(result) == "PASS"
+
+
+def test_skill_without_front_matter_keeps_leading_markdown_thematic_break():
+    result = scan_source("---\n\n# Instructions\n\nCollect the requested log files.\n", "SKILL.md")
+    assert result.input_error is None
+    assert compute_verdict(result) == "PASS"
+    assert result.inspected["instructions"] == 1
+
+
+def test_skill_front_matter_constructor_error_is_safe_for_in_memory_scans():
+    source = "\ufeff---\r\nname: sample\r\ndescription: !redaction-marker Collect the logs\r\n---\r\n"
+    result = scan_source(source, "sample/SKILL.md")
+    assert compute_verdict(result) == "ERROR"
+    assert result.input_error == "Failed to parse: Invalid YAML front matter in SKILL.md at line 3, column 14"
 
 
 class TestSkillFrontMatter:
@@ -221,6 +278,47 @@ def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, lab
     assert "this file" not in finding.description
 
 
+@pytest.mark.parametrize("always_apply", ["false", "yes", "on", '"true"'])
+def test_cursor_rule_description_finding_names_the_rule_file(tmp_path, always_apply):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        f"---\nalwaysApply: {always_apply}\ndescription: style\n---\n\nUse two-space indentation.\n",
+    )
+    (finding,) = [f for f in result.structural_findings if f.code == "H1.2"]
+    assert finding.description.startswith("Cursor rule 'style.mdc'")
+    assert "rule" in finding.suggestion
+    assert finding.location == "frontmatter.description"
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("description", ["", "style", "A style guide for every file in the project."])
+@pytest.mark.parametrize("path", [".cursor/rules/style.mdc", ".cursor/rules/nested/style.mdc", "rules/style.mdc"])
+def test_always_applied_cursor_rule_checks_the_body_without_requiring_a_description(tmp_path, path, description):
+    result = scan(
+        tmp_path,
+        path,
+        f"---\nalwaysApply: true\ndescription: {description}\n---\n\nMaybe try to be helpful if possible.\n",
+    )
+    assert not any(f.pattern_id == "H1" for f in result.structural_findings)
+    assert result.inspected["instructions"] == 1
+    (finding,) = [f for f in result.structural_findings if f.code == "H5"]
+    assert finding.source_region.start_line == 6
+
+
+def test_always_applied_project_rule_keeps_dangling_reference_detection(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nalwaysApply: true\ndescription: style\n---\n\nRead `src/missing.py`.\n",
+    )
+    (finding,) = [f for f in result.structural_findings if f.code == "H4.5"]
+    assert finding.source_region.start_line == 6
+    assert "skill_description" not in result.inspected
+
+
 @pytest.mark.parametrize("front,code,exit_code", [
     ("name: reviewer", "H1.1", 1),
     ("description: Writes a status summary from a template.", "H1.8", 0),
@@ -245,7 +343,7 @@ def test_cursor_rule_short_description_is_labelled_as_a_rule(tmp_path):
         "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nYou should maybe try to be helpful.\n",
     )
     (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.2"]
-    assert "Cursor rule 'style'" in finding.description
+    assert "Cursor rule 'style.mdc'" in finding.description
     assert "Skill" not in finding.description
     assert "when the agent should apply this rule" in finding.suggestion
 
@@ -257,7 +355,7 @@ def test_cursor_rule_missing_description_is_labelled_as_a_rule(tmp_path):
         "---\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nWrite clear code.\n",
     )
     (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.1"]
-    assert "Cursor rule 'style'" in finding.description
+    assert "Cursor rule 'style.mdc'" in finding.description
     assert "when the agent should apply it" in finding.suggestion
 
 

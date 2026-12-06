@@ -2,19 +2,38 @@
 
 ## Try one advisory check
 
-Copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
+Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).
+Copy or download the YAML and save it as `.github/workflows/lintlang-advisory.yml` in
+your repository.
+
+For manual setup, copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
 your repository as `.github/workflows/lintlang-advisory.yml`. Replace
 `integrations/copilot-cli/skills/lintlang-audit/SKILL.md` in both `pull_request.paths` and the scan step's
 `path` with a tracked instruction file your agent reads, such as `AGENTS.md`.
 Keep the workflow's own path in the trigger so the pull request adding it runs
 the check.
 
-Open a pull request and select **LintLang advisory** in its checks. Expand
-**Scan agent instructions** to see the verdict and any findings. Fix a finding
-you can verify, then inspect the next run. The pinned v0.9.0 Action reports
+Open a pull request and select **LintLang advisory** in its checks. When the
+workflow includes **Summarize the advisory scan**, find the count and preview
+under **Annotations**. The run's **Summary** shows up to 20 rule codes and line
+numbers. The **Summarize the advisory scan** log contains the finding
+descriptions and suggestions. For workflows that report directly to the log,
+expand **Scan agent instructions** to read the verdict and findings. Fix a
+finding you can verify, then inspect the next run.
+The pinned v0.9.0 Action reports
 findings without failing on their verdicts. Input and execution errors still
 fail the job. The workflow needs Actions enabled and read access to the
 repository.
+
+When `lintlang init --help` lists `--advisory`, you can generate a read-only
+advisory workflow for a tracked instruction file from the repository root.
+
+```bash
+lintlang init --github --advisory --path AGENTS.md
+```
+
+Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
+runs on pull requests and reports findings in its log.
 
 ## Generate a workflow with a finding threshold
 
@@ -63,14 +82,14 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The current template pins the released LintLang v0.7.0 Action by its full
-commit SHA. The Action runs the scanner from that release. Existing generated
-workflows require review before replacing their older pin.
+job. The maintained template pins the released LintLang v0.9.0 Action by its
+full commit SHA. The Action runs the scanner from that release.
 
-The complete maintained example is
-[examples/github-code-scanning.yml](../examples/github-code-scanning.yml).
-Use that example and the generated file rather than copying competing full
-workflows from several guides. Inspect the authoritative
+The installed LintLang v0.9.0 CLI still generates a workflow pinned to the
+v0.7.0 Action. For a new workflow with the v0.9.0 Action, copy the maintained
+[code-scanning example](../examples/github-code-scanning.yml) and set your
+scan path. To upgrade an existing workflow, review the example's LintLang
+commit pin and update your `uses:` line. Inspect the
 [Action inputs](../action.yml) when adapting a step.
 
 ### Automatic path detection
@@ -222,6 +241,13 @@ add `continue-on-error` simply to turn the job green.
 Installation failures may prevent report creation; the workflow deliberately
 uses `if-no-files-found: error`. Check that producer and consumer use the same
 artifact name and report path.
+
+**Private package index or custom certificate:** The isolated installer needs
+package settings from the selected Python's installation-specific `pip.conf`
+or `pip.ini` in the Action step's `env`. It also reports settings to move to
+`env` when another pip configuration specifies an alternate interpreter or
+install destination. For example, use `PIP_INDEX_URL` for your package index or
+`PIP_CERT` for its CA bundle.
 
 **Upload denied or unavailable:** check the event restriction, repository feature
 eligibility, and upload-job permissions. A skipped fork upload is expected.

@@ -3,6 +3,6 @@
   description: Statically lint selected AI agent configs, tool definitions, and prompts.
   entry: lintlang scan
   language: python
-  files: '(^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)agent\.(yaml|yml|json)$|(^|/)(\.mcp\.json|mcp\.json)$|(^|/)\.github/copilot-instructions\.md$|(^|/)\.github/instructions/.*[^/]\.instructions\.md$|(^|/)[^/]+\.mdc$'
+  files: '(^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)agent\.(yaml|yml|json)$|(^|/)(\.mcp\.json|mcp\.json)$|(^|/)\.github/copilot-instructions\.md$|(^|/)\.github/instructions/.*[^/]\.instructions\.md$|(^|/)[^/]+\.mdc$|^(?:[^/]+/)*\.kiro/steering/(?:[^/]+/)*[^/]+\.md\Z'
 
   verbose: true

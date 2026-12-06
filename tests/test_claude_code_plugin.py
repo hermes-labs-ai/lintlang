@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 from lintlang import __version__
@@ -375,6 +376,20 @@ def test_other_installed_version_is_named_in_the_hook_message(tmp_path, monkeypa
     assert "reported 'lintlang 0.0.1'" in message
     assert f"requires lintlang {handler.PINNED_VERSION}" in message
     assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message
+
+
+@pytest.mark.parametrize("stdout", [b"", b"version unavailable", b"\xff"])
+def test_unrecognized_version_output_uses_a_fixed_observation(tmp_path, monkeypatch, stdout) -> None:
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, f"import sys\nsys.stdout.buffer.write({stdout!r})")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    assert observed == [
+        "the installed `lintlang` executable returned an unrecognized `--version` response",
+    ]
 
 
 def test_rejected_candidate_is_probed_exactly_once(tmp_path, monkeypatch) -> None:

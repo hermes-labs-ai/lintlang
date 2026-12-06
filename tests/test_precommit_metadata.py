@@ -17,8 +17,8 @@ from lintlang.instructions import is_recognized_instruction_path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS = yaml.safe_load((REPO_ROOT / ".pre-commit-hooks.yaml").read_text(encoding="utf-8"))
 CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
-LINTLANG_ACTION_VERSION = "v0.7.0"
-LINTLANG_V070_SHA = "175a9a19414aff9a1752d3b9850d6cf58d59fb32"
+LINTLANG_ACTION_VERSION = "v0.9.0"
+LINTLANG_V090_SHA = "8c624b1cc71d99b57efc92148ac8d3e05209e45c"
 PROJECT_VERSION_MATCH = re.search(
     r'(?m)^version\s*=\s*"([^"]+)"',
     (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"),
@@ -57,6 +57,9 @@ RECOGNIZED_PATHS = [
     ".github/copilot-instructions.md",
     ".github/instructions/foo.instructions.md",
     ".github/instructions/nested/foo.instructions.md",
+    ".kiro/steering/review.md",
+    ".kiro/steering/nested/style.md",
+    "packages/worker/.kiro/steering/review.md",
     ".cursor/rules/style.mdc",
     ".cursor/rules/nested/review.mdc",
     "rules/style.mdc",
@@ -80,6 +83,14 @@ UNRECOGNIZED_PATHS = [
     ".github/instructions/foo.md",
     ".github/instructions/README.md",
     ".github/instructions/.instructions.md",
+    ".kiro/specs/review.md",
+    ".kiro/Steering/review.md",
+    ".Kiro/steering/review.md",
+    ".kiro/steering/review.MD",
+    ".kiro/steering/review.markdown",
+    ".kiro/steering/.md",
+    ".kiro/steering/nested//review.md",
+    "packages//worker/.kiro/steering/review.md",
     ".cursor/rules/README.md",
     ".cursor/rules/style.md",
     ".cursor/rules/.mdc",
@@ -244,13 +255,15 @@ def test_reference_docs_show_exercised_install_and_hook_paths():
     assert "args: [AGENTS.md, --fail-on, fail]" in integration
     assert "pre-commit install" in integration
     assert "pre-commit run lintlang" in integration
-    assert f"hermes-labs-ai/lintlang@{LINTLANG_V070_SHA} # {LINTLANG_ACTION_VERSION}" in baseline
+    assert f"hermes-labs-ai/lintlang@{LINTLANG_V090_SHA} # {LINTLANG_ACTION_VERSION}" in baseline
 
     # Preserve the immutable-pin guarantee added on main in POL-065.
     assert f"actions/checkout@{CHECKOUT_V7_SHA} # v7.0.1" in example
     for text in (reference, integration, baseline, github, example):
         assert "actions/checkout@v7" not in text
         assert "hermes-labs-ai/lintlang@v0.4.0" not in text
+        assert "uses: hermes-labs-ai/lintlang@v0.7.0" not in text
         assert f"uses: hermes-labs-ai/lintlang@{LINTLANG_ACTION_VERSION}" not in text
-    assert f"hermes-labs-ai/lintlang@{LINTLANG_V070_SHA} # v0.7.0" in example
+    assert f"hermes-labs-ai/lintlang@{LINTLANG_V090_SHA} # {LINTLANG_ACTION_VERSION}" in example
+    assert "hermes-labs-ai/lintlang@v0.7.0" not in example
     assert f"hermes-labs-ai/lintlang@{LINTLANG_ACTION_VERSION}" not in example

@@ -65,12 +65,18 @@ agent-instruction file found anywhere under `ROOT`: `AGENTS.md`, `CLAUDE.md`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
 `.github/instructions/`, and `*.mdc` (Cursor rules) anywhere in the tree,
 matched
-case-sensitively. Plain Markdown files kept in `.github/instructions/` are not
-instruction surfaces. Editor and host layouts that remain out of discovery are
-`.claude/agents` and `.windsurfrules`; pass such a file as an explicit
-argument. Explicit file
-arguments
-stay canonical; `--discover` unions its discovered set with them, deduplicated.
+case-sensitively. The source checkout's `--discover` and pre-commit hook also
+select `.md` files anywhere under `.kiro/steering/`. With the released 0.9.0 CLI,
+pass steering files explicitly, for example `lintlang scan .kiro/steering/review.md`.
+The source checkout also discovers `.md` subagent definitions recursively under
+`.claude/agents/` when their opening YAML front matter declares a subagent name
+and nonempty description. For nested definitions, LintLang scans the Markdown
+body as in an explicit scan. Selection-description checks apply to discovered
+direct children and explicit paths that include `.claude/agents/`. With the
+released 0.9.0 CLI, pass
+those files explicitly. Plain Markdown kept in `.github/instructions/` and
+`.windsurfrules` are outside discovery. Explicit file arguments stay canonical;
+`--discover` unions its discovered set with them, deduplicated.
 Symlinks are not followed, as in a directory scan; a recognized instruction
 file skipped for that reason is named on stderr, because an unscanned
 instruction file is a coverage gap rather than a clean result.

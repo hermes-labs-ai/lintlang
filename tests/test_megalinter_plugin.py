@@ -36,6 +36,7 @@ def test_megalinter_descriptor_contract() -> None:
     linter = descriptor["linters"][0]
     assert linter["linter_name"] == "lintlang"
     assert linter["name"] == "AI_LINTLANG"
+    assert "(https://lintlang.ai/integrations/megalinter#native-mode-beta)" in linter["linter_text"]
     assert linter["cli_lint_mode"] == "list_of_files"
     assert linter["supported_cli_lint_modes"] == ["list_of_files"]
     assert linter["cli_lint_extra_args"] == ["scan", "--fail-on", "fail"]
@@ -52,6 +53,10 @@ def test_native_descriptor_adds_only_native_host_configuration() -> None:
     assert native["linters"][0].pop("native_install") == {
         "method": "runtime_provided",
         "version": __version__,
+        "suggest": dict.fromkeys(
+            ("darwin", "linux", "windows"),
+            f"python -m pip install lintlang=={__version__}",
+        ),
         "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"],
     }
     assert native == _descriptor()

@@ -65,6 +65,51 @@ detect the taxonomy's runtime Constraint Evasion mode. Its finite vocabulary,
 local comparison scope, and unmeasured external-corpus precision and recall are
 part of the contract, not details to omit from a product claim.
 
+### Reproduce the paper's worked example
+
+The two fixtures below reproduce Rolando Bosch's §6.1 before-and-after example.
+The added `tools:` wrapper lets LintLang extract the pair from each YAML file.
+[Tool Differentia v1.0.1](https://doi.org/10.5281/zenodo.21820025) ·
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+From an empty directory, use `uvx` to run the paper's reference version
+(0.3.8) and the released 0.9.0 for comparison. Package setup can use the
+network. The scans are local and make no model calls. [uv](https://docs.astral.sh/uv/)
+
+```sh
+cat > before.yaml <<'YAML'
+tools:
+  - name: search_docs
+    description: Search the documentation
+  - name: find_docs
+    description: Search through the docs
+YAML
+
+cat > after.yaml <<'YAML'
+tools:
+  - name: search_api_reference
+    description: >
+      Search API reference documentation for symbols, parameters,
+      return types, and version-specific behavior. Do not use for tutorials.
+  - name: search_tutorials
+    description: >
+      Search step-by-step tutorials and task-oriented guides.
+      Do not use for API symbol or parameter reference.
+YAML
+
+for version in 0.3.8 0.9.0; do
+  uvx --python 3.11 "lintlang@$version" scan before.yaml
+  uvx --python 3.11 "lintlang@$version" scan after.yaml
+done
+```
+
+Both versions report `REVIEW` with one `H1.6` finding for `search_docs` and
+`find_docs`. The corrected pair gets `PASS` with zero findings in both
+versions. Version 0.9.0 also reports two inspected tools in each file. The
+rewrite gives each tool a distinct purpose, API reference or step-by-step
+tutorials. This reproduces a static finding and its removal on one pair.
+Tool selection at runtime requires separate evidence.
+
 ## Provenance is not software validation
 
 Publication explains where the questions came from; it does not validate every

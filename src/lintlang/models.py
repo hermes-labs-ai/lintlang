@@ -133,6 +133,8 @@ class AgentConfig:
         # selection text a model reads when deciding whether to apply the
         # rule, so the scanner screens it like a skill description.
         self.rule_description: SkillMeta | None = None
+        # This rule's body always loads. Its description is outside selection.
+        self.rule_always_applies = False
         self.prompt_segments: list[tuple[int, int, str]] = []
         self.message_paths: list[str] = []
         self.message_collection_path: str = ""

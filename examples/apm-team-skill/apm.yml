@@ -1,0 +1,8 @@
+name: lintlang-team-scan
+version: 1.0.0
+targets:
+  - claude
+  - codex
+dependencies:
+  apm:
+    - hermes-labs-ai/lintlang/skills/lintlang#d2838251ab74444cdc2913838f40809c3addd445

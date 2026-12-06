@@ -27,6 +27,7 @@ class TestCLI:
         assert "No structural issues found" not in markdown
 
         summary = format_summary_table({"one": result, "two": result}, elapsed=0.01)
+        assert "0 of 2 inputs inspected in 0.01s" in summary
         assert "2 ERROR" in summary
         assert "0 FAIL" in summary
         assert "input error" in summary
@@ -480,7 +481,7 @@ class TestCLI:
         exit_code = main([])
         assert exit_code == 0
 
-    def test_multiple_files(self):
+    def test_multiple_files(self, capsys):
         exit_code = main(
             [
                 "scan",
@@ -489,6 +490,7 @@ class TestCLI:
             ]
         )
         assert exit_code == 0
+        assert "2 of 2 inputs inspected in " in capsys.readouterr().out
 
     def test_missing_file_returns_error(self):
         """CLI should return 1 when no files are successfully scanned."""
@@ -588,20 +590,27 @@ class TestCLI:
         assert by_file[str(missing)]["input_error"] == "File not found"
         assert f"Input error: {missing}: File not found" in captured.err
 
-    def test_terminal_reports_and_counts_valid_and_missing_inputs(self, tmp_path, capsys):
+    def test_terminal_reports_and_counts_inspected_skipped_and_missing_inputs(self, tmp_path, capsys):
         valid = tmp_path / "valid.yaml"
         valid.write_text("system_prompt: You are helpful.")
+        review = tmp_path / "review.yaml"
+        review.write_text("system_prompt: Respond in JSON and Markdown.")
+        fail = tmp_path / "fail.yaml"
+        fail.write_text("system_prompt: Keep trying until it works.")
+        skipped = tmp_path / "skipped.yaml"
+        skipped.write_text("settings: {}")
         missing = tmp_path / "missing.yaml"
 
-        exit_code = main(["scan", str(valid), str(missing)])
+        exit_code = main(["scan", str(valid), str(review), str(fail), str(skipped), str(missing)])
 
         assert exit_code == 1
         captured = capsys.readouterr()
-        assert str(valid) in captured.out
-        assert str(missing) in captured.out
-        assert "ERROR" in captured.out
-        assert "2 files scanned" in captured.out
-        assert "1 ERROR" in captured.out
+        summary = captured.out.rsplit("SUMMARY", 1)[1]
+        for path in (valid, review, fail, skipped, missing):
+            assert str(path) in summary
+        assert "3 of 5 inputs inspected in " in summary
+        for verdict in ("PASS", "REV", "FAIL", "SKIP", "ERROR"):
+            assert f"1 {verdict}" in summary
         assert "Input error" in captured.err
 
     def test_fail_on_with_directory_parse_error_is_input_error(self, tmp_path, capsys):
@@ -805,6 +814,160 @@ class TestRepositoryDiscovery:
         data = json.loads(capsys.readouterr().out)
         assert sorted(Path(item["file"]).name for item in data) == ["AGENTS.md", "SKILL.md"]
 
+    def test_discover_scans_only_lowercase_markdown_in_kiro_steering(self, tmp_path, monkeypatch, capsys):
+        steering = [".kiro/steering/review.md", ".kiro/steering/team/style.md"]
+        controls = [
+            ".kiro/specs/notes.md",
+            ".kiro/steering/style.MD",
+            ".kiro/steering/style.txt",
+            ".kiro/steering/.md",
+            "docs/steering/team.md",
+        ]
+        for name in steering + controls:
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("---\ninclusion: manual\n---\nSummarize each change in one sentence.\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        assert main(["scan", "--discover", ".", "--format", "json"]) == 0
+        discovered = json.loads(capsys.readouterr().out)
+        assert [row["file"] for row in discovered] == steering
+
+        assert main(["scan", *steering, "--format", "json"]) == 0
+        assert json.loads(capsys.readouterr().out) == discovered
+
+    def test_discover_claude_agents_keeps_explicit_findings_and_respects_filters(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from lintlang import instructions
+
+        selected = [".claude/agents/reviewer.md", "packages/app/.claude/agents/team/auditor.md"]
+        ignored = [
+            ".claude/agents/ignored.md",
+            ".claude/agents/excluded.md",
+            ".claude/agents/node_modules/vendored.md",
+            ".claude/agents/uppercase.MD",
+            ".claude/commands/setup.md",
+        ]
+        for filename in selected + ignored:
+            path = tmp_path / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                f"---\nname: {path.stem}\ndescription: >-\n  Review code.\n---\n"
+                "Retry forever until the check passes.\n",
+                encoding="utf-8",
+            )
+
+        team = tmp_path / ".claude" / "agents"
+        (team / "symlink.md").symlink_to(tmp_path / selected[0])
+        (team / "excluded-link.md").symlink_to(tmp_path / selected[0])
+        (team / "linked-team").symlink_to((tmp_path / selected[1]).parent, target_is_directory=True)
+        (tmp_path / ".lintlangignore").write_text(".claude/agents/ignored.md\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        read_paths = []
+        read_file_text = instructions.read_file_text
+
+        def record_read(path):
+            read_paths.append(path.as_posix())
+            return read_file_text(path)
+
+        monkeypatch.setattr(instructions, "read_file_text", record_read)
+        assert main([
+            "scan", "--discover", "--exclude", ".claude/agents/excluded*.md", "--format", "json"
+        ]) == 0
+        captured = capsys.readouterr()
+        discovered = json.loads(captured.out)
+        assert [row["file"] for row in discovered] == selected
+        assert read_paths == selected
+        assert "symlink.md: it is a symlink" in captured.err
+        assert "excluded-link.md" not in captured.err
+        assert "linked-team" not in captured.err
+
+        assert main(["scan", *selected, "--format", "json"]) == 0
+        assert json.loads(capsys.readouterr().out) == discovered
+
+    @pytest.mark.parametrize("root", [".", "team"])
+    def test_discover_claude_agents_from_relative_agent_roots(self, root, monkeypatch, capsys):
+        fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery" / ".claude" / "agents"
+        monkeypatch.chdir(fixture)
+
+        assert main(["scan", "--discover", root, "--format", "json"]) == 0
+        assert [row["file"] for row in json.loads(capsys.readouterr().out)] == ["team/reviewer.md"]
+
+    @pytest.mark.parametrize("direct_name", ["reviewer.md", "AGENTS.md"])
+    def test_claude_agent_discovery_preserves_direct_child_metadata_across_cwd(
+        self, direct_name, tmp_path, monkeypatch, capsys
+    ):
+        agents = tmp_path / ".claude" / "agents"
+        nested = agents / "team"
+        nested.mkdir(parents=True)
+        (tmp_path / ".git").mkdir()
+        definition = (
+            "---\nname: reviewer\ndescription: Review\n---\n"
+            "If the task fails, keep trying until it succeeds.\n"
+        )
+        (agents / direct_name).write_text(definition, encoding="utf-8")
+        (nested / "reviewer.md").write_text(definition, encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        assert main(["scan", "--discover", ".", "--format", "json"]) == 0
+        from_root = json.loads(capsys.readouterr().out)
+        direct, nested_agent = from_root
+        selection_finding = next(f for f in direct["structural_findings"] if f["code"] == "H1.2")
+        assert selection_finding["line"] == 3
+        assert any(f["pattern_id"] == "H2" for f in nested_agent["structural_findings"])
+        assert not any(f["code"] == "H1.2" for f in nested_agent["structural_findings"])
+
+        monkeypatch.chdir(agents)
+        assert main(["scan", "--discover", ".", "--format", "json"]) == 0
+        from_agents = json.loads(capsys.readouterr().out)
+        assert [row["file"] for row in from_agents] == [direct_name, "team/reviewer.md"]
+        for original, relative in zip(from_root, from_agents, strict=True):
+            assert relative == {**original, "file": relative["file"]}
+
+        assert main(["scan", "--discover", ".", "--format", "sarif"]) == 0
+        sarif = json.loads(capsys.readouterr().out)
+        location = next(row for row in sarif["runs"][0]["results"] if row["ruleId"] == "H1.2")
+        physical = location["locations"][0]["physicalLocation"]
+        assert physical["artifactLocation"]["uri"] == f".claude/agents/{direct_name}"
+        assert physical["region"]["startLine"] == 3
+
+        assert main(["scan", direct_name, "--format", "json"]) == 0
+        (explicit,) = json.loads(capsys.readouterr().out)
+        assert not any(f["code"] == "H1.2" for f in explicit["structural_findings"])
+        assert main(["scan", direct_name, "--discover", ".", "--format", "json"]) == 0
+        assert json.loads(capsys.readouterr().out) == [explicit, from_agents[1]]
+
+    @pytest.mark.parametrize("read_error", ["permission", "encoding"])
+    def test_discover_claude_agent_read_errors_are_reported(self, read_error, tmp_path, monkeypatch, capsys):
+        agents = tmp_path / ".claude" / "agents" / "team"
+        agents.mkdir(parents=True)
+        valid = agents / "valid.md"
+        valid.write_text(
+            "---\nname: reviewer\ndescription: Review one patch.\n---\nReport file and line for every finding.\n",
+            encoding="utf-8",
+        )
+        unreadable = agents / "unreadable.md"
+        unreadable.write_bytes(b"\xff")
+        if read_error == "permission":
+            read_bytes = Path.read_bytes
+
+            def read_file(path):
+                if path == unreadable:
+                    raise PermissionError("fixture read blocked")
+                return read_bytes(path)
+
+            monkeypatch.setattr(Path, "read_bytes", read_file)
+
+        assert main(["scan", "--discover", str(tmp_path), "--format", "json"]) == 0
+        by_file = {row["file"]: row for row in json.loads(capsys.readouterr().out)}
+        assert by_file[str(valid)]["verdict"] == "PASS"
+        assert by_file[str(unreadable)]["verdict"] == "ERROR"
+        expected = "fixture read blocked" if read_error == "permission" else "valid UTF-8"
+        assert expected in by_file[str(unreadable)]["input_error"]
+        assert main(["scan", "--discover", str(tmp_path), "--fail-on", "fail", "--format", "json"]) == 1
+
     def test_generic_directory_scan_is_unchanged_by_discovery(self, tmp_path, capsys):
         """A plain directory argument keeps the broad extension sweep: it still
         inspects docs/notes.md, which discovery deliberately never selects."""
@@ -961,6 +1124,17 @@ class TestRepositoryDiscovery:
         data = json.loads(capsys.readouterr().out)
         assert all("fixtures" not in item["file"] for item in data)
         assert sorted(Path(item["file"]).name for item in data) == ["AGENTS.md", "SKILL.md"]
+
+    @pytest.mark.parametrize("scan_root", [["--discover", "."], ["."]], ids=["discovery", "directory"])
+    def test_scan_accumulates_repeated_exclude_globs(self, tmp_path, monkeypatch, capsys, scan_root):
+        self._repository(tmp_path)
+        (tmp_path / "docs" / "AGENTS.md").write_text("Follow the steps.\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        exit_code = main(["scan", *scan_root, "--exclude", "docs/*", "--exclude", "skills/**", "--format", "json"])
+
+        assert exit_code == 0
+        assert [item["file"] for item in json.loads(capsys.readouterr().out)] == ["AGENTS.md"]
 
     def test_discover_honours_lintlangignore(self, tmp_path, monkeypatch, capsys):
         self._repository(tmp_path)

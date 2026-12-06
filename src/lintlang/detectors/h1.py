@@ -454,7 +454,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     hyphens; ``description`` non-empty and at most 1024 characters.
     """
     skill = config.skill
-    if skill is None:
+    if skill is None or config.rule_always_applies:
         return []
     findings: list[Finding] = []
 
@@ -474,18 +474,26 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             )
         )
 
-    # An unnamed command, sub-agent or rule is called after its file by the host.
-    label = skill.name or skill.dir_name or Path(config.source_file).stem or "this file"
+    source = Path(config.source_file)
+    cursor_rule = source.suffix.lower() == ".mdc"
+    # An unnamed command or sub-agent is called after its file by the host.
+    label = skill.name or skill.dir_name or source.stem or "this file"
+    subject = f"Cursor rule '{source.name}'" if cursor_rule else f"Skill '{label}'"
+    target = "rule" if cursor_rule else "skill"
+    selection = (
+        "An agent can use the description to decide when to apply a rule."
+        if cursor_rule
+        else "The description is the only text a model sees when deciding whether to load this skill."
+    )
     description = skill.description.strip()
     if not description:
         add(
             "H1.1", Severity.HIGH, "description", skill.description_line,
-            f"Skill '{label}' has front matter but no description. The description is the only text a model "
-            "sees when deciding whether to load this skill.",
-            "Add a 'description:' that says what the skill does AND when to use it.",
+            f"{subject} has front matter but no description. {selection}",
+            f"Add a 'description:' that says what the {target} does AND when to use it.",
         )
     else:
-        if len(description) > _SKILL_DESCRIPTION_LIMIT:
+        if not cursor_rule and len(description) > _SKILL_DESCRIPTION_LIMIT:
             # The 1024-character maximum is a field requirement of the Agent
             # Skills specification
             # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
@@ -504,8 +512,8 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         if len(description) < 20:
             add(
                 "H1.2", Severity.MEDIUM, "description", skill.description_line,
-                f"Skill '{label}' has a very short description ({len(description)} chars): \"{description}\"",
-                "Say what the skill does and the situations that should trigger it.",
+                f"{subject} has a very short description ({len(description)} chars): \"{description}\"",
+                f"Say what the {target} does and the situations that should trigger it.",
                 evidence=description,
             )
         elif not _SKILL_TRIGGER.search(description):
@@ -515,8 +523,8 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 # this vocabulary does not know, so it is advice, not a verdict.
                 "H1.8", Severity.MEDIUM if len(description) < 120 else Severity.LOW, "description",
                 skill.description_line,
-                f"Skill '{label}' description says what the skill is but not when to use it. A model selects "
-                "a skill from its description alone.",
+                f"{subject} description says what the {target} is but not when to use it. "
+                + (selection if cursor_rule else "A model selects a skill from its description alone."),
                 "Add the trigger: 'Use when the user asks to ...', 'Use before ...', or the phrases that "
                 "should select it.",
                 evidence=description[:120],
@@ -555,7 +563,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
 
 def _detect_cursor_rule_metadata(config: AgentConfig) -> list[Finding]:
     rule = config.rule_description
-    if rule is None or rule.always_apply is True:
+    if rule is None or config.rule_always_applies:
         return []
 
     source_parts = Path(config.source_file).as_posix().replace("\\", "/").split("/")
@@ -585,7 +593,7 @@ def _detect_cursor_rule_metadata(config: AgentConfig) -> list[Finding]:
             )
         )
 
-    label = Path(config.source_file).stem or "this file"
+    label = Path(config.source_file).name or "this file"
     description = rule.description.strip()
     if not description:
         add(

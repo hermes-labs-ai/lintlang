@@ -13,16 +13,17 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
 | GitLab Code Quality | Merge request and default-branch CI job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
+| Dev Containers | Explicit scan inside the container | Debian or Ubuntu dev container and the published LintLang Feature | Advisory by default; opt-in severity gate | [Dev Container setup](#dev-containers) |
 | Vim and Neovim with ALE | Editor lint event or `:ALELint` | ALE, the example on the runtime path, and LintLang 0.9.0 | Advisory findings from the current instruction buffer | [ALE example](../examples/ale/README.md) |
 | Claude Code | Supported `Write`/`Edit`; named-file audit on request | Claude Code plugin support; scanner runner | Non-blocking guidance; no file rewriting | [Claude Code guide](../integrations/claude-code/README.md) |
 | Cursor | Named-file audit on request | Cursor marketplace plugin support; scanner runner | Advisory verdict; no file rewriting | [Cursor setup](../integrations/claude-code/README.md#use-in-cursor) |
 | GitHub Copilot CLI | Named-file audit on request | Copilot CLI plugin support; scanner runner | Advisory verdict; no file rewriting | [Copilot CLI guide](../integrations/copilot-cli/README.md) |
-| Pi | Named-file scan on request | Host-neutral agent skill; runner resolution (installed CLI, pinned `uvx`, pip) | Advisory verdict; no file rewriting | [Pi setup](#pi) |
-| Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI, uv, installed extension source | Non-blocking guidance; no file rewriting | [Gemini extension](gemini-cli-extension.md) |
-| OpenCode | Supported post-edit event with an explicit changed path | Documented legacy host contract and scanner on PATH | Non-blocking guidance; no file rewriting | [OpenCode guide](../integrations/opencode/README.md) |
+| Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
+| Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
+| OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
-| Hermes Agent | First coding-turn `pre_verify` attempt | Plugin-capable host; LintLang in its Python environment | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
+| Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
 | MegaLinter | Existing MegaLinter run | External descriptor and `AI_LINTLANG` enabled | FAIL blocks; REVIEW is advisory | [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) |
 
 The CLI itself reports findings without blocking unless a threshold is requested;
@@ -127,12 +128,46 @@ CLI path and flags. To remove this integration, remove only the LintLang entry
 from `.pre-commit-config.yaml`; do not uninstall other hooks that the repository
 still uses.
 
+## Dev Containers
+
+Copy the `features` entry from the [pinned Dev Container example](../integrations/devcontainer/examples/published-feature/.devcontainer/devcontainer.json)
+into your repository's `.devcontainer/devcontainer.json`, preserving its other
+entries. The digest selects the public Feature from GHCR. Its `version` option
+installs LintLang 0.9.0 from PyPI.
+
+Rebuild an existing container in your Dev Container host to apply the new
+Feature. With Docker running and the Dev Container CLI installed, run these
+commands from your repository root. Replace `AGENTS.md` with the path to your
+instruction file relative to the workspace root inside the container.
+
+```bash
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . lintlang --version
+devcontainer exec --workspace-folder . lintlang scan -- AGENTS.md
+```
+
+Inspect the findings and rescan after editing the file. Add `--fail-on fail`
+before `-- AGENTS.md` when you want HIGH or CRITICAL findings to exit 1. This
+setup installs the CLI and leaves the scan trigger to you.
+
 ## Native host integrations
 
 Install the native integration only when you want feedback inside that host.
 The linked guides own their installation commands, payload boundaries,
 verification, and removal; scanning a host's Markdown instruction file requires
 none of these plugins.
+
+From a current source checkout, `lintlang scan --discover` also selects
+[project Claude Code subagents](https://code.claude.com/docs/en/sub-agents)
+in `.claude/agents/`, including nested `.md` definitions. Discovery requires
+YAML front matter at the start of the file with a subagent name and a nonempty
+description. Helper prose and incomplete templates stay out of this selection.
+Discovery reports an input error when it cannot read a candidate file.
+For nested definitions, LintLang checks the body with the existing Markdown
+parser. Selection-description checks apply to discovered direct children of
+`.claude/agents/`, and to explicit paths that include that directory.
+With released LintLang 0.9.0, use an explicit path such as
+`lintlang scan .claude/agents/reviewer.md`.
 
 The [Claude Code plugin](../integrations/claude-code/README.md) has two distinct
 surfaces: an on-demand `lintlang-audit` skill for a named file and an automatic
@@ -142,40 +177,69 @@ exposes that portable audit skill on request. The
 [GitHub Copilot CLI plugin](../integrations/copilot-cli/README.md) provides an
 on-demand `lintlang-audit` skill for a named file. The
 [Pi skill](#pi) installs from this repository as a Git package. The
-[Gemini extension](gemini-cli-extension.md) runs bundled source in an isolated uv
-environment; its recorded installation remains LintLang 0.5.3 with Gemini CLI
-0.32.1. That historical tested pair is not a pin to bulk-update with the package.
+[Gemini extension](gemini-cli-extension.md) runs the bundled LintLang 0.9.0
+scanner in an isolated uv environment. The verified Gemini CLI 0.72.0 setup
+[shows a skill-name mismatch and clears it after correction](gemini-cli-extension.md#try-a-finding-and-repair).
 
-The [OpenCode adapter](../integrations/opencode/README.md) targets the documented
-`1.18.27` legacy `tool.execute.after` contract. It needs an explicit changed-file
-path in arguments or metadata and does not infer a path hidden inside patch
-text. Published type-contract evidence is not a live-host compatibility claim
-for every release.
+The [OpenCode guide](../integrations/opencode/README.md) covers both the V2.4.5
+server plugin and the V1.18.27 legacy adapter. Use the [pinned V2 installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin)
+with LintLang 0.9.0 on the server's PATH. In a scratch project, use direct
+`write` with an absolute path to create `ticket-lookup/SKILL.md` with a different
+frontmatter name. The tool result shows `H1.9`. Use direct `edit` at the same
+path to match the name to `ticket-lookup` and confirm the guidance clears.
+V2 checks first writes with matching creation metadata and file content, and
+edits with changed-file metadata. Ordinary `write` overwrites, `patch`, and
+nested Code Mode calls are outside this coverage.
+
+## Agent Package Manager
+
+Teams using Microsoft APM can share the LintLang skill across Codex and Claude
+Code. The [working manifest and lockfile](../examples/apm-team-skill/README.md)
+pin one reviewed skill and show how to restore it in a fresh checkout and run
+the released LintLang scanner on a named file.
 
 ## Pi
 
-Install the skill as a Pi package directly from this repository, pinned to a
-release tag:
+Share the LintLang skill with a team through Pi's project settings. Review the
+[LintLang 0.9.0 skill source][pi-skill] and project configuration before granting
+trust. Run the pinned installation command from your repository root.
 
 ```bash
-pi install git:github.com/hermes-labs-ai/lintlang@v0.9.0
-pi list
+pi install git:github.com/hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c -l --approve
 ```
 
-Pi clones the tagged commit and discovers the one `lintlang` skill under the
-conventional `skills/` package directory. The repository has no `package.json`,
-so the install runs no npm step. This is a Git install; it is not an npm
-package or a Pi gallery listing. Add `--local` to declare the package in project
-settings instead. In a new Pi session, `/skill:lintlang` runs it on request.
+Review the change to `.pi/settings.json` and commit the package declaration with
+your project. In a fresh clone, teammates start Pi from the repository root
+and grant trust after reviewing the project configuration. `--approve` grants
+trust for one invocation. In the native Pi 1.8.0 check, a fresh agent directory
+saw `skill:lintlang` from the project package after trust at the repository root.
+Untrusted startup and startup from a nested directory did not load it in that
+check.
 
-The skill does not install the scanner. It uses `lintlang` from `PATH`, then
-`uvx --from lintlang==0.9.0`, and otherwise relays a pip command. It reports an
-advisory verdict for a file you name and does not rewrite files. Its
-[verification step](../skills/lintlang/SKILL.md#verify-the-runner-without-a-checkout)
-checks the runner without a checkout. Recorded installation: Pi 0.99.2
-installed `v0.8.2` into an empty agent directory and listed `skill:lintlang`
-from the package with no resource diagnostics. Remove it with
-`pi remove git:github.com/hermes-labs-ai/lintlang`.
+Invoke `/skill:lintlang` and name an instruction file. The skill checks for
+`lintlang` on PATH, then tries `uvx --from lintlang==0.9.0`. The latter can
+download the scanner on first use. If neither works, the skill gives a pip
+installation command. Confirm that Pi runs the scanner and inspect the JSON
+verdict before acting on the result. The scan is local and advisory. The
+Pi 1.8.0 check invoked the released skill with `/skill:lintlang` and ran its
+pinned scanner through Pi's shell tool on a public DeerFlow example. It returned
+`H1.9` before the correction and `PASS` after it.
+
+If you previously copied the skill into `~/.pi/agent/skills/lintlang/` or
+`.pi/skills/lintlang/`, check which source Pi loads. In Pi 1.8.0, a hand-copied
+skill in either location took precedence over the trusted project package.
+Move only your old hand-copied LintLang skill directory to a backup outside Pi's
+discovery paths, then restart Pi and confirm it loads the project package.
+
+For personal scope, run the same install command without `-l --approve`.
+To upgrade, change the pinned source ref in the appropriate settings file to
+a reviewed commit and follow [Pi package management](https://docs.pi.dev/latest/packages).
+Use `pi remove git:github.com/hermes-labs-ai/lintlang -l --approve` from the
+trusted project root to remove the shared declaration, or omit `-l --approve`
+to remove a personal package. See the [LintLang Pi guide](https://lintlang.ai/integrations/pi)
+for the named-file workflow.
+
+[pi-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
 
 ## OpenClaw
 
@@ -236,18 +300,23 @@ Use the exec result to confirm that a scan ran before relying on the reply.
 
 ## Hermes Agent
 
-Install LintLang with the Python interpreter for the environment that runs
-Hermes Agent, then check plugin discovery:
+On Hermes Agent 0.23.6 or later, install the managed plugin from the LintLang repository:
 
 ```bash
-python -m pip install lintlang==0.9.0
+hermes plugins install hermes-labs-ai/lintlang/integrations/hermes-agent --enable
 hermes plugins list
 ```
 
-The package registers the `hermes_agent.plugins` entry point. An isolated
-installation in some other Python environment does not make that entry point
-available to the host. This route requires a host supporting the documented
-`pre_verify` hook; it is not a claim about all Hermes Agent releases.
+Approve the Python dependency prompt and start a fresh Hermes session. Check
+that `lintlang` appears as enabled. The plugin asks Hermes to install the released
+0.9.0 scanner into its managed environment. To find the package's exact version
+pin, see the [plugin manifest](../integrations/hermes-agent/plugin.yaml).
+
+If you supply Hermes Agent's Python environment yourself, declare LintLang in
+that environment and enable `lintlang` in the profile's plugin settings.
+The scanner exposes a `hermes_agent.plugins` entry point for that installation
+model. Use the managed plugin above when Hermes selects and rebuilds its own
+Python environment. [Hermes packaging guide](https://hermes-agent.nousresearch.com/docs/developer-guide/plugins#distribute-via-pip)
 
 The hook checks existing changed files whose names or locations identify agent
 instructions, prompts, skills, tools, or agent configuration. It is not a scan of
@@ -256,11 +325,9 @@ attempt. PASS and REVIEW do not interrupt that turn; FAIL or ERROR on an eligibl
 file requests one continuation with a reproduction command. Later attempts do
 not repeatedly hold the turn open.
 
-For a missing plugin, check the host's actual Python environment and entry-point
-discovery before changing scan rules. For a reported issue, run
-`lintlang scan <path> --fail-on fail` on the named input. Use the host's plugin
-controls to disable only LintLang, or uninstall LintLang from that environment
-when it is no longer used. The implementation boundary is recorded in
+To reproduce a finding separately with the same released scanner, run
+`uvx --from lintlang==0.9.0 lintlang scan <path> --fail-on fail` on the named input.
+Use `hermes plugins disable lintlang` to turn off the hook. The implementation boundary is recorded in
 [the adapter](../src/lintlang/integrations/hermes_agent.py) and
 [its tests](../tests/test_hermes_agent_integration.py).
 

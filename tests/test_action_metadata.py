@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import venv
 from pathlib import Path
 
 import pytest
@@ -16,20 +17,22 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ACTION = yaml.safe_load((REPO_ROOT / "action.yml").read_text(encoding="utf-8"))
 
 
-def _real_lintlang_path(tmp_path: Path) -> Path:
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    command = fake_bin / "lintlang"
-    command.write_text(f'#!/usr/bin/env bash\nexec "{sys.executable}" -m lintlang "$@"\n', encoding="utf-8")
+def _scan_python(tmp_path: Path) -> Path:
+    # These scan-step tests run the actual CLI from the source tree even when
+    # pytest was launched without an installed package. CI smoke tests install it.
+    command = tmp_path / "action python"
+    command.write_text(
+        f'#!/usr/bin/env bash\n[ "$1" = "-I" ] || exit 2\nshift\nexec "{sys.executable}" "$@"\n',
+        encoding="utf-8",
+    )
     command.chmod(0o755)
-    return fake_bin
+    return command
 
 
-def _action_env(tmp_path: Path, source: Path, baseline: Path | None = None, **extra: str) -> dict[str, str]:
-    lintlang_bin = _real_lintlang_path(tmp_path)
+def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None, **extra: str) -> dict[str, str]:
     return {
         **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
+        "LINTLANG_PYTHON": str(_scan_python(tmp_path)),
         "PYTHONPATH": str(REPO_ROOT / "src"),
         "LINTLANG_PATH": str(source),
         "LINTLANG_FAIL_ON": "fail",
@@ -91,9 +94,17 @@ def test_setup_python_is_pinned_to_a_full_commit_sha():
 
 def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated():
     install, scan, sarif_scan = ACTION["runs"]["steps"][1:]
-    assert install["run"] == 'python -m pip install "$GITHUB_ACTION_PATH"'
+    assert install["id"] == "install"
+    assert 'dir=os.environ["RUNNER_TEMP"]' in install["run"]
+    assert 'venv.create(directory, with_pip=True, symlinks=os.name != "nt")' in install["run"]
+    assert 'pip = [executable, "-I", "-X", "utf8", "-m", "pip"]' in install["run"]
+    assert '[*pip, "install", os.environ["GITHUB_ACTION_PATH"]]' in install["run"]
+    assert 'install_env["PIP_CONFIG_FILE"] = os.devnull' in install["run"]
+    assert 'print(f"python={executable.as_posix()}", file=output)' in install["run"]
+    assert "GITHUB_PATH" not in install["run"]
     assert scan["if"] == "inputs.sarif-file == ''"
     assert scan["env"] == {
+        "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
         "LINTLANG_PATH": "${{ inputs.path }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
@@ -102,43 +113,73 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
     assert 'LINTLANG_ARGS=(scan "$LINTLANG_PATH" --format sarif)' in sarif_scan["run"]
     assert sarif_scan["if"] == "inputs.sarif-file != ''"
     assert sarif_scan["env"] == {
+        "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
         "LINTLANG_PATH": "${{ inputs.path }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
         "LINTLANG_SARIF_FILE": "${{ inputs.sarif-file }}",
     }
     for step in (scan, sarif_scan):
-        assert 'LINTLANG_FAIL_ON_TRIMMED="$(python -c \'import sys; print(sys.argv[1].strip())\' "$LINTLANG_FAIL_ON")"' in step["run"]
+        assert 'print(sys.argv[1].strip(), end="")\' "$LINTLANG_FAIL_ON")"' in step["run"]
         assert 'if [ -n "$LINTLANG_FAIL_ON_TRIMMED" ]; then' in step["run"]
         assert 'LINTLANG_ARGS+=(--fail-on "$LINTLANG_FAIL_ON_TRIMMED")' in step["run"]
         assert 'LINTLANG_ARGS+=(--baseline "$LINTLANG_BASELINE")' in step["run"]
-        assert 'lintlang "${LINTLANG_ARGS[@]}"' in step["run"]
+        assert '"$LINTLANG_PYTHON" -I -X utf8 -m lintlang "${LINTLANG_ARGS[@]}"' in step["run"]
         assert "--write-baseline" not in step["run"]
     assert "${{" not in install["run"]
     assert "${{" not in scan["run"]
     assert "${{" not in sarif_scan["run"]
 
 
-def test_explicit_fail_on_blocks_failing_fixture(tmp_path):
-    lintlang_bin = _real_lintlang_path(tmp_path)
-    scan = ACTION["runs"]["steps"][2]
-    base_env = {
-        **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(REPO_ROOT / "src"),
-        "LINTLANG_FAIL_ON": "fail",
-    }
+@pytest.mark.parametrize(
+    ("site_settings", "safety_env", "expected"),
+    [
+        (
+            "no-index = true\nfind-links = local-wheels",
+            {"PIP_INDEX_URL": "http://127.0.0.1:1/simple"},
+            "PIP_NO_INDEX, PIP_FIND_LINKS",
+        ),
+        ("pypi-url = http://127.0.0.1:1/local-wheels", {"PIP_NO_INDEX": "1"}, "PIP_INDEX_URL"),
+    ],
+)
+def test_install_reports_site_package_settings_before_creating_a_venv(tmp_path, site_settings, safety_env, expected):
+    selected_python = tmp_path / "selected Python"
+    venv.create(selected_python, symlinks=os.name != "nt")
+    config = selected_python / ("pip.ini" if os.name == "nt" else "pip.conf")
+    original = f"[global]\n{site_settings}\n"
+    config.write_text(original, encoding="utf-8")
+    runner_temp = tmp_path / "runner temp"
+    runner_temp.mkdir()
+    python_bin = selected_python / ("Scripts" if os.name == "nt" else "bin")
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PIP_")}
+    env.update({
+        "PATH": f"{python_bin}{os.pathsep}{env['PATH']}",
+        "RUNNER_TEMP": str(runner_temp),
+        "GITHUB_ACTION_PATH": str(REPO_ROOT),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "PIP_RETRIES": "0",
+        **safety_env,
+    })
 
+    completed = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", ACTION["runs"]["steps"][1]["run"]],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+
+    assert completed.returncode == 1
+    assert "pip site configuration" in completed.stderr
+    assert expected in completed.stderr
+    assert "local-wheels" not in completed.stderr
+    assert not list(runner_temp.iterdir())
+    assert not (tmp_path / "output").exists()
+    assert config.read_text(encoding="utf-8") == original
+
+
+def test_explicit_fail_on_blocks_failing_fixture(tmp_path):
     outcomes = []
     for fixture in ("clean_config.yaml", "bad_tool_descriptions.yaml"):
-        completed = subprocess.run(
-            ["bash", "-e", "-o", "pipefail", "-c", scan["run"]],
-            cwd=REPO_ROOT,
-            env={**base_env, "LINTLANG_PATH": f"samples/{fixture}"},
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        env = _action_env(tmp_path, f"samples/{fixture}")
+        completed = _run_action("terminal", tmp_path, env, cwd=REPO_ROOT)
         outcomes.append(completed.returncode)
 
     assert outcomes == [0, 1]
@@ -184,7 +225,6 @@ def _write_review_only_fixture(tmp_path: Path) -> Path:
     ],
 )
 def test_fail_on_thresholds(tmp_path, output_format, fail_on, fixture, expected):
-    lintlang_bin = _real_lintlang_path(tmp_path)
     if fixture == "bad":
         # Keep the scan inside the repo so SARIF source-root checks pass.
         source = "samples/bad_tool_descriptions.yaml"
@@ -192,15 +232,7 @@ def test_fail_on_thresholds(tmp_path, output_format, fail_on, fixture, expected)
     else:
         source = str(_write_review_only_fixture(tmp_path))
         cwd = tmp_path
-    env = {
-        **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(REPO_ROOT / "src"),
-        "LINTLANG_PATH": source,
-        "LINTLANG_FAIL_ON": fail_on,
-        "LINTLANG_BASELINE": "",
-        "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
-    }
+    env = _action_env(tmp_path, source, LINTLANG_FAIL_ON=fail_on, LINTLANG_SARIF_FILE=str(tmp_path / "report.sarif"))
     completed = _run_action(output_format, tmp_path, env, cwd=cwd)
     assert completed.returncode == expected, completed.stdout + completed.stderr
     if output_format == "sarif":
@@ -250,26 +282,11 @@ def test_advisory_action_preserves_input_errors(tmp_path, output_format, input_s
 
 
 def test_sarif_step_writes_real_report_before_preserving_failing_verdict(tmp_path):
-    lintlang_bin = _real_lintlang_path(tmp_path)
     report = tmp_path / "nested" / "lintlang.sarif"
-    sarif_scan = ACTION["runs"]["steps"][3]
-    env = {
-        **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(REPO_ROOT / "src"),
-        "LINTLANG_PATH": "samples/bad_tool_descriptions.yaml",
-        "LINTLANG_FAIL_ON": "fail",
-        "LINTLANG_SARIF_FILE": str(report),
-    }
-
-    completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", sarif_scan["run"]],
-        cwd=REPO_ROOT,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
+    env = _action_env(
+        tmp_path, "samples/bad_tool_descriptions.yaml", LINTLANG_SARIF_FILE=str(report)
     )
+    completed = _run_action("sarif", tmp_path, env, cwd=REPO_ROOT)
 
     assert completed.returncode == 1
     document = json.loads(report.read_text(encoding="utf-8"))
@@ -278,28 +295,12 @@ def test_sarif_step_writes_real_report_before_preserving_failing_verdict(tmp_pat
 
 
 def test_sarif_step_rejects_output_that_is_the_input_without_overwriting_it(tmp_path):
-    lintlang_bin = _real_lintlang_path(tmp_path)
     source = tmp_path / "agent.yaml"
     original = "system_prompt: Be concise.\n"
     source.write_text(original, encoding="utf-8")
-    sarif_scan = ACTION["runs"]["steps"][3]
-    env = {
-        **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(REPO_ROOT / "src"),
-        "LINTLANG_PATH": str(source),
-        "LINTLANG_FAIL_ON": "fail",
-        "LINTLANG_SARIF_FILE": str(source),
-    }
+    env = _action_env(tmp_path, source, LINTLANG_SARIF_FILE=str(source))
 
-    completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", sarif_scan["run"]],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    completed = _run_action("sarif", tmp_path, env)
 
     assert completed.returncode != 0
     assert source.read_text(encoding="utf-8") == original
@@ -307,29 +308,13 @@ def test_sarif_step_rejects_output_that_is_the_input_without_overwriting_it(tmp_
 
 
 def test_sarif_step_rejects_an_existing_directory_as_the_output(tmp_path):
-    lintlang_bin = _real_lintlang_path(tmp_path)
     source = tmp_path / "agent.yaml"
     source.write_text("system_prompt: Be concise.\n", encoding="utf-8")
     report_directory = tmp_path / "reports"
     report_directory.mkdir()
-    sarif_scan = ACTION["runs"]["steps"][3]
-    env = {
-        **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(REPO_ROOT / "src"),
-        "LINTLANG_PATH": str(source),
-        "LINTLANG_FAIL_ON": "fail",
-        "LINTLANG_SARIF_FILE": str(report_directory),
-    }
+    env = _action_env(tmp_path, source, LINTLANG_SARIF_FILE=str(report_directory))
 
-    completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", sarif_scan["run"]],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    completed = _run_action("sarif", tmp_path, env)
 
     assert completed.returncode != 0
     assert list(report_directory.iterdir()) == []
@@ -337,29 +322,13 @@ def test_sarif_step_rejects_an_existing_directory_as_the_output(tmp_path):
 
 
 def test_sarif_step_does_not_add_its_output_to_a_directory_scan(tmp_path):
-    lintlang_bin = _real_lintlang_path(tmp_path)
     scan_root = tmp_path / "configs"
     scan_root.mkdir()
     (scan_root / "agent.yaml").write_text("system_prompt: Be concise.\n", encoding="utf-8")
     report = scan_root / "lintlang.sarif.json"
-    sarif_scan = ACTION["runs"]["steps"][3]
-    env = {
-        **os.environ,
-        "PATH": f"{lintlang_bin}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(REPO_ROOT / "src"),
-        "LINTLANG_PATH": str(scan_root),
-        "LINTLANG_FAIL_ON": "fail",
-        "LINTLANG_SARIF_FILE": str(report),
-    }
+    env = _action_env(tmp_path, scan_root, LINTLANG_SARIF_FILE=str(report))
 
-    completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", sarif_scan["run"]],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    completed = _run_action("sarif", tmp_path, env)
 
     assert completed.returncode == 0, completed.stderr
     document = json.loads(report.read_text(encoding="utf-8"))
@@ -501,7 +470,7 @@ def test_sarif_step_rejects_baseline_output_collision_before_scanning(tmp_path, 
 
     assert completed.returncode != 0
     assert "inputs baseline and sarif-file must differ" in completed.stderr
-    assert "+ lintlang " not in completed.stderr
+    assert "-m lintlang " not in completed.stderr
     assert "+ mktemp " not in completed.stderr
     assert "+ mv " not in completed.stderr
     assert baseline.read_bytes() == baseline_bytes
