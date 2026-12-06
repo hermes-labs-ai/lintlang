@@ -1695,8 +1695,11 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     source = Path(config.source_file)
     # Only documents written FOR an agent. A user guide that tells a person to
     # create `.vscode/mcp.json` is not an instruction pointing at a missing file.
-    if config.skill is None and source.name not in _AGENT_DOCUMENT_NAMES and not source.name.endswith(
-        ".instructions.md"
+    if (
+        config.skill is None
+        and config.rule_description is None
+        and source.name not in _AGENT_DOCUMENT_NAMES
+        and not source.name.endswith(".instructions.md")
     ):
         return []
     try:

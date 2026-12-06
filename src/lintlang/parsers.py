@@ -340,12 +340,12 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 value = locations.nodes.get("alwaysApply") if locations is not None else None
                 rule_always_applies = isinstance(value, yaml.ScalarNode) and value.value.lower() == "true"
             selection_source = source_file if selection_path is None else str(selection_path)
-            if _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
-                skill = _skill_meta(meta, match.group(1), source_file)
-            elif cursor_rule and "description" in meta:
+            if cursor_rule:
                 # Rule collections outside the project layout also carry
                 # selection prose, without the skill metadata checks.
                 rule = _skill_meta(meta, match.group(1), source_file)
+            elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
+                skill = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
     if suffix in _MARKDOWN_SUFFIXES:
@@ -379,6 +379,7 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
     name = meta.get("name")
     description = meta.get("description")
     path = Path(source_file)
+    always_apply = meta.get("alwaysApply")
     return SkillMeta(
         name=name if isinstance(name, str) else "",
         description=description if isinstance(description, str) else "",
@@ -387,6 +388,7 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
         name_line=line_of("name"),
         description_line=line_of("description"),
         dir_name=path.parent.name if path.name == "SKILL.md" else "",
+        always_apply=always_apply if isinstance(always_apply, bool) else None,
     )
 
 
