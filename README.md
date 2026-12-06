@@ -132,6 +132,52 @@ From a current source checkout, `lintlang scan --discover` also selects
 that have a name and description in YAML front matter, including nested
 files in `.claude/agents/`.
 
+### See the review gate on one tool
+
+This one-tool manifest gives its `book_id` parameter no description:
+
+```bash
+(
+demo_dir=$(mktemp -d) || exit 1
+cat > "$demo_dir/book-tools.json" <<'JSON'
+{
+  "tools": [
+    {
+      "name": "lookup_book",
+      "description": "Look up a book title by its catalog identifier.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"book_id": {"type": "string"}},
+        "required": ["book_id"]
+      }
+    }
+  ]
+}
+JSON
+
+scan_status=0
+lintlang scan "$demo_dir/book-tools.json" || scan_status=$?
+printf 'Default scan exit: %s\n' "$scan_status"
+
+scan_status=0
+lintlang scan "$demo_dir/book-tools.json" --fail-on review || scan_status=$?
+printf 'Review gate exit: %s\n' "$scan_status"
+
+sed 's/{"type": "string"}/{"type": "string", "description": "Book catalog identifier."}/' \
+  "$demo_dir/book-tools.json" > "$demo_dir/book-tools-complete.json"
+scan_status=0
+lintlang scan "$demo_dir/book-tools-complete.json" --fail-on review || scan_status=$?
+printf 'Complete input exit: %s\n' "$scan_status"
+
+rm "$demo_dir/book-tools.json" "$demo_dir/book-tools-complete.json"
+rmdir "$demo_dir"
+)
+```
+
+The first two scans report `REVIEW — 1 MEDIUM`: an H3 finding at `tool:lookup_book.parameters.book_id`, "Parameter 'book_id' in tool 'lookup_book' has no description." The default scan exits `0`. With `--fail-on review`, the same finding exits `1`. The last scan adds a description and reports `PASS — 0 findings` with exit `0`.
+
+For these gates on real third-party inputs, and why an unreadable input never passes, see [CI gate exit codes](examples/real-world/ci-gate-exit-codes/).
+
 ## Put it in CI
 
 [Build an advisory GitHub Actions workflow](https://lintlang.ai/playground#advisory-check)
