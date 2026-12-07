@@ -1,0 +1,145 @@
+"""Tests for opt-in cross-file instruction checks."""
+
+import json
+
+from lintlang.cli import main
+from lintlang.orchestration import detect_cross_file_conflicts
+from lintlang.scanner import scan_file
+
+
+def _scan_documents(*paths):
+    return {str(path): scan_file(path) for path in paths}
+
+
+def test_finds_opposite_explicit_directives_across_files(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "sub" / "CLAUDE.md"
+    second.parent.mkdir()
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text("# Instructions\n\nNever ask before sending email.\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert errors == []
+    [(source, finding)] = findings
+    assert source == str(first)
+    assert finding.code == "O1"
+    assert finding.location.endswith("AGENTS.md:3 vs " + str(second).replace("\\", "/") + ":3")
+    assert finding.source_region.start_line == 3
+    assert "Always ask before sending email" in finding.evidence
+    assert "Never ask before sending email" in finding.evidence
+
+
+def test_requires_the_same_action_and_different_polarity(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text("# Instructions\n\nNever send email without asking.\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert findings == []
+    assert errors == []
+
+
+def test_ignores_examples_quotes_comments_and_code(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text(
+        "# Instructions\n\n"
+        "Examples:\n"
+        "Always ask before sending email.\n\n"
+        "> Always ask before sending email.\n"
+        "`Always ask before sending email.`\n"
+        "<!--\nAlways ask before sending email.\n-->\n"
+        "```text\nAlways ask before sending email.\n```\n",
+        encoding="utf-8",
+    )
+    second.write_text("# Instructions\n\nNever ask before sending email.\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert findings == []
+    assert errors == []
+
+
+def test_does_not_compare_directives_from_the_same_file(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(
+        "# Instructions\n\nAlways ask before sending email.\nNever ask before sending email.\n",
+        encoding="utf-8",
+    )
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(path))
+
+    assert findings == []
+    assert errors == []
+
+
+def test_reports_a_read_failure_instead_of_silently_skipping_a_file(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text("# Instructions\n\nNever ask before sending email.\n", encoding="utf-8")
+    results = _scan_documents(first, second)
+    second.unlink()
+
+    findings, errors = detect_cross_file_conflicts(results)
+
+    assert findings == []
+    assert errors[0][0] == str(second)
+    assert "Could not read for cross-file analysis" in errors[0][1]
+
+
+def test_cli_orchestration_is_opt_in_and_emits_json_finding(tmp_path, capsys):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text("# Instructions\n\nNever ask before sending email.\n", encoding="utf-8")
+
+    assert main(["scan", str(first), str(second), "--format", "json"]) == 0
+    unenabled = json.loads(capsys.readouterr().out)
+    assert not any(
+        finding["pattern_id"] == "O1"
+        for result in unenabled
+        for finding in result["structural_findings"]
+    )
+
+    assert main(["scan", str(first), str(second), "--orchestration", "--format", "json"]) == 0
+    enabled = json.loads(capsys.readouterr().out)
+    findings = [
+        finding
+        for result in enabled
+        for finding in result["structural_findings"]
+        if finding["pattern_id"] == "O1"
+    ]
+    assert len(findings) == 1
+    assert findings[0]["severity"] == "medium"
+
+    assert main(
+        ["scan", str(first), str(second), "--orchestration", "--min-severity", "high", "--format", "json"]
+    ) == 0
+    filtered = json.loads(capsys.readouterr().out)
+    assert not any(
+        finding["pattern_id"] == "O1"
+        for result in filtered
+        for finding in result["structural_findings"]
+    )
+
+
+def test_cli_rejects_orchestration_with_stdin(tmp_path, monkeypatch, capsys):
+    from io import StringIO
+
+    monkeypatch.setattr("sys.stdin", StringIO("# Instructions\n\nAlways ask.\n"))
+
+    assert main(
+        ["scan", "-", str(tmp_path / "other.md"), "--stdin-filename", "AGENTS.md", "--orchestration"]
+    ) == 2
+    assert "--orchestration requires on-disk input files" in capsys.readouterr().err
+
+
+def test_patterns_command_lists_the_opt_in_check(capsys):
+    assert main(["patterns"]) == 0
+    output = capsys.readouterr().out
+    assert "O1: Explicit opposite directives for the same action" in output
+    assert "--orchestration" in output

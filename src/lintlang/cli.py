@@ -65,8 +65,10 @@ def main(argv: list[str] | None = None) -> int:
             "instruction (also with a curly apostrophe) as the first body line "
             "after a file-leading top-level '# Instructions' heading and blanks. "
             "Other headings, preambles, and malformed scope fail closed. H1/H2 "
-            "inference, security negatives, priority rules, and cross-file "
-            "conflicts remain manual. --fix accepts one explicit .md, .txt, "
+            "inference, security negatives, and priority rules remain manual. "
+            "Cross-file conflicts remain manual unless --orchestration is selected; "
+            "that opt-in check only flags exact opposite directives for the same action. "
+            "--fix accepts one explicit .md, .txt, "
             "or .prompt file and terminal output only."
         ),
     )
@@ -163,6 +165,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Hide fix suggestions",
     )
     scan_parser.add_argument(
+        "--orchestration",
+        action="store_true",
+        help=(
+            "Opt in to cross-file checks for exact opposite directives in scanned "
+            "instruction documents; does not infer semantic equivalence"
+        ),
+    )
+    scan_parser.add_argument(
         "--min-severity",
         choices=["critical", "high", "medium", "low", "info"],
         default="info",
@@ -234,6 +244,10 @@ def _cmd_patterns() -> int:
         print(f"  {pid}: {info['name']}")
 
     print()
+    print("  CROSS-FILE CHECKS (opt-in)")
+    print("  O1: Explicit opposite directives for the same action")
+    print("  Enable with 'lintlang scan --discover . --orchestration'.")
+    print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")
     print()
     return 0
@@ -260,12 +274,13 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             len(args.files) != 1
             or args.files[0] == "-"
             or args.discover is not None
+            or args.orchestration
             or args.format != "terminal"
             or args.baseline is not None
             or args.write_baseline is not None
         ):
             print(
-                "Error: --fix requires exactly one explicit file, terminal output, and no baseline or discovery input.",
+                "Error: --fix requires exactly one explicit file, terminal output, and no baseline, discovery, or orchestration input.",
                 file=sys.stderr,
             )
             return 2
@@ -303,6 +318,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     if stdin_requests > 1:
         print(
             "Error: standard input can be scanned exactly once; pass '-' at most one time.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.orchestration and stdin_requests:
+        print(
+            "Error: --orchestration requires on-disk input files and cannot be combined with standard input.",
             file=sys.stderr,
         )
         return 2
@@ -506,6 +527,16 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         except (OSError, RuntimeError) as error:
             return _baseline_failure(args, str(error))
         results = unique_results
+
+    if args.orchestration:
+        from .orchestration import detect_cross_file_conflicts
+
+        orchestration_findings, orchestration_errors = detect_cross_file_conflicts(results)
+        for key, message in orchestration_errors:
+            results[key].input_error = message
+        if min_sev >= severity_order["medium"]:
+            for key, finding in orchestration_findings:
+                results[key].structural_findings.append(finding)
 
     input_errors = [result for result in results.values() if result.input_error is not None]
     sarif_output_errors: list[str] = []
