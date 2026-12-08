@@ -18,7 +18,7 @@ _LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
 _SUBJECT = r"(?:you\s+)?"
 _NEGATIVE_DIRECTIVE = re.compile(
     rf"^{_LIST_PREFIX}{_SUBJECT}(?:must\s+not|mustn['’]t|should\s+not|shouldn['’]t|"
-    r"do\s+not|don['’]t|never)\s+(?P<action>.+?)\s*[.!?]?$",
+    r"shall\s+not|do\s+not|don['’]t|never)\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _POSITIVE_DIRECTIVE = re.compile(
@@ -27,7 +27,7 @@ _POSITIVE_DIRECTIVE = re.compile(
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
-_HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s|$)")
 _EXAMPLE_HEADING = re.compile(r"^(?:#{1,6}\s*)?(?:examples?|for example|e\.g\.)\s*:?\s*$", re.IGNORECASE)
 
 
@@ -67,34 +67,38 @@ def _extract_directives(text: str, source_key: str, source_path: str) -> list[_D
     fence_char: str | None = None
     fence_width = 0
     in_comment = False
-    in_example = False
+    example_depth: int | None = None
 
     for line_number, line in enumerate(text.splitlines(), start=1):
-        fence = _FENCE.match(line)
         if fence_char is not None:
             close = _FENCE_CLOSE.match(line)
             if close is not None and close.group(1)[0] == fence_char and len(close.group(1)) >= fence_width:
                 fence_char = None
             continue
-        if fence is not None:
-            fence_char = fence.group(1)[0]
-            fence_width = len(fence.group(1))
-            continue
-
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment)
         if had_comment:
             continue
+        fence = _FENCE.match(visible)
+        if fence is not None:
+            fence_char = fence.group(1)[0]
+            fence_width = len(fence.group(1))
+            continue
+        if visible.startswith(("    ", "\t")):
+            continue
         stripped = visible.strip()
         if not stripped:
             continue
+        heading = _HEADING.match(visible)
         if _EXAMPLE_HEADING.fullmatch(stripped):
-            in_example = True
+            depth = len(heading.group(1)) if heading is not None else 6
+            example_depth = depth if example_depth is None else min(example_depth, depth)
             continue
-        if _HEADING.match(stripped):
-            in_example = False
+        if heading is not None:
+            if example_depth is not None and len(heading.group(1)) <= example_depth:
+                example_depth = None
             continue
-        if in_example or stripped.startswith(">") or "`" in stripped:
+        if example_depth is not None or stripped.startswith(">") or "`" in stripped:
             continue
 
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)

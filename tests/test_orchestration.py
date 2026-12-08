@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from lintlang.cli import main
 from lintlang.orchestration import detect_cross_file_conflicts
 from lintlang.scanner import scan_file
@@ -143,3 +145,21 @@ def test_patterns_command_lists_the_opt_in_check(capsys):
     output = capsys.readouterr().out
     assert "O1: Explicit opposite directives for the same action" in output
     assert "--orchestration" in output
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("## Examples\n### Nested example\nAlways verify the output.\n", 0),
+    ("    Always verify the output.\n", 0),
+    ("<!--\n```text\n-->\nAlways verify the output.\n", 1),
+    ("## Examples\n### Nested\n## Requirements\nAlways verify the output.\n", 1),
+])
+def test_only_live_directives_conflict_with_shall_not(tmp_path, text, expected):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\n" + text, encoding="utf-8")
+    second.write_text("# Instructions\n\nYou shall not verify the output.\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert errors == []
+    assert len(findings) == expected
