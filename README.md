@@ -195,6 +195,8 @@ See the [integration guide](https://github.com/hermes-labs-ai/lintlang/blob/main
 
 LintLang does not run models, observe runtime tool choices, or establish that an agent is production-safe. A clean scan means only that the selected static checks found no covered defects in the recognized content.
 
+If an agent still fails after the static checks, see [how Hermes Labs diagnoses a runtime failure](https://hermes-labs.ai/services#offer) and what to include in a written brief.
+
 ## Documentation
 
 - [Technical reference](https://lintlang.ai/llms-full.txt) — supported structures, detector behavior, CLI, JSON, and SARIF
