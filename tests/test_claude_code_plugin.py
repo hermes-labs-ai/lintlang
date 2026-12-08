@@ -355,6 +355,24 @@ def _fake_lintlang(directory: Path, body: str) -> None:
     )
     script.chmod(0o755)
 
+
+def test_fake_lintlang_handles_python_and_script_paths_with_spaces(tmp_path, monkeypatch) -> None:
+    directory = tmp_path / "path with spaces"
+    directory.mkdir()
+    interpreter = directory / "python"
+    interpreter.symlink_to(Path(sys.executable).resolve())
+    monkeypatch.setattr(sys, "executable", str(interpreter))
+    _fake_lintlang(directory, "import sys; print(sys.argv[1])")
+
+    result = subprocess.run(
+        [str(directory / "lintlang"), "argument with spaces"],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "argument with spaces"
+
+
 def test_slow_version_probe_is_not_reported_as_a_missing_install(tmp_path, monkeypatch) -> None:
     """A loaded machine can answer `--version` late; the fix is not a reinstall."""
     handler = _handler_module()
