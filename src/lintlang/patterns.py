@@ -1761,7 +1761,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 continue
             first = token.split("/", 1)[0]
             skill_resource_link = (
-                config.skill is not None
+                (config.skill is not None or config.project_cursor_rule)
                 and match.group(2) is not None
                 and first in {"scripts", "references", "assets"}
                 and token.count("/") == 1

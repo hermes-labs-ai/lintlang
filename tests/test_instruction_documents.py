@@ -372,3 +372,21 @@ def test_cursor_description_does_not_use_agent_skill_length_limit(tmp_path):
     description = "Use this rule when editing Python files. " * 30
     result = scan(tmp_path, ".cursor/rules/style.mdc", f"---\ndescription: {description}\n---\n\nBody.\n")
     assert not any(f.code == "H1.7" for f in result.structural_findings)
+
+
+def test_project_cursor_rule_keeps_instruction_checks_with_prompt_heading(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: Use when editing Python.\n---\n\n# Prompt\n\nRead `src/missing.py`.\n",
+    )
+    assert result.inspected["instructions"] == 1
+    assert any(f.code == "H4.5" for f in result.structural_findings)
+
+
+def test_cursor_collection_without_description_or_body_remains_uninspected(tmp_path):
+    result = scan(tmp_path, "rules/style.mdc", "---\nglobs: '*.py'\n---\n")
+    assert "skill_description" not in result.inspected
+    assert result.skipped

@@ -342,14 +342,20 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 project_cursor_rule = Path(selection_source).parts[-3:-1] == (".cursor", "rules")
                 # Rule collections outside the project layout also carry
                 # selection prose, without project-rule H1 checks.
-                rule = _skill_meta(meta, match.group(1), source_file)
+                if project_cursor_rule or "description" in meta:
+                    rule = _skill_meta(meta, match.group(1), source_file)
             elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
     if suffix in _MARKDOWN_SUFFIXES:
         kind = "instructions"
-        if skill is None and not _is_documented_instruction_path(source_file) and _markdown_is_chat_prompt(body):
+        if (
+            skill is None
+            and not project_cursor_rule
+            and not _is_documented_instruction_path(source_file)
+            and _markdown_is_chat_prompt(body)
+        ):
             kind = "prompt"
 
     leading = len(body) - len(body.lstrip())
