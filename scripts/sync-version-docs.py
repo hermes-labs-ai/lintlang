@@ -37,10 +37,12 @@ COMMAND_PIN_REPLACEMENTS = (
 )
 
 PORTABLE_SKILL = Path("skills/lintlang/SKILL.md")
+GITLAB_COMPONENT = Path("templates/code-quality.yml")
 COMPATIBILITY_SKILL = Path(".agents/skills/lintlang/SKILL.md")
 
 CURRENT_PIN_FILES = {
     Path("docs/baselines.md"),
+    Path("examples/gitlab-code-quality.yml"),
     Path("integrations/claude-code/README.md"),
     Path("integrations/claude-code/hooks-handlers/post-tool-use.py"),
     Path("integrations/claude-code/skills/lintlang-audit/SKILL.md"),
@@ -99,6 +101,13 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
             text,
             count=1,
         )
+    if path == GITLAB_COMPONENT:
+        text = re.sub(
+            rf"(?m)^(    lintlang-version:\n(?:      [^\n]*\n)*?      default: '){VERSION}(')$",
+            rf"\g<1>{version}\g<2>",
+            text,
+            count=1,
+        )
     if path in JSON_VERSION_FILES:
         text = re.sub(
             rf'(?m)^(\s*"version"\s*:\s*"){VERSION}("\s*,?)$',
@@ -137,6 +146,7 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
 
 def release_surfaces(root: Path, version: str) -> list[Path]:
     relative_paths = CURRENT_PIN_FILES | JSON_VERSION_FILES | {
+        GITLAB_COMPONENT,
         Path(f".github/releases/v{version}.md"),
         Path("CITATION.cff"),
         Path("pyproject.toml"),

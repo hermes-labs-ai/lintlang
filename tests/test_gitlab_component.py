@@ -1,0 +1,284 @@
+"""The GitLab CI/CD component keeps the copyable job's contract and handles inputs safely."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+import lintlang
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPONENT = ROOT / "templates" / "code-quality.yml"
+EXAMPLE = ROOT / "examples" / "gitlab-code-quality.yml"
+SYNC = ROOT / "scripts" / "sync-version-docs.py"
+GUIDE = ROOT / "docs" / "gitlab.md"
+INPUT = re.compile(r"\$\[\[\s*inputs\.([A-Za-z0-9_-]+)\s*\]\]")
+FREE_FORM = {"path": "LINTLANG_SCAN_PATH", "baseline": "LINTLANG_SCAN_BASELINE"}
+
+needs_posix_shell = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("sh") is None, reason="GitLab job scripts run in a POSIX shell"
+)
+
+
+def _documents() -> tuple[dict, dict]:
+    header, body = yaml.safe_load_all(COMPONENT.read_text(encoding="utf-8"))
+    return header, body
+
+
+def _inputs() -> dict[str, dict]:
+    return _documents()[0]["spec"]["inputs"]
+
+
+def _validate(name: str, value: str) -> None:
+    spec = _inputs()[name]
+    if "options" in spec and value not in spec["options"]:
+        raise ValueError(f"{name}: {value!r} is not an allowed option")
+    # GitLab anchors with RE2, where `$` never matches before a trailing newline.
+    if "regex" in spec and re.fullmatch(spec["regex"], value) is None:
+        raise ValueError(f"{name}: {value!r} does not match {spec['regex']!r}")
+
+
+def _interpolate(**overrides: str) -> dict:
+    """Apply inputs the way GitLab does: to keys and string values after YAML parsing."""
+    inputs = {name: spec.get("default") for name, spec in _inputs().items()}
+    for name, value in overrides.items():
+        name = name.replace("_", "-")
+        assert name in inputs, name
+        inputs[name] = value
+    for name, value in inputs.items():
+        assert value is not None, f"{name} has no default"
+        _validate(name, value)
+
+    def visit(node):
+        if isinstance(node, dict):
+            return {visit(key): visit(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [visit(item) for item in node]
+        if isinstance(node, str):
+            return INPUT.sub(lambda match: str(inputs[match.group(1)]), node)
+        return node
+
+    return visit(_documents()[1])
+
+
+def _job(**overrides: str) -> tuple[str, dict]:
+    jobs = _interpolate(**overrides)
+    assert len(jobs) == 1
+    return next(iter(jobs.items()))
+
+
+def _environment(job: dict, bin_dir: Path) -> dict[str, str]:
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "PYTHONPATH": str(ROOT / "src"),
+    }
+    for name, value in job["variables"].items():
+        assert isinstance(value, dict) and value["expand"] is False, name
+        env[name] = value["value"]
+    return env
+
+
+def _run_script(job: dict, workdir: Path, bin_dir: Path) -> subprocess.CompletedProcess:
+    # GitLab runs each script entry in one shell session with errexit enabled.
+    script = "set -e\n" + "\n".join(job["script"])
+    return subprocess.run(
+        ["sh", "-c", script], cwd=workdir, env=_environment(job, bin_dir),
+        text=True, capture_output=True, check=False,
+    )
+
+
+def _shim(bin_dir: Path, body: str) -> None:
+    bin_dir.mkdir(exist_ok=True)
+    shim = bin_dir / "lintlang"
+    shim.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    shim.chmod(0o755)
+
+
+def test_component_uses_gitlab_component_layout_and_declares_every_input():
+    header, body = _documents()
+    used = set(INPUT.findall(COMPONENT.read_text(encoding="utf-8").split("\n---\n", 1)[1]))
+
+    assert set(header) == {"spec"}
+    assert set(header["spec"]) == {"inputs"}
+    assert used == set(_inputs())
+    assert all(spec.get("description") for spec in _inputs().values())
+    assert len(body) == 1
+
+
+def test_component_defaults_preserve_the_copyable_job():
+    name, job = _job()
+    example_name, example = next(iter(yaml.safe_load(EXAMPLE.read_text(encoding="utf-8")).items()))
+
+    assert name == example_name == "lintlang-code-quality"
+    for key in ("image", "stage", "rules", "artifacts"):
+        assert job[key] == example[key], key
+    assert job["artifacts"]["reports"] == {"codequality": "gl-code-quality-report.json"}
+    assert job["artifacts"]["when"] == "always"
+    assert _inputs()["fail-on"]["default"] == "fail"
+    assert "--fail-on fail" in example["script"][0]
+    assert f"python -m pip install lintlang=={lintlang.__version__}" in example["before_script"]
+
+
+def test_component_pins_the_current_release_exactly():
+    _, job = _job()
+
+    assert _inputs()["lintlang-version"]["default"] == lintlang.__version__
+    assert job["before_script"] == [
+        f"python -m pip install --disable-pip-version-check lintlang=={lintlang.__version__}"
+    ]
+    _, pinned = _job(lintlang_version="0.8.0")
+    assert pinned["before_script"][0].endswith(" lintlang==0.8.0")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("lintlang-version", "0.9"),
+        ("lintlang-version", ">=0.9.0"),
+        ("lintlang-version", "0.9.0 --index-url https://example.invalid"),
+        ("lintlang-version", "0.9.0\n"),
+        ("fail-on", "block"),
+        ("fail-on", ""),
+        ("path", ""),
+        ("path", "--write-baseline=AGENTS.md"),
+        ("path", "AGENTS.md\nexit 0"),
+        ("baseline", "-x"),
+        ("baseline", "base\rline.json"),
+        ("job-name", ".hidden"),
+        ("job-name", "job\nname"),
+    ],
+)
+def test_component_rejects_unsafe_or_malformed_inputs(name, value):
+    with pytest.raises(ValueError):
+        _validate(name, value)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("path", ".cursor/rules"),
+        ("path", "agent prompts/system $HOME; `id`.md"),
+        ("baseline", ".lintlang-baseline.json"),
+        ("job-name", "lintlang: docs"),
+        ("lintlang-version", "0.10.0"),
+    ],
+)
+def test_component_accepts_ordinary_values(name, value):
+    _validate(name, value)
+
+
+def test_free_form_inputs_reach_the_shell_only_as_literal_variables():
+    marker = "agent prompts/$(touch pwned)"
+    _, job = _job(path=marker, baseline="base;line.json")
+    commands = "\n".join(job["before_script"] + job["script"])
+
+    assert marker not in commands and "base;line.json" not in commands
+    assert job["variables"] == {
+        "LINTLANG_SCAN_PATH": {"value": marker, "expand": False},
+        "LINTLANG_SCAN_BASELINE": {"value": "base;line.json", "expand": False},
+    }
+    raw_job = next(iter(_documents()[1].values()))
+    raw_commands = "\n".join(raw_job["before_script"] + raw_job["script"])
+    for name, variable in FREE_FORM.items():
+        assert f"inputs.{name}" not in raw_commands
+        assert f'"${variable}"' in commands
+
+
+@needs_posix_shell
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, ["--fail-on", "fail", "--", "AGENTS.md"]),
+        ({"fail_on": "review"}, ["--fail-on", "review", "--", "AGENTS.md"]),
+        ({"fail_on": "none"}, ["--", "AGENTS.md"]),
+        (
+            {"path": "agent prompts/$(touch pwned)", "baseline": "b;touch pwned.json"},
+            ["--fail-on", "fail", "--baseline", "b;touch pwned.json", "--", "agent prompts/$(touch pwned)"],
+        ),
+    ],
+)
+def test_job_script_passes_exact_arguments(tmp_path, overrides, expected):
+    _, job = _job(**overrides)
+    calls = tmp_path / "calls.jsonl"
+    _shim(
+        tmp_path / "bin",
+        f'"{sys.executable}" -c \'import json, sys; '
+        f'open(sys.argv[1], "a").write(json.dumps(sys.argv[2:]) + "\\n")\' "{calls}" "$@"\necho "[]"',
+    )
+
+    result = _run_script(job, tmp_path, tmp_path / "bin")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "pwned").exists()
+    recorded = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+    assert recorded == [
+        ["scan", "--format", "gitlab", *expected],
+        ["scan", "--format", "json", *expected],
+    ]
+
+
+@needs_posix_shell
+def test_job_script_returns_the_report_status_before_the_full_report_status(tmp_path):
+    _, job = _job()
+    _shim(tmp_path / "bin", 'case "$3" in gitlab) echo "[]"; exit 2;; *) echo "{}"; exit 1;; esac')
+
+    result = _run_script(job, tmp_path, tmp_path / "bin")
+
+    assert result.returncode == 2
+    assert (tmp_path / "gl-code-quality-report.json").read_text(encoding="utf-8") == "[]\n"
+    assert (tmp_path / "lintlang-full.json").read_text(encoding="utf-8") == "{}\n"
+
+
+@needs_posix_shell
+@pytest.mark.parametrize(("fail_on", "status"), [("fail", 1), ("review", 1), ("none", 0)])
+def test_job_script_writes_real_code_quality_reports(tmp_path, fail_on, status):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "agents").mkdir()
+    shutil.copyfile(ROOT / "samples" / "bad_tool_descriptions.yaml", tmp_path / "agents" / "tools.yaml")
+    _shim(tmp_path / "bin", f'exec "{sys.executable}" -m lintlang "$@"')
+    _, job = _job(path="agents", fail_on=fail_on)
+
+    result = _run_script(job, tmp_path, tmp_path / "bin")
+
+    assert result.returncode == status, result.stderr
+    report = json.loads((tmp_path / "gl-code-quality-report.json").read_text(encoding="utf-8"))
+    assert report and {issue["location"]["path"] for issue in report} == {"agents/tools.yaml"}
+    assert {"critical", "blocker"} & {issue["severity"] for issue in report}
+    full = json.loads((tmp_path / "lintlang-full.json").read_text(encoding="utf-8"))
+    assert full
+
+
+def test_release_sync_moves_component_and_example_pins_together(tmp_path):
+    for relative in (Path("templates/code-quality.yml"), Path("examples/gitlab-code-quality.yml")):
+        destination = tmp_path / relative
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes((ROOT / relative).read_bytes())
+
+    command = [sys.executable, str(SYNC), "--version", "1.2.3", "--root", str(tmp_path)]
+    result = subprocess.run(command, text=True, capture_output=True, check=True)
+
+    assert result.stdout.splitlines() == ["examples/gitlab-code-quality.yml", "templates/code-quality.yml"]
+    header = next(yaml.safe_load_all((tmp_path / "templates/code-quality.yml").read_text(encoding="utf-8")))
+    assert header["spec"]["inputs"]["lintlang-version"]["default"] == "1.2.3"
+    assert "(0.8.0 or later)" in header["spec"]["inputs"]["lintlang-version"]["description"]
+    example = (tmp_path / "examples/gitlab-code-quality.yml").read_text(encoding="utf-8")
+    assert "python -m pip install lintlang==1.2.3" in example
+    assert subprocess.run([*command, "--check"], text=True, capture_output=True, check=True).stdout == ""
+
+
+def test_guide_documents_every_input_and_a_fixed_revision():
+    guide = GUIDE.read_text(encoding="utf-8")
+
+    for name in _inputs():
+        assert f"| `{name}` |" in guide, name
+    assert "/templates/code-quality.yml" in guide
+    assert "do not use a branch" in guide
+    assert "@main" not in guide and "/main/templates/" not in guide and "~latest" not in guide

@@ -7,15 +7,58 @@ and suggested fixes.
 
 ## Add it to your pipeline
 
-Copy the [LintLang CI job](../examples/gitlab-code-quality.yml) into your
-`.gitlab-ci.yml`, then replace `AGENTS.md` with the files or directories you want
-to check. The job installs LintLang 0.8.0 and runs on merge requests and the default
-branch. Run the default-branch pipeline first so GitLab has a comparison report.
+Include the [LintLang CI/CD component](../templates/code-quality.yml) at a fixed
+revision and name the file or directory to check:
 
-The example blocks on HIGH or CRITICAL findings and keeps the reports available
-when the job fails. Change `--fail-on fail` to `--fail-on review` to include
-MEDIUM findings, or remove the option for advisory checks. A full JSON report is
-also available as a job artifact, including scores and scan coverage details.
+```yaml
+include:
+  - remote: 'https://raw.githubusercontent.com/hermes-labs-ai/lintlang/<ref>/templates/code-quality.yml'
+    integrity: 'sha256-<hash>'
+    inputs:
+      path: AGENTS.md
+```
+
+Replace `<ref>` with a full commit SHA or release tag of this repository that
+contains `templates/code-quality.yml`; do not use a branch. The `integrity` line
+is optional and requires GitLab 17.9 or later. It makes the pipeline fail if the
+fetched file differs from the one you reviewed. Compute it once for your chosen
+URL:
+
+```bash
+URL='https://raw.githubusercontent.com/hermes-labs-ai/lintlang/<ref>/templates/code-quality.yml'
+printf 'sha256-%s\n' "$(curl -fsSL "$URL" | openssl dgst -sha256 -binary | openssl base64 -A)"
+```
+
+If your GitLab instance hosts or mirrors this repository as a project, use the
+same file as a component: `component: $CI_SERVER_FQDN/<project-path>/code-quality@<ref>`.
+
+The component adds one job, `lintlang-code-quality`, that runs on merge requests
+and the default branch. Run the default-branch pipeline first so GitLab has a
+comparison report. By default, the job installs the exact LintLang version
+recorded in the same revision.
+
+| Input | Default | Use |
+| --- | --- | --- |
+| `path` | `AGENTS.md` | One file or directory, relative to the repository root |
+| `fail-on` | `fail` | `fail` blocks on HIGH or CRITICAL findings, `review` also blocks on MEDIUM, `none` only reports |
+| `baseline` | empty | A reviewed baseline file; only new findings affect the verdict |
+| `lintlang-version` | the version in that revision | An exact LintLang version, 0.8.0 or later |
+| `job-name` | `lintlang-code-quality` | A different name, to include the component more than once |
+| `stage` | `test` | The pipeline stage |
+| `image` | `python:3.11-slim` | An image with Python 3.10 or later and pip |
+
+GitLab rejects values that do not match each input's allowed pattern. `path` and
+`baseline` reach the shell only as literal values; CI/CD variables inside them
+are not expanded.
+
+To copy the job instead, add the [LintLang CI job](../examples/gitlab-code-quality.yml)
+to your `.gitlab-ci.yml` and replace `AGENTS.md` with the files or directories you
+want to check. It behaves like the component with its default inputs. Change
+`--fail-on fail` to `--fail-on review` to include MEDIUM findings, or remove the
+option for advisory checks.
+
+Both keep the reports available when the job fails. A full JSON report is also
+available as a job artifact, including scores and scan coverage details.
 
 To generate a report locally, run this from your repository root:
 
