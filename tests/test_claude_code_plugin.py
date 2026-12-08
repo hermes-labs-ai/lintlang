@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -342,8 +343,34 @@ def test_isolated_env_drops_relative_pythonpath_entries(monkeypatch) -> None:
 def _fake_lintlang(directory: Path, body: str) -> None:
     """Put a stand-in `lintlang` executable first on a test PATH."""
     script = directory / "lintlang"
-    script.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    python_script = directory / "lintlang.py"
+
+    python_script.write_text(body + "\n", encoding="utf-8")
+
+    script.write_text(
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(sys.executable)} "
+        f"{shlex.quote(str(python_script))} \"$@\"\n",
+        encoding="utf-8",
+    )
     script.chmod(0o755)
+
+
+def test_fake_lintlang_handles_python_and_script_paths_with_spaces(tmp_path, monkeypatch) -> None:
+    directory = tmp_path / "path with spaces"
+    directory.mkdir()
+    interpreter = directory / "python"
+    interpreter.symlink_to(Path(sys.executable).resolve())
+    monkeypatch.setattr(sys, "executable", str(interpreter))
+    _fake_lintlang(directory, "import sys; print(sys.argv[1])")
+
+    result = subprocess.run(
+        [str(directory / "lintlang"), "argument with spaces"],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "argument with spaces"
 
 
 def test_slow_version_probe_is_not_reported_as_a_missing_install(tmp_path, monkeypatch) -> None:
