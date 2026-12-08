@@ -23,7 +23,7 @@ spec:
     lintlang-version:
       description: Exact LintLang release installed from PyPI (0.8.0 or later).
       default: '0.9.0'
-      regex: '^[0-9]+\.[0-9]+\.[0-9]+$'
+      regex: '^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$'
     job-name:
       description: Job name. Set a different name to include the component more than once.
       default: lintlang-code-quality
@@ -56,12 +56,16 @@ $[[ inputs.job-name ]]:
       set --
       if [ "$[[ inputs.fail-on ]]" != none ]; then set -- --fail-on "$[[ inputs.fail-on ]]"; fi
       if [ -n "$LINTLANG_SCAN_BASELINE" ]; then set -- "$@" --baseline "$LINTLANG_SCAN_BASELINE"; fi
+      # Write reports outside the checkout so a directory scan never reads them.
+      lintlang_reports="$(mktemp -d)"
       set +e
-      lintlang scan --format gitlab "$@" -- "$LINTLANG_SCAN_PATH" > gl-code-quality-report.json
+      lintlang scan --format gitlab "$@" -- "$LINTLANG_SCAN_PATH" > "$lintlang_reports/gl-code-quality-report.json"
       report_status=$?
-      lintlang scan --format json "$@" -- "$LINTLANG_SCAN_PATH" > lintlang-full.json
+      lintlang scan --format json "$@" -- "$LINTLANG_SCAN_PATH" > "$lintlang_reports/lintlang-full.json"
       full_status=$?
       set -e
+      mv -f "$lintlang_reports/gl-code-quality-report.json" "$lintlang_reports/lintlang-full.json" .
+      rmdir "$lintlang_reports"
       if [ "$report_status" -ne 0 ]; then exit "$report_status"; fi
       exit "$full_status"
   artifacts:

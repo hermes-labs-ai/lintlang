@@ -75,22 +75,26 @@ def _job(**overrides: str) -> tuple[str, dict]:
     return next(iter(jobs.items()))
 
 
-def _environment(job: dict, bin_dir: Path) -> dict[str, str]:
+def _environment(job: dict, bin_dir: Path, temp_dir: Path | None = None) -> dict[str, str]:
     env = {
         "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
         "PYTHONPATH": str(ROOT / "src"),
     }
+    if temp_dir is not None:
+        env["TMPDIR"] = str(temp_dir)
     for name, value in job["variables"].items():
         assert isinstance(value, dict) and value["expand"] is False, name
         env[name] = value["value"]
     return env
 
 
-def _run_script(job: dict, workdir: Path, bin_dir: Path) -> subprocess.CompletedProcess:
+def _run_script(
+    job: dict, workdir: Path, bin_dir: Path, temp_dir: Path | None = None
+) -> subprocess.CompletedProcess:
     # GitLab runs each script entry in one shell session with errexit enabled.
     script = "set -e\n" + "\n".join(job["script"])
     return subprocess.run(
-        ["sh", "-c", script], cwd=workdir, env=_environment(job, bin_dir),
+        ["sh", "-c", script], cwd=workdir, env=_environment(job, bin_dir, temp_dir),
         text=True, capture_output=True, check=False,
     )
 
@@ -145,6 +149,8 @@ def test_component_pins_the_current_release_exactly():
         ("lintlang-version", ">=0.9.0"),
         ("lintlang-version", "0.9.0 --index-url https://example.invalid"),
         ("lintlang-version", "0.9.0\n"),
+        ("lintlang-version", "1.2.3+local"),
+        ("lintlang-version", "1.2.3-beta"),
         ("fail-on", "block"),
         ("fail-on", ""),
         ("path", ""),
@@ -169,6 +175,9 @@ def test_component_rejects_unsafe_or_malformed_inputs(name, value):
         ("baseline", ".lintlang-baseline.json"),
         ("job-name", "lintlang: docs"),
         ("lintlang-version", "0.10.0"),
+        ("lintlang-version", "1.0.0rc1"),
+        ("lintlang-version", "1.0.0.post1"),
+        ("lintlang-version", "1.1.0.dev2"),
     ],
 )
 def test_component_accepts_ordinary_values(name, value):
@@ -256,21 +265,43 @@ def test_job_script_writes_real_code_quality_reports(tmp_path, fail_on, status):
     assert full
 
 
-def test_release_sync_moves_component_and_example_pins_together(tmp_path):
+@needs_posix_shell
+def test_job_script_scans_the_repository_root_without_reading_its_own_reports(tmp_path):
+    repo, temp = tmp_path / "repo", tmp_path / "tmp"
+    (repo / ".git").mkdir(parents=True)
+    temp.mkdir()
+    shutil.copyfile(ROOT / "samples" / "clean_config.yaml", repo / "agent.yaml")
+    _shim(tmp_path / "bin", f'exec "{sys.executable}" -m lintlang "$@"')
+    _, job = _job(path=".")
+
+    result = _run_script(job, repo, tmp_path / "bin", temp)
+
+    assert result.returncode == 0, result.stderr
+    assert "Input error" not in result.stderr
+    assert json.loads((repo / "gl-code-quality-report.json").read_text(encoding="utf-8")) == []
+    full = json.loads((repo / "lintlang-full.json").read_text(encoding="utf-8"))
+    assert [entry["file"] for entry in full] == ["agent.yaml"]
+    assert list(temp.iterdir()) == []
+
+
+@pytest.mark.parametrize("version", ["1.2.3", "1.2.3rc1"])
+def test_release_sync_moves_component_and_example_pins_together(tmp_path, version):
     for relative in (Path("templates/code-quality.yml"), Path("examples/gitlab-code-quality.yml")):
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True)
         destination.write_bytes((ROOT / relative).read_bytes())
 
-    command = [sys.executable, str(SYNC), "--version", "1.2.3", "--root", str(tmp_path)]
+    command = [sys.executable, str(SYNC), "--version", version, "--root", str(tmp_path)]
     result = subprocess.run(command, text=True, capture_output=True, check=True)
 
     assert result.stdout.splitlines() == ["examples/gitlab-code-quality.yml", "templates/code-quality.yml"]
     header = next(yaml.safe_load_all((tmp_path / "templates/code-quality.yml").read_text(encoding="utf-8")))
-    assert header["spec"]["inputs"]["lintlang-version"]["default"] == "1.2.3"
-    assert "(0.8.0 or later)" in header["spec"]["inputs"]["lintlang-version"]["description"]
+    pin = header["spec"]["inputs"]["lintlang-version"]
+    assert pin["default"] == version
+    assert re.fullmatch(pin["regex"], pin["default"])
+    assert "(0.8.0 or later)" in pin["description"]
     example = (tmp_path / "examples/gitlab-code-quality.yml").read_text(encoding="utf-8")
-    assert "python -m pip install lintlang==1.2.3" in example
+    assert f"python -m pip install lintlang=={version}" in example
     assert subprocess.run([*command, "--check"], text=True, capture_output=True, check=True).stdout == ""
 
 
