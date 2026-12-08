@@ -366,3 +366,9 @@ def test_cursor_rule_with_always_apply_true_is_not_selection_checked(tmp_path):
         "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: true\n---\n\nWrite clear code.\n",
     )
     assert not any(finding.pattern_id == "H1" for finding in result.structural_findings)
+
+
+def test_cursor_description_does_not_use_agent_skill_length_limit(tmp_path):
+    description = "Use this rule when editing Python files. " * 30
+    result = scan(tmp_path, ".cursor/rules/style.mdc", f"---\ndescription: {description}\n---\n\nBody.\n")
+    assert not any(f.code == "H1.7" for f in result.structural_findings)

@@ -1697,7 +1697,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     # create `.vscode/mcp.json` is not an instruction pointing at a missing file.
     if (
         config.skill is None
-        and config.rule_description is None
+        and not config.project_cursor_rule
         and source.name not in _AGENT_DOCUMENT_NAMES
         and not source.name.endswith(".instructions.md")
     ):

@@ -233,7 +233,6 @@ def _is_selection_metadata_path(source_file: str) -> bool:
     - ``SKILL.md`` in any directory.
     - ``.claude/agents/<name>.md``: direct children only, not subdirectories.
     - ``.claude/commands/**/*.md``: at any depth.
-    - ``.cursor/rules/<name>.mdc``: direct children only.
     """
     path = Path(source_file)
     if path.name == "SKILL.md":
@@ -247,11 +246,9 @@ def _is_selection_metadata_path(source_file: str) -> bool:
     # namespaced command (commands/frontend/component.md -> /frontend:component);
     # its docs list no carve-out for asset folders, so commands/review/assets/x.md
     # is /review:assets:x. https://code.claude.com/docs/en/slash-commands
-    if path.suffix.lower() == ".md" and any(
+    return path.suffix.lower() == ".md" and any(
         parts[index:index + 2] == (".claude", "commands") for index in range(len(parts) - 2)
-    ):
-        return True
-    return path.suffix.lower() == ".mdc" and parts[-3:-1] == (".cursor", "rules")
+    )
 
 
 def _is_cursor_rule_path(source_file: str) -> bool:
@@ -314,6 +311,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     skill = None
     rule = None
     rule_always_applies = False
+    project_cursor_rule = False
     offset = 0
 
     match = _FRONT_MATTER.match(text)
@@ -341,8 +339,9 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 rule_always_applies = isinstance(value, yaml.ScalarNode) and value.value.lower() == "true"
             selection_source = source_file if selection_path is None else str(selection_path)
             if cursor_rule:
+                project_cursor_rule = Path(selection_source).parts[-3:-1] == (".cursor", "rules")
                 # Rule collections outside the project layout also carry
-                # selection prose, without the skill metadata checks.
+                # selection prose, without project-rule H1 checks.
                 rule = _skill_meta(meta, match.group(1), source_file)
             elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
@@ -366,6 +365,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     )
     config.rule_description = rule
     config.rule_always_applies = rule_always_applies
+    config.project_cursor_rule = project_cursor_rule
     return config
 
 
@@ -379,7 +379,6 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
     name = meta.get("name")
     description = meta.get("description")
     path = Path(source_file)
-    always_apply = meta.get("alwaysApply")
     return SkillMeta(
         name=name if isinstance(name, str) else "",
         description=description if isinstance(description, str) else "",
@@ -388,7 +387,6 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
         name_line=line_of("name"),
         description_line=line_of("description"),
         dir_name=path.parent.name if path.name == "SKILL.md" else "",
-        always_apply=always_apply if isinstance(always_apply, bool) else None,
     )
 
 

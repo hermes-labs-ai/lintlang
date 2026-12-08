@@ -453,7 +453,8 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     ones: ``name`` at most 64 characters of lowercase letters, digits and
     hyphens; ``description`` non-empty and at most 1024 characters.
     """
-    skill = config.skill
+    cursor_rule = config.project_cursor_rule
+    skill = config.rule_description if cursor_rule else config.skill
     if skill is None or config.rule_always_applies:
         return []
     findings: list[Finding] = []
@@ -475,7 +476,6 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         )
 
     source = Path(config.source_file)
-    cursor_rule = source.suffix.lower() == ".mdc"
     # An unnamed command or sub-agent is called after its file by the host.
     label = skill.name or skill.dir_name or source.stem or "this file"
     subject = f"Cursor rule '{source.name}'" if cursor_rule else f"Skill '{label}'"
@@ -490,7 +490,11 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         add(
             "H1.1", Severity.HIGH, "description", skill.description_line,
             f"{subject} has front matter but no description. {selection}",
-            f"Add a 'description:' that says what the {target} does AND when to use it.",
+            (
+                "Add a 'description:' that says what the rule governs and when the agent should apply it."
+                if cursor_rule
+                else "Add a 'description:' that says what the skill does AND when to use it."
+            ),
         )
     else:
         if not cursor_rule and len(description) > _SKILL_DESCRIPTION_LIMIT:
@@ -513,7 +517,11 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             add(
                 "H1.2", Severity.MEDIUM, "description", skill.description_line,
                 f"{subject} has a very short description ({len(description)} chars): \"{description}\"",
-                f"Say what the {target} does and the situations that should trigger it.",
+                (
+                    "Say what the rule governs and when the agent should apply this rule."
+                    if cursor_rule
+                    else "Say what the skill does and the situations that should trigger it."
+                ),
                 evidence=description,
             )
         elif not _SKILL_TRIGGER.search(description):
@@ -561,75 +569,9 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     return findings
 
 
-def _detect_cursor_rule_metadata(config: AgentConfig) -> list[Finding]:
-    rule = config.rule_description
-    if rule is None or config.rule_always_applies:
-        return []
-
-    source_parts = Path(config.source_file).as_posix().replace("\\", "/").split("/")
-    try:
-        rules_index = source_parts.index(".cursor")
-    except ValueError:
-        return []
-    if rules_index + 1 >= len(source_parts) or source_parts[rules_index + 1] != "rules":
-        return []
-    if "assets" in source_parts[rules_index + 2:-1]:
-        return []
-
-    findings: list[Finding] = []
-
-    def add(sub_id: str, severity: Severity, description: str, suggestion: str) -> None:
-        findings.append(
-            Finding(
-                pattern_id="H1",
-                sub_id=sub_id,
-                pattern_name="Tool Description Ambiguity",
-                severity=severity,
-                location="frontmatter.description",
-                description=description,
-                suggestion=suggestion,
-                evidence=rule.description if sub_id in {"H1.2", "H1.7", "H1.8"} else "",
-                source_region=SourceRegion(max(rule.description_line, 1), max(rule.description_line, 1)),
-            )
-        )
-
-    label = Path(config.source_file).name or "this file"
-    description = rule.description.strip()
-    if not description:
-        add(
-            "H1.1",
-            Severity.HIGH,
-            f"Cursor rule '{label}' has front matter but no description.",
-            "Add a 'description:' that says what this rule governs and when the agent should apply it.",
-        )
-    else:
-        if len(description) > _SKILL_DESCRIPTION_LIMIT:
-            add(
-                "H1.7",
-                Severity.HIGH,
-                f"Cursor rule '{label}' description is {len(description)} characters; Cursor rule descriptions should stay concise.",
-                "Move detail into the rule body. Keep the description focused on what the rule governs and when to apply it.",
-            )
-        if len(description) < 20:
-            add(
-                "H1.2",
-                Severity.MEDIUM,
-                f"Cursor rule '{label}' has a very short description ({len(description)} chars): \"{description}\"",
-                "Say what the rule governs and when the agent should apply this rule.",
-            )
-        elif not _SKILL_TRIGGER.search(description):
-            add(
-                "H1.8",
-                Severity.MEDIUM if len(description) < 120 else Severity.LOW,
-                f"Cursor rule '{label}' description says what the rule is but not when to apply it.",
-                "Add the trigger: describe when the agent should apply this rule.",
-            )
-    return findings
-
-
 def detect_h1(config: AgentConfig) -> list[Finding]:
     """Detect tool description ambiguity."""
-    findings: list[Finding] = _detect_skill_metadata(config) + _detect_cursor_rule_metadata(config)
+    findings: list[Finding] = _detect_skill_metadata(config)
     tools = config.tools
     if not tools:
         return findings
