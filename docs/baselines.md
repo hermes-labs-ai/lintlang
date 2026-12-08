@@ -57,6 +57,57 @@ Expanding the selected rules or severity range can reveal findings that were
 never acknowledged. Directory scans exclude the active baseline file itself;
 this does not exclude every JSON report or historical baseline in that directory.
 
+## Worked example: a refactor moves a referenced file
+
+This Git repository already has a MEDIUM finding owned by another team, so
+`lintlang scan . --fail-on review` exits 1 before any baseline exists.
+
+`AGENTS.md`:
+
+```markdown
+# AGENTS.md
+
+Instructions for coding agents working in this repository.
+
+## Releases
+
+- Follow `docs/release/checklist.md` before tagging a release.
+- Run `make test` and paste the summary line into the PR description.
+- Be concise.
+
+## Issue triage
+
+The triage bot's prompt lives in `prompts/triage.txt`.
+```
+
+`prompts/triage.txt`, which reports H6 MEDIUM for its two output formats:
+
+```text
+You are the issue triage bot for this repository.
+
+Respond in JSON with keys label and reason. Format your summary in Markdown.
+```
+
+`docs/release/checklist.md` also exists. After reviewing the two findings,
+record the baseline, commit it, and gate:
+
+```bash
+lintlang scan . --write-baseline .lintlang-baseline.json
+lintlang scan . --baseline .lintlang-baseline.json --fail-on review  # exit 0
+```
+
+A later cleanup runs `git mv docs/release/checklist.md docs/releasing.md` and
+leaves `AGENTS.md` unchanged. The same gate now exits 1 on one new finding,
+while the acknowledged `Be concise` finding in that file stays suppressed:
+
+```text
+~ [MEDIUM] H4.5 AGENTS.md:7  reference:docs/release/checklist.md
+```
+
+Pointing `AGENTS.md` at `docs/releasing.md` returns the gate to exit 0. H4.5
+checks paths written as inline code or Markdown links; the same path in plain
+prose is not checked. `tests/test_baseline_worked_example.py` runs these steps.
+
 ## Apply it in GitHub CI
 
 Add the optional `baseline` input to your existing LintLang Action step:
