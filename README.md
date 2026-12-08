@@ -25,6 +25,13 @@ LintLang is a local, deterministic static linter for the instructions and tool i
 uvx lintlang scan --discover .
 ```
 
+For an opt-in cross-file check of direct, opposite requirements with identical
+actions, add `--orchestration`:
+
+```bash
+uvx lintlang scan --discover . --orchestration
+```
+
 <div align="center">
 
 <p><strong>See LintLang in action.</strong> A stylized view of the real DeerFlow finding behind <a href="https://github.com/bytedance/deer-flow/pull/5656">merged PR #5656</a>.</p>
@@ -67,7 +74,7 @@ LintLang catches problems like:
 - **Ambiguous tools** — sibling tools that overlap without a clear reason for the model to choose one over another.
 - **Missing bounds** — retries, loops, or tool use without explicit stopping or progress conditions.
 - **Schema mismatches** — missing required fields, unclear parameters, and schemas that do not communicate enough intent.
-- **Mixed output formats and missing priorities** — a prompt that names more than one output format (H6 flags any two recognized formats, even when each is scoped to a case), and long instruction lists with no stated priority order (H5). LintLang does not detect semantic contradictions between two instructions, for example "always do X" next to "never do X".
+- **Mixed output formats and missing priorities** — a prompt that names more than one output format (H6 flags any two recognized formats, even when each is scoped to a case), and long instruction lists with no stated priority order (H5). Cross-file semantic analysis is not enabled by default; opt-in `--orchestration` reports only exact opposite directives for the same action, and does not infer semantic equivalence.
 - **SKILL.md defects** — missing or invalid metadata, unclear usage criteria, and skill names that do not match their directory.
 - **Context and message errors** — stale project references, unbounded persistence, malformed roles, and broken tool-message sequences.
 - **Embedded agent logic** — supported Python prompts, literal tool definitions, and selected pipeline thresholds.
