@@ -163,3 +163,50 @@ def test_only_live_directives_conflict_with_shall_not(tmp_path, text, expected):
 
     assert errors == []
     assert len(findings) == expected
+
+
+def test_ignores_front_matter_and_preserves_body_line_numbers(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text(
+        "---\nexample: |\n  Always verify the output.\n---\n\nAlways review results.\n",
+        encoding="utf-8",
+    )
+    second.write_text("Never verify the output.\nNever review results.\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert errors == []
+    [(_, finding)] = findings
+    assert finding.source_region.start_line == 6
+    assert "review results" in finding.evidence
+
+
+def test_requires_same_case_in_the_action_text(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("Always use environment variable API_KEY.\n", encoding="utf-8")
+    second.write_text("Never use environment variable api_key.\n", encoding="utf-8")
+
+    assert detect_cross_file_conflicts(_scan_documents(first, second)) == ([], [])
+
+
+def test_baseline_matches_across_absolute_and_relative_invocations(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".git").mkdir()
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("Always verify the output.\n", encoding="utf-8")
+    second.write_text("Never verify the output.\n", encoding="utf-8")
+    options = ["scan", "--orchestration", "--format", "json"]
+    assert main([*options, "--write-baseline", "baseline.json", str(first), str(second)]) == 0
+    entries = json.loads((tmp_path / "baseline.json").read_text(encoding="utf-8"))["entries"]
+    assert len(entries) == 1
+    capsys.readouterr()
+
+    assert main([*options, "--baseline", "baseline.json", first.name, second.name]) == 0
+    assert not any(
+        finding["code"] == "O1"
+        for result in json.loads(capsys.readouterr().out)
+        for finding in result["structural_findings"]
+    )

@@ -531,7 +531,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     if args.orchestration:
         from .orchestration import detect_cross_file_conflicts
 
-        orchestration_findings, orchestration_errors = detect_cross_file_conflicts(results)
+        orchestration_findings, orchestration_errors = detect_cross_file_conflicts(
+            results, baseline_root=baseline_root,
+        )
         for key, message in orchestration_errors:
             results[key].input_error = message
         if min_sev >= severity_order["medium"]:

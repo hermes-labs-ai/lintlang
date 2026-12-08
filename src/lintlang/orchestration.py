@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import Finding, Severity, SourceRegion
-from .parsers import read_file_text
+from .parsers import parse_text, read_file_text
 
 if TYPE_CHECKING:
     from .scanner import ScanResult
@@ -62,14 +62,16 @@ def _strip_html_comments(line: str, in_comment: bool) -> tuple[str, bool]:
         in_comment = True
 
 
-def _extract_directives(text: str, source_key: str, source_path: str) -> list[_Directive]:
+def _extract_directives(
+    lines: list[str], first_line: int, source_key: str, source_path: str,
+) -> list[_Directive]:
     directives: list[_Directive] = []
     fence_char: str | None = None
     fence_width = 0
     in_comment = False
     example_depth: int | None = None
 
-    for line_number, line in enumerate(text.splitlines(), start=1):
+    for line_number, line in enumerate(lines, start=first_line):
         if fence_char is not None:
             close = _FENCE_CLOSE.match(line)
             if close is not None and close.group(1)[0] == fence_char and len(close.group(1)) >= fence_width:
@@ -109,7 +111,7 @@ def _extract_directives(text: str, source_key: str, source_path: str) -> list[_D
         if match is None:
             continue
 
-        action = " ".join(match.group("action").casefold().split()).rstrip(".!?")
+        action = " ".join(match.group("action").split()).rstrip(".!?")
         if action:
             directives.append(
                 _Directive(source_key, source_path, line_number, action, positive, stripped)
@@ -118,7 +120,7 @@ def _extract_directives(text: str, source_key: str, source_path: str) -> list[_D
 
 
 def detect_cross_file_conflicts(
-    results: Mapping[str, ScanResult],
+    results: Mapping[str, ScanResult], *, baseline_root: Path | None = None,
 ) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
     """Find explicit opposite directives with the same action across files.
 
@@ -137,7 +139,7 @@ def detect_cross_file_conflicts(
             continue
 
         path = Path(result.file)
-        if path.suffix.lower() == ".py":
+        if path.suffix.lower() not in {".md", ".markdown", ".mdc", ".txt", ".prompt"}:
             continue
         try:
             resolved = path.resolve(strict=True)
@@ -145,10 +147,16 @@ def detect_cross_file_conflicts(
                 continue
             seen_sources.add(resolved)
             text = read_file_text(path)
-        except (OSError, RuntimeError, UnicodeError) as error:
+            offset = parse_text(text, source_file=str(path)).prompt_line_offset
+            source_path = (
+                resolved.relative_to(baseline_root.resolve()).as_posix()
+                if baseline_root is not None
+                else path.as_posix()
+            )
+        except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
-        directives.extend(_extract_directives(text, key, path.as_posix()))
+        directives.extend(_extract_directives(text.splitlines()[offset:], offset + 1, key, source_path))
 
     grouped: dict[str, dict[bool, list[_Directive]]] = {}
     seen_directives: set[tuple[str, str, bool]] = set()
