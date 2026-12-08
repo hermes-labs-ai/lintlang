@@ -1,12 +1,18 @@
 {
     "default": {
-        "image": "mcr.microsoft.com/devcontainers/base@sha256:edfb983aab9c579a385dc23c57d7d3703f5ec920124d99c16204a2cac465aab4",
+        "image": "mcr.microsoft.com/devcontainers/base@sha256:06701e75787b0b948709e803f95b42cabf37607b1c308c57471d6f0252149d87",
         "features": {
             "lintlang": {}
         }
     },
     "ubuntu": {
         "image": "mcr.microsoft.com/devcontainers/base@sha256:d94c97dd9cacf183d0a6fd12a8e87b526e9e928307674ae9c94139139c0c6eae",
+        "features": {
+            "lintlang": {}
+        }
+    },
+    "ubuntu_26_04": {
+        "image": "mcr.microsoft.com/devcontainers/base@sha256:edfb983aab9c579a385dc23c57d7d3703f5ec920124d99c16204a2cac465aab4",
         "features": {
             "lintlang": {}
         }
@@ -18,7 +24,7 @@
         }
     },
     "pinned_version": {
-        "image": "mcr.microsoft.com/devcontainers/base@sha256:edfb983aab9c579a385dc23c57d7d3703f5ec920124d99c16204a2cac465aab4",
+        "image": "mcr.microsoft.com/devcontainers/base@sha256:06701e75787b0b948709e803f95b42cabf37607b1c308c57471d6f0252149d87",
         "features": {
             "lintlang": {
                 "version": "0.8.3"

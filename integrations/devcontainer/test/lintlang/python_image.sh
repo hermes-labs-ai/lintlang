@@ -8,4 +8,4 @@ check "image python3 is not the distribution interpreter" bash -c '[ "$(command 
 check "image python3 cannot import LintLang" bash -c '! python3 -c "import lintlang" 2>/dev/null'
 check "image pip does not list LintLang" bash -c '! python3 -m pip show lintlang >/dev/null 2>&1'
 
-exec "$(dirname "$0")/test.sh"
+LINTLANG_EXPECTED_OS="debian 12" exec "$(dirname "$0")/test.sh"
