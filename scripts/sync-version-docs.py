@@ -38,11 +38,14 @@ COMMAND_PIN_REPLACEMENTS = (
 
 PORTABLE_SKILL = Path("skills/lintlang/SKILL.md")
 GITLAB_COMPONENT = Path("templates/code-quality.yml")
+GITLAB_EXAMPLE = Path("examples/gitlab-code-quality.yml")
+# The GitLab component accepts only X.Y.Z pins, the form of every published
+# release. Any other version leaves both GitLab pins on the prior stable release.
+STABLE_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 COMPATIBILITY_SKILL = Path(".agents/skills/lintlang/SKILL.md")
 
 CURRENT_PIN_FILES = {
     Path("docs/baselines.md"),
-    Path("examples/gitlab-code-quality.yml"),
     Path("integrations/claude-code/README.md"),
     Path("integrations/claude-code/hooks-handlers/post-tool-use.py"),
     Path("integrations/claude-code/skills/lintlang-audit/SKILL.md"),
@@ -81,6 +84,8 @@ def synchronized(text: str, version: str) -> str:
 
 def synchronized_release_surface(path: Path, text: str, version: str) -> str:
     """Update a known current-version surface while preserving held pins."""
+    if path in {GITLAB_COMPONENT, GITLAB_EXAMPLE} and STABLE_RELEASE.fullmatch(version) is None:
+        return text
     text = synchronized(text, version)
     if path.parent == Path(".github/releases"):
         text = re.sub(
@@ -147,6 +152,7 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
 def release_surfaces(root: Path, version: str) -> list[Path]:
     relative_paths = CURRENT_PIN_FILES | JSON_VERSION_FILES | {
         GITLAB_COMPONENT,
+        GITLAB_EXAMPLE,
         Path(f".github/releases/v{version}.md"),
         Path("CITATION.cff"),
         Path("pyproject.toml"),

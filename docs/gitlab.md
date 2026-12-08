@@ -42,7 +42,7 @@ recorded in the same revision.
 | `path` | `AGENTS.md` | One file or directory, relative to the repository root |
 | `fail-on` | `fail` | `fail` blocks on HIGH or CRITICAL findings, `review` also blocks on MEDIUM, `none` only reports |
 | `baseline` | empty | A reviewed baseline file; only new findings affect the verdict |
-| `lintlang-version` | the version in that revision | An exact LintLang version, 0.8.0 or later |
+| `lintlang-version` | the version in that revision | An exact LintLang release as `X.Y.Z`, 0.8.0 or later |
 | `job-name` | `lintlang-code-quality` | A different name, to include the component more than once |
 | `stage` | `test` | The pipeline stage |
 | `image` | `python:3.11-slim` | An image with Python 3.10 or later and pip |
