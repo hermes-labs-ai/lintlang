@@ -129,6 +129,53 @@ def test_cli_orchestration_is_opt_in_and_emits_json_finding(tmp_path, capsys):
     )
 
 
+def test_cross_file_conflict_reaches_the_fail_on_review_gate(tmp_path, capsys):
+    """O1 is a medium finding, so --fail-on review blocks on it and --fail-on fail does not."""
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways verify the output.\n", encoding="utf-8")
+    second.write_text("# Instructions\n\nNever verify the output.\n", encoding="utf-8")
+    args = ["scan", str(first), str(second), "--orchestration", "--format", "json"]
+
+    assert main(args + ["--fail-on", "review"]) == 1
+    review = json.loads(capsys.readouterr().out)
+    [finding] = [
+        finding
+        for result in review
+        for finding in result["structural_findings"]
+        if finding["pattern_id"] == "O1"
+    ]
+    assert finding["code"] == "O1"
+    assert finding["severity"] == "medium"
+
+    assert main(args + ["--fail-on", "fail"]) == 0
+    failed_on_fail = json.loads(capsys.readouterr().out)
+    assert any(
+        finding["pattern_id"] == "O1"
+        for result in failed_on_fail
+        for finding in result["structural_findings"]
+    )
+
+    # Opt-in: without --orchestration the same files stay a passing review.
+    assert main(["scan", str(first), str(second), "--format", "json", "--fail-on", "review"]) == 0
+    unenabled = json.loads(capsys.readouterr().out)
+    assert not any(
+        finding["pattern_id"] == "O1"
+        for result in unenabled
+        for finding in result["structural_findings"]
+    )
+
+    # Control: matching directives produce no O1, so the gate stays green.
+    second.write_text("# Instructions\n\nAlways verify the output.\n", encoding="utf-8")
+    assert main(args + ["--fail-on", "review"]) == 0
+    matching = json.loads(capsys.readouterr().out)
+    assert not any(
+        finding["pattern_id"] == "O1"
+        for result in matching
+        for finding in result["structural_findings"]
+    )
+
+
 def test_cli_rejects_orchestration_with_stdin(tmp_path, monkeypatch, capsys):
     from io import StringIO
 
