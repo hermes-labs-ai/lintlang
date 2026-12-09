@@ -132,8 +132,10 @@ still uses.
 
 Copy the `features` entry from the [pinned Dev Container example](../integrations/devcontainer/examples/published-feature/.devcontainer/devcontainer.json)
 into your repository's `.devcontainer/devcontainer.json`, preserving its other
-entries. The digest selects the public Feature from GHCR. Its `version` option
-installs LintLang 0.9.0 from PyPI.
+entries. The HTTPS URL selects the released Feature 1.1.0 archive, which defaults
+to LintLang 0.9.0 from PyPI. Its [SHA256SUMS](https://github.com/hermes-labs-ai/lintlang/releases/download/devcontainer-v1.1.0/SHA256SUMS)
+records the archive digest. The example uses a pinned Python base image; the
+Feature installs LintLang in a separate distribution-Python virtual environment.
 
 Rebuild an existing container in your Dev Container host to apply the new
 Feature. With Docker running and the Dev Container CLI installed, run these

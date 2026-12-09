@@ -1,9 +1,7 @@
 {
-    "image": "mcr.microsoft.com/devcontainers/base@sha256:edfb983aab9c579a385dc23c57d7d3703f5ec920124d99c16204a2cac465aab4",
+    "image": "mcr.microsoft.com/devcontainers/python@sha256:810cf704128b9d4fa64dc14576335655340871e7a2c046bb08f7952549cb92c5",
     "remoteUser": "vscode",
     "features": {
-        "ghcr.io/hermes-labs-ai/lintlang/lintlang@sha256:ab554a88f77263311aa7fed4e188627f7cf5f3ba1824dac3daa2e9ce4231a83e": {
-            "version": "0.9.0"
-        }
+        "https://github.com/hermes-labs-ai/lintlang/releases/download/devcontainer-v1.1.0/devcontainer-feature-lintlang.tgz": {}
     }
 }
