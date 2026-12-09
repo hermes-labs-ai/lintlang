@@ -7,8 +7,26 @@ and suggested fixes.
 
 ## Add it to your pipeline
 
-Include the [LintLang CI/CD component](../templates/code-quality.yml) at a fixed
-revision and name the file or directory to check:
+On GitLab.com, include the published [LintLang CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci)
+and name the file or directory to check:
+
+```yaml
+include:
+  - component: gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0
+    inputs:
+      path: AGENTS.md
+      fail-on: fail
+      lintlang-version: "0.9.0"
+```
+
+Component `1.0.0` defaults to scanner `0.9.0`; these are separate version pins.
+The default stage is `test`. Include that stage in your pipeline or set the
+`stage` input to one of your existing stages, preserving existing jobs.
+
+### Pin the source file
+
+For a GitLab Self-Managed instance or a separately pinned source include, use
+the [LintLang CI/CD template](../templates/code-quality.yml) at a fixed revision:
 
 ```yaml
 include:
@@ -59,6 +77,8 @@ option for advisory checks.
 
 Both keep the reports available when the job fails. A full JSON report is also
 available as a job artifact, including scores and scan coverage details.
+Reports can contain paths and matched source evidence; apply your project's
+artifact access and retention rules.
 
 To generate a report locally, run this from your repository root:
 
