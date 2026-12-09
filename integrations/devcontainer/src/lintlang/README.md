@@ -11,23 +11,31 @@ the `lintlang` command at `/usr/local/bin/lintlang`.
 }
 ```
 
-The default package pin is LintLang `0.7.0`. Override it only with an exact
+The default package pin is LintLang `0.9.0`. Override it only with an exact
 released PyPI version:
 
 ```json
 {
   "features": {
     "ghcr.io/hermes-labs-ai/lintlang/lintlang:1": {
-      "version": "0.7.0"
+      "version": "0.9.0"
     }
   }
 }
 ```
 
+Feature 1.1.0 changed the default from LintLang `0.7.0` to `0.9.0`. A newer
+scanner can report findings that an older one did not, so set `"version"`
+explicitly when a container must keep an earlier scanner.
+
 This Feature currently supports Debian/Ubuntu base images on `amd64` and
-`arm64`. It installs Python 3.10+ and `python3-venv` through `apt-get`; Alpine,
-RPM-based images, unsupported architectures, and non-root Feature installation
-are rejected explicitly.
+`arm64`. It uses the distribution interpreter at `/usr/bin/python3` (3.10 or
+newer) and installs `python3`, `python3-venv`, or `ca-certificates` through
+`apt-get` only when they are missing. LintLang and its dependencies are
+installed from wheels into `/opt/lintlang-<version>`, so a Python or `pip`
+provided by the image or user is neither used nor modified. Alpine, RPM-based
+images, unsupported architectures, non-exact versions, and non-root Feature
+installation are rejected explicitly.
 
 After installation:
 
