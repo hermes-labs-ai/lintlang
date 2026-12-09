@@ -49,5 +49,6 @@ if __name__ == "__main__":
         check_scan(path, ["--fail-on", "fail"], 1, "FAIL", ["H2"])
         path.write_text(header + "If the lookup fails, stop and report the error.\n", encoding="utf-8")
         check_scan(path, ["--fail-on", "fail"], 0, "PASS", [])
-        path.write_text("tools: [\n", encoding="utf-8")
-        check_scan(path, ["--fail-on", "fail"], 2, "ERROR", [])
+        malformed_path = Path(directory) / "malformed.yaml"
+        malformed_path.write_text("tools: [\n", encoding="utf-8")
+        check_scan(malformed_path, ["--fail-on", "fail"], 2, "ERROR", [])
