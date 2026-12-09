@@ -11,14 +11,13 @@ Add this to your workflow's existing frontmatter:
 
 ```yaml
 imports:
-  - uses: hermes-labs-ai/lintlang/.github/workflows/shared/lintlang.md@REPLACE_WITH_REVIEWED_COMMIT
+  - uses: hermes-labs-ai/lintlang/.github/workflows/shared/lintlang.md@e1896b68a6c4f683fef93f7fb2dd142d04ebd231
     with:
       path: AGENTS.md
       fail-on: fail
 ```
 
-Replace the ref with the reviewed commit that contains the component, then
-run `gh aw compile <your-workflow>`. Commit the generated `.lock.yml` and
+Run `gh aw compile <your-workflow>`. Commit the generated `.lock.yml` and
 `.github/aw/imports/` cache together with the workflow. gh-aw records the
 resolved import commit; review the generated permissions and steps before
 running your workflow. This component adds a pre-execution Action step. It
