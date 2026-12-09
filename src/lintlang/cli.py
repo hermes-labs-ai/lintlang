@@ -269,6 +269,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     if args.dry_run and args.backup:
         print("Error: --backup cannot be combined with --dry-run.", file=sys.stderr)
         return 2
+    if args.stdin_filename and "-" not in args.files:
+        print(
+            "Error: --stdin-filename only applies to standard input; pass '-' as an input.",
+            file=sys.stderr,
+        )
+        return 2
     if args.fix:
         if (
             len(args.files) != 1
@@ -331,12 +337,6 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         print(
             "Error: '-' requires --stdin-filename <virtual-path> so the document has a "
             "deterministic parser and identity.",
-            file=sys.stderr,
-        )
-        return 2
-    if args.stdin_filename and not stdin_requests:
-        print(
-            "Error: --stdin-filename only applies to standard input; pass '-' as an input.",
             file=sys.stderr,
         )
         return 2
