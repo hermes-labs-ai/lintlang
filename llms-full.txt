@@ -573,8 +573,8 @@ no supported source line cannot satisfy GitLab's required line field: the
 report omits it, reports the count on standard error, and exits nonzero even
 in advisory mode. Input, baseline, and outside-root path failures also remain
 nonzero while stdout stays a valid array.
-The [GitLab guide](docs/gitlab.md) provides a copyable CI job and complete
-severity mapping.
+The [GitLab guide](docs/gitlab.md) provides a versioned CI/CD component
+(`templates/code-quality.yml`), a copyable CI job, and complete severity mapping.
 
 Use a report path different from every input and baseline. Shell redirection can
 truncate an input before the CLI starts; the CLI cannot undo that. The Action's

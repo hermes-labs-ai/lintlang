@@ -132,7 +132,7 @@ lintlang scan . --fail-on review
 ```
 
 LintLang also emits JSON, SARIF, and GitLab Code Quality reports for automation.
-See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md) for a copyable Code Quality job.
+See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md) for a versioned CI/CD component or a copyable Code Quality job.
 
 From a current source checkout, `lintlang scan --discover` also selects
 [Claude Code project subagents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#native-host-integrations)
