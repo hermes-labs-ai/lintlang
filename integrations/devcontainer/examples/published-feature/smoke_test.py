@@ -19,6 +19,8 @@ def check_scan(path, flags, expected_exit, expected_verdict, expected_codes):
     (report,) = json.loads(result.stdout)
     codes = [finding["code"] for finding in report["structural_findings"]]
     assert report["verdict"] == expected_verdict and codes == expected_codes, report
+    if expected_verdict == "ERROR":
+        assert report["input_error"], report
     print(f"{' '.join(flags) or 'advisory'}: {report['verdict']} {codes} (exit {result.returncode})")
 
 
@@ -51,4 +53,4 @@ if __name__ == "__main__":
         check_scan(path, ["--fail-on", "fail"], 0, "PASS", [])
         malformed_path = Path(directory) / "malformed.yaml"
         malformed_path.write_text("tools: [\n", encoding="utf-8")
-        check_scan(malformed_path, ["--fail-on", "fail"], 2, "ERROR", [])
+        check_scan(malformed_path, ["--fail-on", "fail"], 1, "ERROR", [])
