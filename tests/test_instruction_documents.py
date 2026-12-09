@@ -254,7 +254,7 @@ def test_ordinary_markdown_metadata_is_not_skill_selection(tmp_path, path, front
 
 @pytest.mark.parametrize("path", [
     "my-skill/SKILL.md", ".claude/agents/reviewer.md", ".claude/commands/review.md",
-    ".cursor/rules/style.mdc", ".claude/commands/release/deploy.md",
+    ".claude/commands/release/deploy.md",
 ])
 @pytest.mark.parametrize("front,code", [
     ("name: reviewer", "H1.1"),
@@ -334,3 +334,59 @@ def test_directory_cli_scans_cursor_rules_without_classifying_assets(tmp_path, c
     assert code in {finding["code"] for finding in results[str(tmp_path / rule)]["structural_findings"]}
     for path in controls:
         assert not any(finding["pattern_id"] == "H1" for finding in results[str(tmp_path / path)]["structural_findings"])
+
+
+def test_cursor_rule_short_description_is_labelled_as_a_rule(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nYou should maybe try to be helpful.\n",
+    )
+    (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.2"]
+    assert "Cursor rule 'style.mdc'" in finding.description
+    assert "Skill" not in finding.description
+    assert "when the agent should apply this rule" in finding.suggestion
+
+
+def test_cursor_rule_missing_description_is_labelled_as_a_rule(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nWrite clear code.\n",
+    )
+    (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.1"]
+    assert "Cursor rule 'style.mdc'" in finding.description
+    assert "when the agent should apply it" in finding.suggestion
+
+
+def test_cursor_rule_with_always_apply_true_is_not_selection_checked(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: true\n---\n\nWrite clear code.\n",
+    )
+    assert not any(finding.pattern_id == "H1" for finding in result.structural_findings)
+
+
+def test_cursor_description_does_not_use_agent_skill_length_limit(tmp_path):
+    description = "Use this rule when editing Python files. " * 30
+    result = scan(tmp_path, ".cursor/rules/style.mdc", f"---\ndescription: {description}\n---\n\nBody.\n")
+    assert not any(f.code == "H1.7" for f in result.structural_findings)
+
+
+def test_project_cursor_rule_keeps_instruction_checks_with_prompt_heading(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: Use when editing Python.\n---\n\n# Prompt\n\nRead `src/missing.py`.\n",
+    )
+    assert result.inspected["instructions"] == 1
+    assert any(f.code == "H4.5" for f in result.structural_findings)
+
+
+def test_cursor_collection_without_description_or_body_remains_uninspected(tmp_path):
+    result = scan(tmp_path, "rules/style.mdc", "---\nglobs: '*.py'\n---\n")
+    assert "skill_description" not in result.inspected
+    assert result.skipped

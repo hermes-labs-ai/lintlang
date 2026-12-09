@@ -1,0 +1,77 @@
+spec:
+  inputs:
+    path:
+      description: >-
+        File or directory to scan, relative to the repository root. The value is
+        passed to LintLang as one literal path; CI/CD variables in it are not
+        expanded.
+      default: AGENTS.md
+      regex: '^[^\x00-\x1f\x7f-][^\x00-\x1f\x7f]*$'
+    fail-on:
+      description: >-
+        Verdict that fails the job: `fail` (any CRITICAL or HIGH finding),
+        `review` (any MEDIUM or higher finding), or `none` (report findings
+        without failing on them). Input errors always fail the job.
+      options: ['fail', 'review', 'none']
+      default: fail
+    baseline:
+      description: >-
+        Optional reviewed baseline file, relative to the repository root. Only
+        findings it does not acknowledge affect the verdict.
+      default: ''
+      regex: '^([^\x00-\x1f\x7f-][^\x00-\x1f\x7f]*)?$'
+    lintlang-version:
+      description: Exact LintLang release installed from PyPI, as X.Y.Z (0.8.0 or later).
+      default: '0.9.0'
+      regex: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    job-name:
+      description: Job name. Set a different name to include the component more than once.
+      default: lintlang-code-quality
+      regex: '^[A-Za-z0-9][A-Za-z0-9 _/:-]*$'
+    stage:
+      description: Pipeline stage for the job.
+      default: test
+    image:
+      description: Container image that provides Python 3.10 or later with pip.
+      default: python:3.11-slim
+---
+$[[ inputs.job-name ]]:
+  image: $[[ inputs.image ]]
+  stage: $[[ inputs.stage ]]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  variables:
+    # Free-form inputs reach the shell only as literal variables, never as script text.
+    LINTLANG_SCAN_PATH:
+      value: $[[ inputs.path ]]
+      expand: false
+    LINTLANG_SCAN_BASELINE:
+      value: $[[ inputs.baseline ]]
+      expand: false
+  before_script:
+    - python -m pip install --disable-pip-version-check lintlang==$[[ inputs.lintlang-version ]]
+  script:
+    - |
+      set --
+      if [ "$[[ inputs.fail-on ]]" != none ]; then set -- --fail-on "$[[ inputs.fail-on ]]"; fi
+      if [ -n "$LINTLANG_SCAN_BASELINE" ]; then set -- "$@" --baseline "$LINTLANG_SCAN_BASELINE"; fi
+      # Write reports outside the checkout so a directory scan never reads them.
+      lintlang_reports="$(mktemp -d)"
+      set +e
+      lintlang scan --format gitlab "$@" -- "$LINTLANG_SCAN_PATH" > "$lintlang_reports/gl-code-quality-report.json"
+      report_status=$?
+      lintlang scan --format json "$@" -- "$LINTLANG_SCAN_PATH" > "$lintlang_reports/lintlang-full.json"
+      full_status=$?
+      set -e
+      mv -f "$lintlang_reports/gl-code-quality-report.json" "$lintlang_reports/lintlang-full.json" .
+      rmdir "$lintlang_reports"
+      if [ "$report_status" -ne 0 ]; then exit "$report_status"; fi
+      exit "$full_status"
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+    paths:
+      - gl-code-quality-report.json
+      - lintlang-full.json
