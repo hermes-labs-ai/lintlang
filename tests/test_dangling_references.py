@@ -725,11 +725,22 @@ def test_subproject_base_does_not_resolve_an_unrelated_reference_from_a_grandpar
     assert h45(doc) == ["reference:ci/run.sh"]
 
 
-def test_variant_branch_casings_the_prose_distinguishes_still_report(tmp_path):
+@pytest.fixture
+def case_sensitive_tmp_path(tmp_path: Path) -> Path:
+    probe = tmp_path / "CASE_SENSITIVITY_PROBE"
+    probe.touch()
+    case_insensitive = probe.with_name(probe.name.lower()).exists()
+    probe.unlink()
+    if case_insensitive:
+        pytest.skip("requires a case-sensitive filesystem")
+    return tmp_path
+
+
+def test_variant_branch_casings_the_prose_distinguishes_still_report(case_sensitive_tmp_path):
     # F5/P6: the document itself assigns the two casings different roles
     # (the one to edit vs the legacy uppercase copy), so they are not
     # interchangeable host spellings of one file.
-    repo = tmp_path.resolve()
+    repo = case_sensitive_tmp_path.resolve()
     (repo / ".git").mkdir()
     write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
     doc = write(
@@ -740,13 +751,13 @@ def test_variant_branch_casings_the_prose_distinguishes_still_report(tmp_path):
     assert h45(doc) == ["reference:.github/pull_request_template.md"]
 
 
-def test_variant_branch_rendered_counterpart_still_report(tmp_path):
+def test_variant_branch_rendered_counterpart_still_report(case_sensitive_tmp_path):
     # F5/V9: the distinction is functional, not lexical - the uppercase
     # file is a rendered artifact the reader must not edit, so no casing
     # vocabulary appears. Co-listing alone is not equivalence: with the
     # default inverted, a mention line that predicates anything about
     # one spelling's file defeats the variant class.
-    repo = tmp_path.resolve()
+    repo = case_sensitive_tmp_path.resolve()
     (repo / ".git").mkdir()
     write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
     doc = write(
@@ -757,12 +768,12 @@ def test_variant_branch_rendered_counterpart_still_report(tmp_path):
     assert h45(doc) == ["reference:.github/pull_request_template.md"]
 
 
-def test_variant_branch_separate_file_other_owner_still_report(tmp_path):
+def test_variant_branch_separate_file_other_owner_still_report(case_sensitive_tmp_path):
     # F5/V10: the uppercase file is a separate file with its own owner.
     # As in V9, nothing names a casing; the mention line predicates the
     # file (separateness, ownership), which is a distinction, not an
     # offer of an alternative spelling.
-    repo = tmp_path.resolve()
+    repo = case_sensitive_tmp_path.resolve()
     (repo / ".git").mkdir()
     write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
     doc = write(
