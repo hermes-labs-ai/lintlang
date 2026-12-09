@@ -261,3 +261,9 @@ to those jobs. Leave unrelated workflows and repository instructions intact.
 
 Related: [integrations](integrations.md), [baselines](baselines.md),
 [technical reference](../llms-full.txt), [README](../README.md).
+
+## GitHub Agentic Workflows
+
+Use the [importable gh-aw component](../examples/gh-aw/README.md) to add the
+released LintLang check before agent execution. Its default is advisory;
+callers can explicitly opt into a failing verdict threshold.
