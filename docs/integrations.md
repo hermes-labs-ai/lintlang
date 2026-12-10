@@ -23,6 +23,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
+| QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub, and LintLang 0.9.0 on the agent's command PATH | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
 | MegaLinter | Existing MegaLinter run | External descriptor and `AI_LINTLANG` enabled | FAIL blocks; REVIEW is advisory | [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) |
@@ -352,6 +353,41 @@ Use the exec result to confirm that a scan ran before relying on the reply.
 [openclaw-exec-approvals]: https://github.com/openclaw/openclaw/blob/v2026.12.2/docs/tools/exec-approvals.md
 [openclaw-unclear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/unclear.json
 [openclaw-clear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/clear.json
+
+## QwenPaw
+
+In QwenPaw 2.3.0.post1, open **Settings → Skill Pool → Add Skill → Browse
+Market**. Select **ClawHub**, search for `lint agent instructions`, and review
+the [LintLang skill published by `roli-lpci`](https://clawhub.ai/roli-lpci/skills/lintlang).
+Check that the **Install URL** ends in `/roli-lpci/skills/lintlang`, then choose
+**Save** to add it to the pool. You can also use these native CLI commands.
+
+```bash
+qwenpaw skills install https://clawhub.ai/roli-lpci/skills/lintlang --pool
+qwenpaw skills info LintLang --pool
+```
+
+In the pool, choose **Broadcast to Agents**. Select **LintLang**, select only
+the intended workspace, and confirm. In that workspace, confirm **Installed
+from → ClawHub** in the skill details.
+
+Install the CLI separately in the Python environment on the agent's command
+PATH.
+
+```bash
+python -m pip install 'lintlang==0.9.0'
+lintlang --version
+```
+
+Expect `lintlang 0.9.0`. In the selected workspace, send this prompt using
+your YAML tool definition's path.
+
+> Audit `path/to/tools.yaml` with LintLang. Report the structural verdict and
+> any finding codes.
+
+The skill runs
+`lintlang scan --format json -- path/to/tools.yaml`. Review the JSON verdict
+and findings before deciding whether to edit the file.
 
 ## Hermes Agent
 
