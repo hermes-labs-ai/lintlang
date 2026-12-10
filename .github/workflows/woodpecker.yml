@@ -1,0 +1,73 @@
+name: Woodpecker plugin
+
+on:
+  pull_request:
+    paths:
+      - integrations/woodpecker/**
+      - .github/workflows/woodpecker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Woodpecker (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            cli-sha256: 47b14c4fe14ade8555519c7b4b8948922d89e4baeb7b23ae7c504e520094f239
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            cli-sha256: 7f44010b207c0c7154c00041cf0a0ae6fc35941fa0a5193e4934b7d3b795df2d
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and check with Woodpecker CLI
+        env:
+          ARCH: ${{ matrix.arch }}
+          CLI_SHA256: ${{ matrix.cli-sha256 }}
+        shell: bash
+        run: |
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          archive="woodpecker-cli_linux_${ARCH}.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/woodpecker-ci/woodpecker/releases/download/v3.21.0/$archive" \
+            -o "$temp/$archive"
+          printf '%s  %s\n' "$CLI_SHA256" "$temp/$archive" | sha256sum --check
+          tar -xzf "$temp/$archive" -C "$temp" woodpecker-cli
+
+          awk '/^```yaml$/{show=1;next} /^```$/{show=0} show' \
+            integrations/woodpecker/docs.md > "$temp/catalog-example.yml"
+          "$temp/woodpecker-cli" lint "$temp/catalog-example.yml"
+          docker build --tag lintlang-woodpecker:ci integrations/woodpecker
+          sed 's|ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.0|lintlang-woodpecker:ci|' \
+            "$temp/catalog-example.yml" > "$temp/pipeline.yml"
+
+          mkdir -p "$temp"/{pass,review/docs,fail,empty}
+          printf '%s\n' '# Instructions' '' \
+            'Return a JSON object with one string field named status.' > "$temp/pass/AGENTS.md"
+          printf '%s\n' '---' 'name: release-notes' \
+            'description: Summarize release notes when a new version is tagged.' '---' \
+            '# Release notes' '' "Use the format in \`docs/guide.md\`." > "$temp/review/SKILL.md"
+          printf '%s\n' '---' 'name: release-notes' 'description:' '---' \
+            '# Release notes' > "$temp/fail/SKILL.md"
+
+          for item in 'pass:0:PASS — 0 findings' 'review:1:H4.5' 'fail:1:H1.1' 'empty:1:No files were inspected'; do
+            IFS=: read -r example expected finding <<< "$item"
+            code=0
+            docker run --rm --read-only --network none \
+              --volume "$temp/$example:/workspace:ro" lintlang-woodpecker:ci \
+              > "$temp/result.log" 2>&1 || code=$?
+            cat "$temp/result.log"
+            test "$code" -eq "$expected"
+            grep --fixed-strings "$finding" "$temp/result.log"
+          done
+
+          "$temp/woodpecker-cli" exec --backend-engine docker --local \
+            --pipeline-event push --repo-path "$temp/pass" "$temp/pipeline.yml" \
+            2>&1 | tee "$temp/woodpecker.log"
+          grep --fixed-strings 'PASS — 0 findings' "$temp/woodpecker.log"
