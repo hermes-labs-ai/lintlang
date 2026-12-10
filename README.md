@@ -193,7 +193,7 @@ LintLang works with GitHub Actions, GitHub Code Scanning, pre-commit, Claude Cod
 
 To try the CLI in your browser, [open the LintLang Codespaces setup](https://codespaces.new/hermes-labs-ai/lintlang?devcontainer_path=.devcontainer%2Flintlang%2Fdevcontainer.json).
 
-Use the [LintLang audit panel for Herdr](integrations/herdr/README.md) to check your current Git checkout’s `AGENTS.md`.
+Use the [LintLang audit panel for Herdr](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/herdr/README.md) to check your current Git checkout’s `AGENTS.md`.
 
 See the [integration guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md) for setup and compatibility.
 
