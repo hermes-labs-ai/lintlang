@@ -191,6 +191,8 @@ What we don't publish yet: accuracy and false-positive rates on real-world proje
 
 LintLang works with GitHub Actions, GitHub Code Scanning, pre-commit, Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI, Pi, OpenCode, Hermes Agent, and MegaLinter.
 
+To try the CLI in your browser, [open the LintLang Codespaces setup](https://codespaces.new/hermes-labs-ai/lintlang?devcontainer_path=.devcontainer%2Flintlang%2Fdevcontainer.json).
+
 See the [integration guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md) for setup and compatibility.
 
 LintLang does not run models, observe runtime tool choices, or establish that an agent is production-safe. A clean scan means only that the selected static checks found no covered defects in the recognized content.

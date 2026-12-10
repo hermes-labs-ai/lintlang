@@ -26,3 +26,13 @@ def test_release_integration_defaults_do_not_regress():
         assert f"hermes-labs-ai/lintlang@{ACTION_SHA} # v0.9.0" in workflow
         assert "hermes-labs-ai/lintlang@175a9a19414aff9a1752d3b9850d6cf58d59fb32" not in workflow
         assert "hermes-labs-ai/lintlang@58e66871531eb585869336189d07b4334e963a5f" not in workflow
+
+
+def test_codespaces_configuration_uses_the_published_feature_example():
+    codespaces = json.loads((ROOT / ".devcontainer/lintlang/devcontainer.json").read_text())
+    example = json.loads(
+        (FEATURE / "examples/published-feature/.devcontainer/devcontainer.json").read_text()
+    )
+
+    for key in ("features", "image", "remoteUser"):
+        assert codespaces[key] == example[key]
