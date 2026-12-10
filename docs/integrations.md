@@ -9,6 +9,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 
 | Integration/workflow | Trigger | Prerequisite | Advisory or blocking | Setup and limits |
 | --- | --- | --- | --- | --- |
+| Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
 | GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Advisory by default; opt-in finding threshold | [Advisory GitHub check](github.md#try-one-advisory-check) |
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
 | GitLab Code Quality | Merge request and default-branch CI job from a versioned component or copied job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
@@ -32,6 +33,30 @@ The scanner makes no model or network calls during a scan, but installation can
 download dependencies and host applications retain their own provider/network
 behavior. Diagnostics returned to a host are not a promise that source-derived
 text never leaves that host.
+
+## Skill authoring
+
+Validate the skill folder first, then optionally scan its instructions. In a
+Python environment for authoring tools, install the versions used here:
+
+```bash
+python -m pip install "skills-ref==0.1.1" "lintlang==0.9.0"
+skill_dir=path/to/your-skill
+agentskills validate "$skill_dir" && lintlang scan "$skill_dir/SKILL.md"
+```
+
+The released `skills-ref` 0.1.1 package provides the `agentskills` command.
+It checks the skill's metadata and folder name. A failed validation stops
+the sequence. Pick the validator you already use if one is in place.
+
+In a word-count skill, `Retry until success.` passed structural validation
+and produced LintLang's H2 finding. Replacing that line with `Retry at most
+three times. Stop after three failed attempts and return the error.` passed
+structural validation and cleared H2. The scan is local and advisory by
+default, so read the findings even when its exit status is zero.
+
+Use [behavioral evals](https://agentskills.io/skill-creation/evaluating-skills)
+to check what the agent actually does after all attempts fail.
 
 ## GitHub CI and Code Scanning
 
