@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft4Validator
 
+from lintlang.cli import main
 from lintlang.patterns import Finding, Severity, SourceRegion
 from lintlang.sarif import (
     SARIF_SCHEMA_URI,
@@ -271,6 +273,45 @@ def test_ast_provenance_carries_separate_p1_p2_and_extracted_h_regions(tmp_path)
         == {"startLine": 2, "endLine": 6}
         for result in by_rule["H6"]
     )
+
+
+@pytest.mark.parametrize("spelling", ["relative", "absolute"])
+def test_stdin_scan_keeps_the_real_file_sarif_source_identity(tmp_path, monkeypatch, capsys, spelling):
+    repository = tmp_path / "repo with caf\N{LATIN SMALL LETTER E WITH ACUTE}"
+    source = repository / "generated prompts" / "pipel\N{LATIN SMALL LETTER I WITH DIAERESIS}ne.py"
+    source.parent.mkdir(parents=True)
+    (repository / ".git").mkdir()
+    monkeypatch.chdir(repository)
+    text = "CONFIDENCE_THRESHOLD = 0.75\n"
+    source.write_text(text, encoding="utf-8")
+    virtual = str(source) if spelling == "absolute" else str(source.relative_to(repository))
+    args = ["--format", "sarif", "--fail-on", "review"]
+    validator = Draft4Validator(json.loads(SCHEMA_PATH.read_bytes()))
+
+    file_exit = main(["scan", virtual, *args])
+    from_file = capsys.readouterr().out
+
+    source.unlink()
+    source.parent.rmdir()
+    assert not source.parent.exists()
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8"))
+    stdin_exit = main(["scan", "-", "--stdin-filename", virtual, *args])
+    from_stdin = capsys.readouterr().out
+
+    assert file_exit == stdin_exit == 1
+    identities = []
+    for rendered in (from_file, from_stdin):
+        assert str(tmp_path) not in rendered
+        document = json.loads(rendered)
+        validator.validate(document)
+        run = document["runs"][0]
+        assert run["invocations"][0]["executionSuccessful"] is True
+        [result] = run["results"]
+        location = result["locations"][0]["physicalLocation"]
+        identities.append((result["ruleId"], location["artifactLocation"], location.get("region")))
+    expected = ("P1", {"uri": "generated%20prompts/pipel%C3%AFne.py"}, {"startLine": 1})
+    assert identities == [expected, expected]
+    assert from_stdin == from_file
 
 
 @pytest.mark.parametrize(
