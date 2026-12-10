@@ -24,6 +24,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub, and LintLang 0.9.0 on the agent's command PATH | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
+| Herdr | Open an audit popup in a Git checkout | Herdr 0.9.5 and LintLang 0.9.0 on the server's PATH | Advisory findings for root `AGENTS.md` | [Herdr plugin](../integrations/herdr/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
 | MegaLinter | Existing MegaLinter run | External descriptor and `AI_LINTLANG` enabled | FAIL blocks; REVIEW is advisory | [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) |
 

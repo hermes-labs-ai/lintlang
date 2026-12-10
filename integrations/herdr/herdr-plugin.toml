@@ -1,0 +1,14 @@
+id = "hermes-labs.lintlang"
+name = "LintLang instruction audit"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Review AGENTS.md in the current Git checkout with local static checks."
+platforms = ["linux", "macos"]
+
+[[panes]]
+id = "audit"
+title = "Audit repository AGENTS.md"
+placement = "popup"
+width = "90%"
+height = "85%"
+command = ["python3", "-I", "scan.py"]
