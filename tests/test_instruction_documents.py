@@ -434,4 +434,3 @@ def test_skill_consistency_reminder_after_explicit_heading_rules_is_not_flagged(
     assert len(results) == 1
     assert results[0]["ruleId"] == "H5"
     assert results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "unscoped/SKILL.md"
-

@@ -2135,8 +2135,8 @@ VAGUE_QUALIFIERS = [
 ]
 
 _BE_CONSISTENT_MATCH = re.compile(r"be\s+consistent\Z", re.IGNORECASE)
-_CONSISTENCY_REMINDER_TAIL = re.compile(
-    r"(?:\s+(?:within|across|throughout|in|on|per)\s+[^.!?;,\n]+)?\s*(?:[.!?;]|\n|\Z)",
+_CONSISTENCY_REMINDER_SCOPE = re.compile(
+    r"\s+(?:within|across|throughout|in|on|per)\s+([^.!?;,]+?)\s*(?:[.!?;]|\Z)",
     re.IGNORECASE,
 )
 _MD_BLOCK_BREAK_LINE = re.compile(
@@ -2155,13 +2155,50 @@ _EXPLICIT_EXAMPLE_SIGNAL = re.compile(
     rf"|\(\s*(?:(?:e\.g\.|for\s+example)[,:\s]+)?{_EXAMPLE_LITERAL}",
     re.IGNORECASE,
 )
+_RULE_VERB = (
+    r"(?:use|prefer|write|format|capitalize|spell|render|name|keep|set|follow|apply|put|place|wrap|quote|prefix|suffix)"
+)
 _PRESCRIPTIVE_PROCEDURE_SIGNAL = re.compile(
-    r"(?:^\s*|[.!?;]\s+)(?:use|prefer|write|format|capitalize|spell|render|name|keep|set|follow|apply|put|place|wrap|quote|prefix|suffix)\b"
-    r"|\b(?:must|should|always)\s+(?!not\b|never\b|avoid\b)\w+"
-    r"|\b(?:title|sentence|upper|lower|camel|pascal|snake|kebab)\s+case\s+for\b"
-    r"|`[^`\n]+`\s+for\s+\w+",
+    rf"(?:^\s*|[.!?;]\s+)(?:{_RULE_VERB}\b"
+    r"|(?:title|sentence|upper|lower|camel|pascal|snake|kebab)\s+case\s+for\b"
+    r"|`[^`\n]+`\s+for\s+\w+)"
+    rf"|\b(?:must|should|always)\s+{_RULE_VERB}\b",
     re.IGNORECASE,
 )
+_SENTENCE_STOP_CANDIDATE = re.compile(r"[.!?](?=\s|\Z)")
+_ABBREV_BEFORE_DOT = re.compile(r"(?:^|[\s(])(?:e\.g|i\.e)\Z", re.IGNORECASE)
+_SCOPE_STOPWORDS = frozenset({
+    "a", "an", "the", "each", "every", "one", "this", "that", "these", "those",
+    "same", "single", "all", "any", "your", "our", "its", "their", "given",
+})
+_PROSE_SCOPE_CONTAINERS = frozenset({
+    "page", "document", "doc", "article", "section", "file", "guide", "heading", "title", "label",
+})
+_CODE_SCOPE_CONTAINERS = frozenset({
+    "package", "module", "file", "codebase", "repo", "repository", "project", "directory",
+})
+_PROSE_STYLE_RULE_SIGNAL = re.compile(
+    r"\b(?:(?:title|sentence|upper|lower)\s+case|capitaliz\w*|headings?|titles?|labels?|"
+    r"phrases?|punctuation|terminology|acronyms?|markdown|spelling|prose|docs?)\b",
+    re.IGNORECASE,
+)
+_CODE_STYLE_RULE_SIGNAL = re.compile(
+    r"\b(?:snake_case|camelCase|PascalCase|kebab-case|(?:camel|pascal|snake|kebab)\s+case)\b"
+    r"|`[^`\n]+`\s+for\s+(?:[\w-]+\s+){0,2}(?:names?|identifiers?|symbols?|modules?|functions?|classes?|variables?|files?)\b",
+    re.IGNORECASE,
+)
+
+
+def _stem_scope_word(word: str) -> str:
+    """Normalize common English plurals for exact scope-to-rule token binding."""
+    w = word.lower()
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 4 and w.endswith(("ses", "xes", "zes", "ches", "shes")):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
 
 
 def _paragraph_prefix_start_before(prompt: str, pos: int) -> int | None:
@@ -2193,6 +2230,37 @@ def _paragraph_prefix_start_before(prompt: str, pos: int) -> int | None:
     return block_start
 
 
+def _consistency_reminder_scope(prompt: str, pos: int) -> str | None:
+    """Return the scope phrase that ends the reminder at ``pos``, following hard-wrapped lines."""
+    first, *rest = prompt[pos:].split("\n")
+    lines = [first]
+    for line in rest:
+        if not line.strip() or _MD_BLOCK_BREAK_LINE.match(line) or _MD_LIST_ITEM_MARKER.match(line):
+            break
+        lines.append(line)
+    tail = _CONSISTENCY_REMINDER_SCOPE.match(" ".join(lines))
+    return tail.group(1) if tail is not None else None
+
+
+def _last_sentence_span(prompt: str, scope: ScopeAnalysis, start: int, end: int) -> tuple[int, int]:
+    """Return the ``(sent_start, end)`` span of the sentence immediately ending before ``end``."""
+    trimmed_end = end
+    while trimmed_end > start and prompt[trimmed_end - 1].isspace():
+        trimmed_end -= 1
+    search_end = trimmed_end - 1 if trimmed_end > start and prompt[trimmed_end - 1] in ".!?;" else trimmed_end
+
+    sent_start = start
+    for stop in _SENTENCE_STOP_CANDIDATE.finditer(prompt, start, search_end):
+        if not scope.is_direct(stop.start(), stop.end()):
+            continue
+        if stop.group() == "." and _ABBREV_BEFORE_DOT.search(prompt[max(start, stop.start() - 4) : stop.start()]):
+            continue
+        sent_start = stop.end()
+    while sent_start < end and prompt[sent_start].isspace():
+        sent_start += 1
+    return sent_start, end
+
+
 def _span_has_live_procedure_scope(scope: ScopeAnalysis, start: int, end: int) -> bool:
     """Require operative DIRECT text (allowing inline CODE conventions) with fail-closed scope."""
     if scope.unavailable_reason is not None or not (0 <= start < end <= len(scope.scopes)):
@@ -2203,20 +2271,69 @@ def _span_has_live_procedure_scope(scope: ScopeAnalysis, start: int, end: int) -
     )
 
 
-def _is_scoped_consistency_reminder(prompt: str, scope: ScopeAnalysis, match: re.Match[str]) -> bool:
-    """Return whether ``be consistent`` is a reminder after explicit rules and examples.
+def _sentence_has_live_rule_and_example(prompt: str, scope: ScopeAnalysis, sent_start: int, sent_end: int) -> bool:
+    """Return whether one sentence carries both a live prescriptive rule and a live example."""
+    sent_text = prompt[sent_start:sent_end]
+    if not sent_text.strip() or sent_text.rstrip().endswith("?"):
+        return False
 
-    Bounded to a standalone consistency reminder sentence (optionally scoped
-    with ``within``/``across``/``throughout``/``in``/``on``/``per``) when
-    earlier live sentences in the same paragraph or list item already define
-    the procedure and give concrete quoted or inline-code examples. Fails
-    closed toward reporting when scope classification is unavailable.
+    has_live_example = any(
+        scope.is_direct(sent_start + example.start(), sent_start + example.start() + 1)
+        for example in _EXPLICIT_EXAMPLE_SIGNAL.finditer(sent_text)
+    )
+    if not has_live_example:
+        return False
+
+    # Replacing "*" with spaces preserves exact 1-to-1 character offsets into `prompt`.
+    unemphasized = sent_text.replace("*", " ")
+    for proc in _PRESCRIPTIVE_PROCEDURE_SIGNAL.finditer(unemphasized):
+        proc_start = proc.start()
+        proc_end = proc.end()
+        while proc_start < proc_end and unemphasized[proc_start] in " \t\n.!?;":
+            proc_start += 1
+        if _span_has_live_procedure_scope(scope, sent_start + proc_start, sent_start + proc_end):
+            return True
+    return False
+
+
+def _reminder_scope_binds_to_rule(scope_phrase: str, rule_text: str, live_rule_text: str) -> bool:
+    """Verify every content word in a reminder scope maps to the rule's subject or domain.
+
+    ``live_rule_text`` is ``rule_text`` without its quoted or code spans: an
+    example literal illustrates the rule, so its words do not name the subject.
+    """
+    raw_words = re.findall(r"[A-Za-z0-9]+", scope_phrase.lower())
+    scope_tokens = [_stem_scope_word(w) for w in raw_words if w not in _SCOPE_STOPWORDS and len(w) >= 2]
+    if not scope_tokens:
+        return False
+
+    rule_stems = {_stem_scope_word(w) for w in re.findall(r"[A-Za-z0-9]+", live_rule_text.lower()) if len(w) >= 2}
+    allowed_containers: set[str] = set()
+    if _PROSE_STYLE_RULE_SIGNAL.search(live_rule_text):
+        allowed_containers |= _PROSE_SCOPE_CONTAINERS
+    if _CODE_STYLE_RULE_SIGNAL.search(rule_text):
+        allowed_containers |= _CODE_SCOPE_CONTAINERS
+
+    return all(tok in rule_stems or tok in allowed_containers for tok in scope_tokens)
+
+
+def _is_scoped_consistency_reminder(prompt: str, scope: ScopeAnalysis, match: re.Match[str]) -> bool:
+    """Return whether ``be consistent`` is a reminder bound to an immediately preceding rule.
+
+    Bounded to a standalone consistency reminder sentence scoped with
+    ``within``/``across``/``throughout``/``in``/``on``/``per`` when the
+    immediately preceding live sentence in the same paragraph or list item
+    states both an explicit procedure and a concrete quoted or inline-code
+    example that applies to the reminder's scope. An unscoped reminder keeps
+    its finding. Fails closed toward reporting when scope classification is
+    unavailable.
     """
     if scope.unavailable_reason is not None:
         return False
     if not _BE_CONSISTENT_MATCH.fullmatch(match.group()):
         return False
-    if _CONSISTENCY_REMINDER_TAIL.match(prompt, match.end()) is None:
+    scope_phrase = _consistency_reminder_scope(prompt, match.end())
+    if scope_phrase is None:
         return False
 
     prefix_start = _paragraph_prefix_start_before(prompt, match.start())
@@ -2227,28 +2344,22 @@ def _is_scoped_consistency_reminder(prompt: str, scope: ScopeAnalysis, match: re
         return False
 
     topic = _LEADING_TOPIC_LABEL.match(preceding)
-    rule_start = prefix_start + (topic.end() if topic is not None else 0)
-    rule_text = prompt[rule_start : match.start()]
-    if not rule_text.strip():
+    topic_text = topic.group(0) if topic is not None else ""
+    rule_start = prefix_start + len(topic_text)
+    if not prompt[rule_start : match.start()].strip():
         return False
 
-    has_live_example = any(
-        scope.is_direct(rule_start + example.start(), rule_start + example.start() + 1)
-        for example in _EXPLICIT_EXAMPLE_SIGNAL.finditer(rule_text)
+    sent_start, sent_end = _last_sentence_span(prompt, scope, rule_start, match.start())
+    if not _sentence_has_live_rule_and_example(prompt, scope, sent_start, sent_end):
+        return False
+
+    live_rule = "".join(
+        char if scope.is_direct(index, index + 1) else " "
+        for index, char in enumerate(prompt[sent_start:sent_end], start=sent_start)
     )
-    if not has_live_example:
-        return False
-
-    # Replacing "*" with spaces preserves exact 1-to-1 character offsets into `prompt`.
-    unemphasized = rule_text.replace("*", " ")
-    for proc in _PRESCRIPTIVE_PROCEDURE_SIGNAL.finditer(unemphasized):
-        proc_start = proc.start()
-        proc_end = proc.end()
-        while proc_start < proc_end and unemphasized[proc_start] in " \t\n.!?;":
-            proc_start += 1
-        if _span_has_live_procedure_scope(scope, rule_start + proc_start, rule_start + proc_end):
-            return True
-    return False
+    return _reminder_scope_binds_to_rule(
+        scope_phrase, f"{topic_text} {prompt[sent_start:sent_end]}", f"{topic_text} {live_rule}"
+    )
 
 
 def detect_h5(config: AgentConfig) -> list[Finding]:

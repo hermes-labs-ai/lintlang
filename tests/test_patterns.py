@@ -1,6 +1,7 @@
 """Tests for H1-H7 pattern detectors."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -1562,6 +1563,25 @@ class TestH5:
                 "Prefer `snake_case` for module names (e.g., `tool_runner.py`). "
                 "Be consistent across the package."
             ),
+            (
+                'Use ISO dates for database backups such as "backup-2026-12-01.sql". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped reminder: a line break is not a sentence end.
+            (
+                'Use title case for short labels such as "Routing Modes". Be consistent within a\n'
+                "page."
+            ),
+            # The bold topic label names the subject, and the rule starts after it.
+            (
+                "- **Module names:** Use `snake_case` (e.g., `tool_runner.py`). "
+                "Be consistent across module names."
+            ),
+            # The dot of "e.g." does not end the rule sentence.
+            (
+                'Write headings in title case, e.g. "Routing Modes", every time. '
+                "Be consistent within a page."
+            ),
         ],
     )
     def test_scoped_consistency_reminder_after_explicit_rules_and_examples_is_exempt(self, prompt):
@@ -1606,6 +1626,67 @@ class TestH5:
                 'Headings should never look like "Routing Modes". '
                 "Be consistent within a page."
             ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across backup pages."
+            ),
+            (
+                'Use explicit retries such as "max_retries=3". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels. Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Keep database backups encrypted. Be consistent across database backups."
+            ),
+            # No scope: nothing says what the reminder applies to.
+            'Use title case for short labels such as "Routing Modes". Be consistent.',
+            'Use explicit retries such as "max_retries=3". Be consistent.',
+            # Words inside the example do not name the rule's subject.
+            (
+                'Use title case for short labels such as "Database Backups". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped tails are read to the end of the sentence.
+            'Use title case for short labels such as "Routing Modes". Be consistent\nand helpful.',
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across labels\nand database backups."
+            ),
+            # A modal with no procedure is not an explicit rule.
+            'The page should look nice, for example "Home". Be consistent within a page.',
+            # The rule, then the example, is quoted text rather than a live instruction.
+            (
+                'The legacy doc says "Always use title case" for labels such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for labels as "the guide (`Routing Modes`) says". '
+                "Be consistent within a page."
+            ),
+            # A question, a description, and a waiver mention a convention without requiring it.
+            'Should we use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Do pages always use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Some teams like title case for labels such as "Routing Modes". Be consistent within a page.',
+            'You don\'t need title case for labels such as "Routing Modes". Be consistent within a page.',
+            (
+                "We tried `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            # Coordinated into the rule sentence, so not a reminder sentence of its own.
+            'Use title case for labels such as "Routing Modes", and be consistent within a page.',
         ],
     )
     def test_unscoped_or_unsupported_be_consistent_still_flags(self, prompt):
@@ -1628,6 +1709,14 @@ class TestH5:
         consistent = [f for f in findings if "be consistent" in f.description.lower()]
         assert len(consistent) == 1
         assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    def test_many_consistency_reminders_in_one_paragraph_scan_in_bounded_time(self):
+        """Each reminder must not rescan the whole paragraph once per sentence."""
+        prompt = 'Use title case for short labels such as "Routing Modes". Be consistent within a page. ' * 400
+        started = time.monotonic()
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert time.monotonic() - started < 10
+        assert not any("be consistent" in f.description.lower() for f in findings)
 
 
 # ── H6: Template Format Contract Violation ─────────────────────────
