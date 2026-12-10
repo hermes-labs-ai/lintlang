@@ -269,7 +269,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     if args.dry_run and args.backup:
         print("Error: --backup cannot be combined with --dry-run.", file=sys.stderr)
         return 2
-    if args.stdin_filename and "-" not in args.files:
+    if args.stdin_filename is not None and "-" not in args.files:
         print(
             "Error: --stdin-filename only applies to standard input; pass '-' as an input.",
             file=sys.stderr,
