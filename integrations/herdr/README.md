@@ -5,8 +5,8 @@ point to instruction changes you can review before an agent reads the file.
 
 ## Install
 
-Requires Herdr 0.9.5 or later on macOS or Linux and Python 3.10 or later. Install
-LintLang 0.9.0 on the Herdr server's `PATH` first. The example uses
+Requires Herdr 0.9.5 or later on macOS or Linux, Git, and Python 3.10 or later.
+Install LintLang 0.9.0 on the Herdr server's `PATH` first. The example uses
 [`uv`](https://docs.astral.sh/uv/).
 
 ```sh
