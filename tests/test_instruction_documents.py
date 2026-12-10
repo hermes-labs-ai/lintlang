@@ -390,3 +390,48 @@ def test_cursor_collection_without_description_or_body_remains_uninspected(tmp_p
     result = scan(tmp_path, "rules/style.mdc", "---\nglobs: '*.py'\n---\n")
     assert "skill_description" not in result.inspected
     assert result.skipped
+
+
+def test_skill_consistency_reminder_after_explicit_heading_rules_is_not_flagged(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".git").mkdir()
+    bodies = {
+        "scoped": (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode". '
+            "Be consistent within a page.\n"
+        ),
+        "unscoped": "Be consistent within a page.\n",
+        "control": (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode".\n'
+        ),
+    }
+    for name, body in bodies.items():
+        skill = tmp_path / name / "SKILL.md"
+        skill.parent.mkdir()
+        skill.write_text(
+            f"---\nname: {name}\ndescription: Review a Markdown article when asked to check its headings.\n---\n\n"
+            f"# Review headings\n\n{body}",
+            encoding="utf-8",
+        )
+
+    monkeypatch.chdir(tmp_path)
+    targets = ["scoped/SKILL.md", "unscoped/SKILL.md", "control/SKILL.md"]
+    assert main(["scan", *targets, "--format", "json"]) == 0
+    rows = {item["file"]: item for item in json.loads(capsys.readouterr().out)}
+
+    assert rows["scoped/SKILL.md"]["structural_findings"] == []
+    assert rows["control/SKILL.md"]["structural_findings"] == []
+    (finding,) = rows["unscoped/SKILL.md"]["structural_findings"]
+    assert finding["code"] == "H5"
+    assert finding["severity"] == "low"
+    assert finding["line"] == 8
+    assert rows["scoped/SKILL.md"]["herm"]["score"] == rows["control/SKILL.md"]["herm"]["score"]
+
+    assert main(["scan", *targets, "--patterns", "H5", "--format", "sarif"]) == 0
+    sarif = json.loads(capsys.readouterr().out)
+    results = sarif["runs"][0]["results"]
+    assert len(results) == 1
+    assert results[0]["ruleId"] == "H5"
+    assert results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "unscoped/SKILL.md"
+

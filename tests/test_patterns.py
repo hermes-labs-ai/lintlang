@@ -1545,6 +1545,90 @@ class TestH5:
         findings = detect_h5(AgentConfig(system_prompt=_repo_text(relative_path)))
         assert not any("could be reframed positively" in f.description for f in findings), relative_path
 
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent within a page."
+            ),
+            (
+                '- **Headings.** Title Case for short label / noun-phrase headings ("Routing Behavior"); sentence\n'
+                '  case for full-phrase headings ("Choosing a checkpoint flow"). Be consistent within a page. No end\n'
+                "  punctuation."
+            ),
+            (
+                "Prefer `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+        ],
+    )
+    def test_scoped_consistency_reminder_after_explicit_rules_and_examples_is_exempt(self, prompt):
+        """HARD NEGATIVE (#262): consistency reminder after explicit rules + examples in the same paragraph."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in f.description.lower() for f in findings), prompt
+
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            "Be consistent within a page.",
+            (
+                'Use title case for short labels such as "Routing Modes".\n\n'
+                "Be consistent within a page."
+            ),
+            (
+                '- Use title case for short labels such as "Routing Modes".\n'
+                "- Be consistent within a page."
+            ),
+            "- **Headings.** Be consistent within a page.",
+            (
+                "Use title case for short labels and sentence case for full phrases. "
+                "Be consistent within a page."
+            ),
+            (
+                'Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent and helpful."
+            ),
+            (
+                'The legacy doc says "Use title case for short labels such as \'Routing Modes\'." '
+                "Be consistent within a page."
+            ),
+            (
+                "Use title case for short labels (don't, won't). "
+                "Be consistent within a page."
+            ),
+            (
+                'Headings should never look like "Routing Modes". '
+                "Be consistent within a page."
+            ),
+        ],
+    )
+    def test_unscoped_or_unsupported_be_consistent_still_flags(self, prompt):
+        """POSITIVE CONTROL (#262): standalone or unsupported 'Be consistent' keeps its LOW H5 finding."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1, prompt
+        assert consistent[0].severity == Severity.LOW
+
+    def test_exempted_consistency_reminder_does_not_suppress_later_unscoped_occurrence(self):
+        """Deduplication in seen_vague must not silence a later unscoped 'Be consistent'."""
+        prompt = (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode". '
+            "Be consistent within a page.\n\n"
+            "## Style\n\n"
+            "Be consistent within a page."
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
 
 # ── H6: Template Format Contract Violation ─────────────────────────
 

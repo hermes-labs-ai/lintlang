@@ -2134,6 +2134,122 @@ VAGUE_QUALIFIERS = [
     (r"\bkeep\s+(?:it|things)\s+(?:simple|clean|tight|short)\b", "Vague qualitative instruction"),
 ]
 
+_BE_CONSISTENT_MATCH = re.compile(r"be\s+consistent\Z", re.IGNORECASE)
+_CONSISTENCY_REMINDER_TAIL = re.compile(
+    r"(?:\s+(?:within|across|throughout|in|on|per)\s+[^.!?;,\n]+)?\s*(?:[.!?;]|\n|\Z)",
+    re.IGNORECASE,
+)
+_MD_BLOCK_BREAK_LINE = re.compile(
+    r"^[ \t]{0,3}(?:#{1,6}[ \t]|(?:```|~~~)|(?:[-*_][ \t]*){3,}$|\|)"
+)
+_MD_LIST_ITEM_MARKER = re.compile(r"^[ \t]*(?:[-*+\u2022]|\d+[.)])[ \t]+")
+_LEADING_TOPIC_LABEL = re.compile(
+    r"^\s*(?:"
+    r"\*{1,2}[^*\n]{1,80}[.:]\*{1,2}"
+    r"|(?:\*{1,2}[^*\n]{1,80}\*{1,2}|_{1,2}[^_\n]{1,80}_{1,2})(?:[.:]|\s+[-\u2013\u2014])"
+    r")\s*"
+)
+_EXAMPLE_LITERAL = r'(?:"[^"\n]+"|\u201c[^\u201d\n]+\u201d|`[^`\n]+`|(?<!\w)\'[^\'\n]+\'(?!\w))'
+_EXPLICIT_EXAMPLE_SIGNAL = re.compile(
+    rf"(?:\b(?:such\s+as|for\s+example|for\s+instance)|(?<!\w)e\.g\.)[,:\s]+{_EXAMPLE_LITERAL}"
+    rf"|\(\s*(?:(?:e\.g\.|for\s+example)[,:\s]+)?{_EXAMPLE_LITERAL}",
+    re.IGNORECASE,
+)
+_PRESCRIPTIVE_PROCEDURE_SIGNAL = re.compile(
+    r"(?:^\s*|[.!?;]\s+)(?:use|prefer|write|format|capitalize|spell|render|name|keep|set|follow|apply|put|place|wrap|quote|prefix|suffix)\b"
+    r"|\b(?:must|should|always)\s+(?!not\b|never\b|avoid\b)\w+"
+    r"|\b(?:title|sentence|upper|lower|camel|pascal|snake|kebab)\s+case\s+for\b"
+    r"|`[^`\n]+`\s+for\s+\w+",
+    re.IGNORECASE,
+)
+
+
+def _paragraph_prefix_start_before(prompt: str, pos: int) -> int | None:
+    """Return the start offset in ``prompt`` of the enclosing paragraph or list item."""
+    line_end = prompt.find("\n", pos)
+    line_start = prompt.rfind("\n", 0, pos) + 1
+    full_line = prompt[line_start : len(prompt) if line_end < 0 else line_end]
+    if _MD_BLOCK_BREAK_LINE.match(full_line):
+        return None
+
+    current_prefix = prompt[line_start:pos]
+    marker = _MD_LIST_ITEM_MARKER.match(current_prefix)
+    if marker is not None:
+        return line_start + marker.end()
+
+    block_start = line_start
+    cursor = line_start
+    while cursor > 0:
+        prev_end = cursor - 1
+        prev_start = prompt.rfind("\n", 0, prev_end) + 1
+        line = prompt[prev_start:prev_end]
+        if not line.strip() or _MD_BLOCK_BREAK_LINE.match(line):
+            break
+        prev_marker = _MD_LIST_ITEM_MARKER.match(line)
+        if prev_marker is not None:
+            return prev_start + prev_marker.end()
+        block_start = prev_start
+        cursor = prev_start
+    return block_start
+
+
+def _span_has_live_procedure_scope(scope: ScopeAnalysis, start: int, end: int) -> bool:
+    """Require operative DIRECT text (allowing inline CODE conventions) with fail-closed scope."""
+    if scope.unavailable_reason is not None or not (0 <= start < end <= len(scope.scopes)):
+        return False
+    kinds = scope.scopes[start:end]
+    return any(kind is ScopeKind.DIRECT for kind in kinds) and all(
+        kind in {ScopeKind.DIRECT, ScopeKind.CODE} for kind in kinds
+    )
+
+
+def _is_scoped_consistency_reminder(prompt: str, scope: ScopeAnalysis, match: re.Match[str]) -> bool:
+    """Return whether ``be consistent`` is a reminder after explicit rules and examples.
+
+    Bounded to a standalone consistency reminder sentence (optionally scoped
+    with ``within``/``across``/``throughout``/``in``/``on``/``per``) when
+    earlier live sentences in the same paragraph or list item already define
+    the procedure and give concrete quoted or inline-code examples. Fails
+    closed toward reporting when scope classification is unavailable.
+    """
+    if scope.unavailable_reason is not None:
+        return False
+    if not _BE_CONSISTENT_MATCH.fullmatch(match.group()):
+        return False
+    if _CONSISTENCY_REMINDER_TAIL.match(prompt, match.end()) is None:
+        return False
+
+    prefix_start = _paragraph_prefix_start_before(prompt, match.start())
+    if prefix_start is None:
+        return False
+    preceding = prompt[prefix_start : match.start()]
+    if not re.search(r"[.!?;]\s+\Z", preceding):
+        return False
+
+    topic = _LEADING_TOPIC_LABEL.match(preceding)
+    rule_start = prefix_start + (topic.end() if topic is not None else 0)
+    rule_text = prompt[rule_start : match.start()]
+    if not rule_text.strip():
+        return False
+
+    has_live_example = any(
+        scope.is_direct(rule_start + example.start(), rule_start + example.start() + 1)
+        for example in _EXPLICIT_EXAMPLE_SIGNAL.finditer(rule_text)
+    )
+    if not has_live_example:
+        return False
+
+    # Replacing "*" with spaces preserves exact 1-to-1 character offsets into `prompt`.
+    unemphasized = rule_text.replace("*", " ")
+    for proc in _PRESCRIPTIVE_PROCEDURE_SIGNAL.finditer(unemphasized):
+        proc_start = proc.start()
+        proc_end = proc.end()
+        while proc_start < proc_end and unemphasized[proc_start] in " \t\n.!?;":
+            proc_start += 1
+        if _span_has_live_procedure_scope(scope, rule_start + proc_start, rule_start + proc_end):
+            return True
+    return False
+
 
 def detect_h5(config: AgentConfig) -> list[Finding]:
     """Detect implicit instruction failures."""
@@ -2236,6 +2352,8 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
         matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
         for match in matches:
             if not _is_direct_match(scope, match.start(), match.end()):
+                continue
+            if _is_scoped_consistency_reminder(prompt, scope, match):
                 continue
             key = match.group().lower()
             if key in seen_vague:
