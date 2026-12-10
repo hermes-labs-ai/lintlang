@@ -243,14 +243,16 @@ def test_auto_fix_preserves_file_mode(tmp_path):
 
     assert path.stat().st_mode & 0o777 == 0o640
 
+
 @pytest.mark.parametrize("backup", [False, True])
-def test_cli_rejects_virtual_filename_before_fixing_disk_input(tmp_path, capsys, backup):
+@pytest.mark.parametrize("filename", ["other.md", ""])
+def test_cli_rejects_virtual_filename_before_fixing_disk_input(tmp_path, capsys, backup, filename):
     from lintlang.cli import main
 
     path = tmp_path / "AGENTS.md"
     original = b"# Instructions\r\n\r\nDon't be verbose.\r\n"
     path.write_bytes(original)
-    args = ["scan", str(path), "--fix", "--stdin-filename", "other.md"]
+    args = ["scan", str(path), "--fix", "--stdin-filename", filename]
     if backup:
         args.append("--backup")
 
