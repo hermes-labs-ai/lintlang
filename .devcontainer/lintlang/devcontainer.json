@@ -1,0 +1,8 @@
+{
+    "name": "Try LintLang",
+    "image": "mcr.microsoft.com/devcontainers/python@sha256:810cf704128b9d4fa64dc14576335655340871e7a2c046bb08f7952549cb92c5",
+    "remoteUser": "vscode",
+    "features": {
+        "https://github.com/hermes-labs-ai/lintlang/releases/download/devcontainer-v1.1.0/devcontainer-feature-lintlang.tgz": {}
+    }
+}

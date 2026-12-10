@@ -157,6 +157,10 @@ still uses.
 
 ## Dev Containers
 
+To try the CLI in your browser, [open the LintLang Codespaces setup](https://codespaces.new/hermes-labs-ai/lintlang?devcontainer_path=.devcontainer%2Flintlang%2Fdevcontainer.json)
+and create a codespace with the **Try LintLang** configuration. In its terminal,
+run `lintlang --version` and `lintlang scan -- samples/clean_config.yaml`.
+
 Copy the `features` entry from the [pinned Dev Container example](../integrations/devcontainer/examples/published-feature/.devcontainer/devcontainer.json)
 into your repository's `.devcontainer/devcontainer.json`, preserving its other
 entries. The HTTPS URL selects the released Feature 1.1.0 archive, which defaults
