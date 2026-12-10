@@ -193,6 +193,34 @@ V2 checks first writes with matching creation metadata and file content, and
 edits with changed-file metadata. Ordinary `write` overwrites, `patch`, and
 nested Code Mode calls are outside this coverage.
 
+### Audit a named Cursor rule
+
+In a scratch project, save this as `.cursor/rules/reviewer.mdc`:
+
+```md
+---
+name: reviewer
+---
+Review a proposed change for missing test coverage.
+```
+
+From the project root, scan that exact file with the released CLI:
+
+```bash
+uvx --from lintlang==0.9.0 lintlang scan --format json -- .cursor/rules/reviewer.mdc
+```
+
+Expect `FAIL` with `H1.1` for the missing description. Add
+`description: Use when reviewing a proposed change for missing test coverage.`
+under `name` and run the command again. The repaired fixture returns `PASS`.
+The scan is advisory by default, so check `verdict` and `input_error` in the
+report. To make a `FAIL` verdict exit 1 in CI, add `--fail-on fail` before `--`.
+
+If you use Agentic Awesome Skills, its
+[v22.0.0 audit skill](https://github.com/sickn33/agentic-awesome-skills/tree/v22.0.0/skills/lintlang-audit)
+uses the same scanner pin for named Cursor rule files. The standalone command
+above works without an editor integration or model call.
+
 ## Agent Package Manager
 
 Teams using Microsoft APM can share the LintLang skill across Codex and Claude
