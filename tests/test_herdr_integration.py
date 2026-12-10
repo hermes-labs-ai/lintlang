@@ -57,3 +57,29 @@ def test_rejects_nonregular_root_instructions(checkout, kind):
 def test_terminal_report_escapes_controls_without_losing_text():
     terminal_text = runpy.run_path(str(PLUGIN))["terminal_text"]
     assert terminal_text("H4.5\n✓\x1b]title\x07\u202e\r") == "H4.5\n✓\\x1b]title\\x07\\u202e\\r"
+
+
+def test_audit_runs_the_virtual_document_in_an_empty_directory(checkout, monkeypatch):
+    directory, environment = checkout
+    selected = directory / "AGENTS.md"
+    selected.write_bytes(b"Selected instructions\n")
+    runtime = runpy.run_path(str(PLUGIN))
+    audit = runtime["audit"]
+    monkeypatch.setattr(audit.__globals__["shutil"], "which", lambda *args, **kwargs: "/path/lintlang")
+    run_directories = []
+
+    def record_scan(args, env, source=None, *, directory=None):
+        if args[1] == "--version":
+            return subprocess.CompletedProcess(args, 0, b"lintlang 0.9.0\n", b"")
+        assert args[1:] == ["scan", "--stdin-filename", "AGENTS.md", "--", "-"]
+        assert source.read() == b"Selected instructions\n"
+        isolated = Path(directory)
+        assert isolated.is_dir() and not tuple(isolated.iterdir())
+        assert not isolated.is_relative_to(selected.parent)
+        run_directories.append(isolated)
+        return subprocess.CompletedProcess(args, 0, b"PASS\n", b"")
+
+    monkeypatch.setitem(audit.__globals__, "run_scanner", record_scan)
+    with selected.open("rb") as source:
+        assert audit(selected, source, environment) == 0
+    assert len(run_directories) == 1 and not run_directories[0].exists()

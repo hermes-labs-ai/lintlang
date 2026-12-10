@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
@@ -28,7 +29,8 @@ def open_instruction(context: str, environment: dict[str, str]) -> Iterator[tupl
         raise ValueError("Install Git on the Herdr server's PATH.")
 
     directory = Path(working_directory).resolve(strict=True)
-    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    search_only = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    directory_flags = search_only | os.O_DIRECTORY | os.O_NOFOLLOW
     with ExitStack() as directories:
         parent = Path(directory.anchor)
         checkout = os.open(parent, directory_flags)
@@ -85,12 +87,16 @@ def terminal_text(value: str) -> str:
 
 
 def run_scanner(
-    command: list[str], environment: dict[str, str], source: BinaryIO | None = None
+    command: list[str],
+    environment: dict[str, str],
+    source: BinaryIO | None = None,
+    *,
+    directory: str | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     try:
         return subprocess.run(
             command,
-            cwd=Path(__file__).resolve().parent,
+            cwd=directory if directory is not None else Path(__file__).resolve().parent,
             stdin=source,
             env=environment,
             check=False,
@@ -118,11 +124,13 @@ def audit(target: Path, source: BinaryIO, environment: dict[str, str]) -> int:
         return 2
 
     print(f"LintLang static audit of {str(target)!r}\n", flush=True)
-    result = run_scanner(
-        [scanner, "scan", "--stdin-filename", str(target), "--", "-"],
-        environment,
-        source,
-    )
+    with tempfile.TemporaryDirectory(prefix="herdr-lintlang-") as isolated_directory:
+        result = run_scanner(
+            [scanner, "scan", "--stdin-filename", target.name, "--", "-"],
+            environment,
+            source,
+            directory=isolated_directory,
+        )
     sys.stdout.write(terminal_text(result.stdout.decode("utf-8", errors="replace")))
     sys.stderr.write(terminal_text(result.stderr.decode("utf-8", errors="replace")))
     return result.returncode

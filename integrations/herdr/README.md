@@ -27,6 +27,9 @@ close it, then rerun the command after editing your instructions. If the pane
 has moved into a subdirectory, the audit still uses the closest Git checkout
 root. A missing, nonregular, or symbolic-link `AGENTS.md` stops the audit.
 
+The popup checks the document itself. To include repository-relative reference
+checks, run `lintlang scan AGENTS.md` from the checkout root.
+
 The single-file scan uses the already installed scanner. Setup downloads the
 scanner and its dependencies. The plugin has no build steps, automatic hooks,
 network or model calls during the scan, or file rewrites. A clean report covers
