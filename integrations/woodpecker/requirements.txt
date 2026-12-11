@@ -1,0 +1,5 @@
+lintlang==0.9.0 \
+    --hash=sha256:588cf1129e914a9bdf47a1abb162a29847c5a670c78a0e59ab0fa4806a13037d
+PyYAML==6.0.3 \
+    --hash=sha256:9149cad251584d5fb4981be1ecde53a1ca46c891a79788c0df828d2f166bda28 \
+    --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc
