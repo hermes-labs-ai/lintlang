@@ -467,7 +467,12 @@ nor is a path whose resolved location would leave the repository, through
 
 Checks selected vague qualifiers ("be concise", "be helpful", "use common sense"),
 ambiguous conditionals ("as needed", "when appropriate"), figurative verbs
-("lean into", "err on the side of", "keep it simple"). The instruction-count finding is LOW for a literal extracted from Python. In a
+("lean into", "err on the side of", "keep it simple"). A trailing "be consistent"
+reminder sentence is omitted when the immediately preceding live sentence in the
+same paragraph or list item states an explicit rule with a quoted or inline-code
+example bound to the reminder's scope. Each exempt reminder needs its own rule.
+Standalone, unscoped, or unrelated-topic "be consistent" instructions still
+report LOW. The instruction-count finding is LOW for a literal extracted from Python. In a
 Markdown document, H2 does not report "loop / repeat / continue until <condition>"
 (a stated termination condition) or text inside a quoted example. For chat prompts only
 (`.txt`, `.prompt`, a config's system prompt, an extracted Python literal) it also

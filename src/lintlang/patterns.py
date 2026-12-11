@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from bisect import bisect_left
+from collections.abc import Iterator
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -2134,6 +2136,224 @@ VAGUE_QUALIFIERS = [
     (r"\bkeep\s+(?:it|things)\s+(?:simple|clean|tight|short)\b", "Vague qualitative instruction"),
 ]
 
+_BE_CONSISTENT_MATCH = re.compile(r"be\s+consistent\Z", re.IGNORECASE)
+_CONSISTENCY_REMINDER_SCOPE = re.compile(
+    r"\s+(?:within|across|throughout|in|on|per)\s+",
+    re.IGNORECASE,
+)
+_SCOPE_END = re.compile(r"[.!?;,]")
+_MD_BLOCK_BREAK_LINE = re.compile(
+    r"^[ \t]{0,3}(?:#{1,6}[ \t]|(?:```|~~~)|(?:[-*_][ \t]*){3,}$|\|)"
+)
+_MD_LIST_ITEM_MARKER = re.compile(r"^[ \t]*(?:[-*+\u2022]|\d+[.)])[ \t]+")
+_LEADING_TOPIC_LABEL = re.compile(
+    r"\s*(?:"
+    r"\*{1,2}[^*\n]{1,80}[.:]\*{1,2}"
+    r"|(?:\*{1,2}[^*\n]{1,80}\*{1,2}|_{1,2}[^_\n]{1,80}_{1,2})(?:[.:]|\s+[-\u2013\u2014])"
+    r")\s*"
+)
+_EXAMPLE_LITERAL = r'(?:"[^"\n]+"|\u201c[^\u201d\n]+\u201d|`[^`\n]+`|(?<!\w)\'[^\'\n]+\'(?!\w))'
+_EXPLICIT_EXAMPLE_SIGNAL = re.compile(
+    rf"(?:\b(?:such\s+as|for\s+example|for\s+instance)|(?<!\w)e\.g\.)[,:\s]+{_EXAMPLE_LITERAL}"
+    rf"|\(\s*(?:(?:e\.g\.|for\s+example)[,:\s]+)?{_EXAMPLE_LITERAL}",
+    re.IGNORECASE,
+)
+_RULE_VERB = (
+    r"(?:use|prefer|write|format|capitalize|spell|render|name|keep|set|follow|apply|put|place|wrap|quote|prefix|suffix)"
+)
+_PRESCRIPTIVE_PROCEDURE_SIGNAL = re.compile(
+    rf"(?:^\s*|[.!?;]\s+)(?:{_RULE_VERB}\b"
+    r"|(?:title|sentence|upper|lower|camel|pascal|snake|kebab)\s+case\s+for\b"
+    r"|`[^`\n]+`\s+for\s+\w+)"
+    rf"|\b(?:must|should|always)\s+{_RULE_VERB}\b",
+    re.IGNORECASE,
+)
+_SENTENCE_STOP_CANDIDATE = re.compile(r"[.!?](?=\s|\Z)")
+_ABBREV_BEFORE_DOT = re.compile(r"(?:^|[\s(])(?:e\.g|i\.e)\Z", re.IGNORECASE)
+_SCOPE_STOPWORDS = frozenset({
+    "a", "an", "the", "each", "every", "one", "this", "that", "these", "those",
+    "same", "single", "all", "any", "your", "our", "its", "their", "given",
+})
+_PROSE_SCOPE_CONTAINERS = frozenset({
+    "page", "document", "doc", "article", "section", "file", "guide", "heading", "title", "label",
+})
+_CODE_SCOPE_CONTAINERS = frozenset({
+    "package", "module", "file", "codebase", "repo", "repository", "project", "directory",
+})
+_PROSE_STYLE_RULE_SIGNAL = re.compile(
+    r"\b(?:(?:title|sentence|upper|lower)\s+case|capitaliz\w*|headings?|titles?|labels?|"
+    r"phrases?|punctuation|terminology|acronyms?|markdown|spelling|prose|docs?)\b",
+    re.IGNORECASE,
+)
+_CODE_STYLE_RULE_SIGNAL = re.compile(
+    r"\b(?:snake_case|camelCase|PascalCase|kebab-case|(?:camel|pascal|snake|kebab)\s+case)\b"
+    r"|`[^`\n]+`\s+for\s+(?:[\w-]+\s+){0,2}(?:names?|identifiers?|symbols?|modules?|functions?|classes?|variables?|files?)\b",
+    re.IGNORECASE,
+)
+
+
+def _stem_scope_word(word: str) -> str:
+    """Normalize common English plurals for exact scope-to-rule token binding."""
+    w = word.lower()
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 4 and w.endswith(("ses", "xes", "zes", "ches", "shes")):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
+def _consistency_blocks(prompt: str) -> Iterator[tuple[int, int]]:
+    """Yield paragraph and list-item spans without crossing Markdown block boundaries."""
+    start = None
+    offset = 0
+    for line in prompt.split("\n"):
+        boundary = not line.strip() or _MD_BLOCK_BREAK_LINE.match(line)
+        marker = _MD_LIST_ITEM_MARKER.match(line)
+        if start is not None and (boundary or marker):
+            yield start, offset - 1
+            start = None
+        if start is None and not boundary:
+            start = offset + (marker.end() if marker else 0)
+        offset += len(line) + 1
+    if start is not None:
+        yield start, len(prompt)
+
+
+def _sentence_stops(prompt: str, scope: ScopeAnalysis, start: int, end: int) -> list[int]:
+    stops = []
+    for stop in _SENTENCE_STOP_CANDIDATE.finditer(prompt, start, end):
+        pos = stop.start()
+        if not scope.is_direct(pos, pos + 1):
+            continue
+        if prompt[pos] == "." and _ABBREV_BEFORE_DOT.search(prompt[max(start, pos - 4) : pos]):
+            continue
+        stops.append(pos)
+    return stops
+
+
+def _span_has_live_procedure_scope(scope: ScopeAnalysis, start: int, end: int) -> bool:
+    """Require operative DIRECT text (allowing inline CODE conventions) with fail-closed scope."""
+    if scope.unavailable_reason is not None or not (0 <= start < end <= len(scope.scopes)):
+        return False
+    kinds = scope.scopes[start:end]
+    return any(kind is ScopeKind.DIRECT for kind in kinds) and all(
+        kind in {ScopeKind.DIRECT, ScopeKind.CODE} for kind in kinds
+    )
+
+
+def _sentence_has_live_rule_and_example(prompt: str, scope: ScopeAnalysis, sent_start: int, sent_end: int) -> bool:
+    """Return whether one sentence carries both a live prescriptive rule and a live example."""
+    sent_text = prompt[sent_start:sent_end]
+    if not sent_text.strip() or sent_text.rstrip().endswith("?"):
+        return False
+
+    has_live_example = any(
+        scope.is_direct(sent_start + example.start(), sent_start + example.start() + 1)
+        for example in _EXPLICIT_EXAMPLE_SIGNAL.finditer(sent_text)
+    )
+    if not has_live_example:
+        return False
+
+    # Replacing "*" with spaces preserves exact 1-to-1 character offsets into `prompt`.
+    unemphasized = sent_text.replace("*", " ")
+    for proc in _PRESCRIPTIVE_PROCEDURE_SIGNAL.finditer(unemphasized):
+        proc_start = proc.start()
+        proc_end = proc.end()
+        while proc_start < proc_end and unemphasized[proc_start] in " \t\n.!?;":
+            proc_start += 1
+        if _span_has_live_procedure_scope(scope, sent_start + proc_start, sent_start + proc_end):
+            return True
+    return False
+
+
+def _reminder_scope_binds_to_rule(scope_phrase: str, rule_text: str, live_rule_text: str) -> bool:
+    """Verify every content word in a reminder scope maps to the rule's subject or domain.
+
+    ``live_rule_text`` is ``rule_text`` without its quoted or code spans: an
+    example literal illustrates the rule, so its words do not name the subject.
+    """
+    raw_words = re.findall(r"[A-Za-z0-9]+", scope_phrase.lower())
+    scope_tokens = [_stem_scope_word(w) for w in raw_words if w not in _SCOPE_STOPWORDS and len(w) >= 2]
+    if not scope_tokens:
+        return False
+
+    rule_stems = {_stem_scope_word(w) for w in re.findall(r"[A-Za-z0-9]+", live_rule_text.lower()) if len(w) >= 2}
+    allowed_containers: set[str] = set()
+    if _PROSE_STYLE_RULE_SIGNAL.search(live_rule_text):
+        allowed_containers |= _PROSE_SCOPE_CONTAINERS
+    if _CODE_STYLE_RULE_SIGNAL.search(rule_text):
+        allowed_containers |= _CODE_SCOPE_CONTAINERS
+
+    return all(tok in rule_stems or tok in allowed_containers for tok in scope_tokens)
+
+
+def _consistency_matches_rule(
+    prompt: str, scope: ScopeAnalysis, scope_phrase: str, topic_text: str, sent_start: int, sent_end: int,
+) -> bool:
+    if not _sentence_has_live_rule_and_example(prompt, scope, sent_start, sent_end):
+        return False
+
+    live_rule = "".join(
+        char if scope.is_direct(index, index + 1) else " "
+        for index, char in enumerate(prompt[sent_start:sent_end], start=sent_start)
+    )
+    return _reminder_scope_binds_to_rule(
+        scope_phrase, f"{topic_text} {prompt[sent_start:sent_end]}", f"{topic_text} {live_rule}"
+    )
+
+
+def _scoped_consistency_reminders(
+    prompt: str, scope: ScopeAnalysis, matches: list[re.Match[str]],
+) -> set[int]:
+    """Find exemptions by scanning each affected block's sentence boundaries once."""
+    if scope.unavailable_reason is not None:
+        return set()
+    offsets = set()
+    reminders = iter(matches)
+    match = next(reminders, None)
+    for start, end in _consistency_blocks(prompt):
+        while match is not None and match.start() < start:
+            match = next(reminders, None)
+        if match is None:
+            break
+        if match.start() >= end:
+            continue
+        topic = _LEADING_TOPIC_LABEL.match(prompt, start, end)
+        topic_text = " ".join(topic.group().split()) if topic is not None else ""
+        rule_start = topic.end() if topic is not None else start
+        stops = _sentence_stops(prompt, scope, rule_start, end)
+        while match is not None and match.start() < end:
+            reminder = match
+            match = next(reminders, None)
+            stop = reminder.start() - 1
+            while stop >= rule_start and prompt[stop].isspace():
+                stop -= 1
+            if not (
+                rule_start <= stop < reminder.start() - 1
+                and prompt[stop] in ".!?;"
+                and reminder.end() <= end
+                and _is_direct_match(scope, reminder.start(), reminder.end())
+            ):
+                continue
+            prefix = _CONSISTENCY_REMINDER_SCOPE.match(prompt, reminder.end(), end)
+            if prefix is None:
+                continue
+            scope_stop = _SCOPE_END.search(prompt, prefix.end(), end)
+            if scope_stop is not None and scope_stop.group() == ",":
+                continue
+            reminder_end = scope_stop.start() if scope_stop is not None else end
+            scope_phrase = prompt[prefix.end() : reminder_end]
+            stop_index = bisect_left(stops, stop)
+            sent_start = max(rule_start, stops[stop_index - 1] + 1) if stop_index else rule_start
+            if _consistency_matches_rule(prompt, scope, scope_phrase, topic_text, sent_start, reminder.start()):
+                offsets.add(reminder.start())
+            # A later reminder needs its own rule. Bound each scan even when
+            # multiple reminders share one semicolon-delimited sentence.
+            rule_start = reminder_end + 1
+    return offsets
+
 
 def detect_h5(config: AgentConfig) -> list[Finding]:
     """Detect implicit instruction failures."""
@@ -2234,8 +2454,12 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
         if getattr(config, "segment_role", "") == "parameter" and category.startswith("Ambiguous conditional"):
             continue
         matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
+        reminders = [match for match in matches if _BE_CONSISTENT_MATCH.fullmatch(match.group())]
+        exempt_reminders = _scoped_consistency_reminders(prompt, scope, reminders) if reminders else set()
         for match in matches:
             if not _is_direct_match(scope, match.start(), match.end()):
+                continue
+            if match.start() in exempt_reminders:
                 continue
             key = match.group().lower()
             if key in seen_vague:

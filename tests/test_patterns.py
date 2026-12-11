@@ -2,9 +2,11 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import lintlang.patterns as patterns
 from lintlang.patterns import (
     AgentConfig,
     Severity,
@@ -1544,6 +1546,213 @@ class TestH5:
         """HARD NEGATIVE: legitimate negative directives no longer produce LOW notices."""
         findings = detect_h5(AgentConfig(system_prompt=_repo_text(relative_path)))
         assert not any("could be reframed positively" in f.description for f in findings), relative_path
+
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent within a page."
+            ),
+            (
+                '- **Headings.** Title Case for short label / noun-phrase headings ("Routing Behavior"); sentence\n'
+                '  case for full-phrase headings ("Choosing a checkpoint flow"). Be consistent within a page. No end\n'
+                "  punctuation."
+            ),
+            (
+                "Prefer `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            (
+                'Use ISO dates for database backups such as "backup-2026-12-01.sql". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped reminder: a line break is not a sentence end.
+            (
+                'Use title case for short labels such as "Routing Modes". Be consistent within a\n'
+                "page."
+            ),
+            # The bold topic label names the subject, and the rule starts after it.
+            (
+                "- **Module names:** Use `snake_case` (e.g., `tool_runner.py`). "
+                "Be consistent across module names."
+            ),
+            # The dot of "e.g." does not end the rule sentence.
+            (
+                'Write headings in title case, e.g. "Routing Modes", every time. '
+                "Be consistent within a page."
+            ),
+        ],
+    )
+    def test_scoped_consistency_reminder_after_explicit_rules_and_examples_is_exempt(self, prompt):
+        """HARD NEGATIVE (#262): consistency reminder after explicit rules + examples in the same paragraph."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in f.description.lower() for f in findings), prompt
+
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            "Be consistent within a page.",
+            (
+                'Use title case for short labels such as "Routing Modes".\n\n'
+                "Be consistent within a page."
+            ),
+            (
+                '- Use title case for short labels such as "Routing Modes".\n'
+                "- Be consistent within a page."
+            ),
+            "- **Headings.** Be consistent within a page.",
+            (
+                "Use title case for short labels and sentence case for full phrases. "
+                "Be consistent within a page."
+            ),
+            (
+                'Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent and helpful."
+            ),
+            (
+                'The legacy doc says "Use title case for short labels such as \'Routing Modes\'." '
+                "Be consistent within a page."
+            ),
+            (
+                "Use title case for short labels (don't, won't). "
+                "Be consistent within a page."
+            ),
+            (
+                'Headings should never look like "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across backup pages."
+            ),
+            (
+                'Use explicit retries such as "max_retries=3". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels. Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Keep database backups encrypted. Be consistent across database backups."
+            ),
+            # No scope: nothing says what the reminder applies to.
+            'Use title case for short labels such as "Routing Modes". Be consistent.',
+            'Use explicit retries such as "max_retries=3". Be consistent.',
+            # Words inside the example do not name the rule's subject.
+            (
+                'Use title case for short labels such as "Database Backups". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped tails are read to the end of the sentence.
+            'Use title case for short labels such as "Routing Modes". Be consistent\nand helpful.',
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across labels\nand database backups."
+            ),
+            # A modal with no procedure is not an explicit rule.
+            'The page should look nice, for example "Home". Be consistent within a page.',
+            # The rule, then the example, is quoted text rather than a live instruction.
+            (
+                'The legacy doc says "Always use title case" for labels such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for labels as "the guide (`Routing Modes`) says". '
+                "Be consistent within a page."
+            ),
+            # A question, a description, and a waiver mention a convention without requiring it.
+            'Should we use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Do pages always use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Some teams like title case for labels such as "Routing Modes". Be consistent within a page.',
+            'You don\'t need title case for labels such as "Routing Modes". Be consistent within a page.',
+            (
+                "We tried `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            # Coordinated into the rule sentence, so not a reminder sentence of its own.
+            'Use title case for labels such as "Routing Modes", and be consistent within a page.',
+        ],
+    )
+    def test_unscoped_or_unsupported_be_consistent_still_flags(self, prompt):
+        """POSITIVE CONTROL (#262): standalone or unsupported 'Be consistent' keeps its LOW H5 finding."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1, prompt
+        assert consistent[0].severity == Severity.LOW
+
+    def test_exempted_consistency_reminder_does_not_suppress_later_unscoped_occurrence(self):
+        """Deduplication in seen_vague must not silence a later unscoped 'Be consistent'."""
+        prompt = (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode". '
+            "Be consistent within a page.\n\n"
+            "## Style\n\n"
+            "Be consistent within a page."
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    def test_consistency_reminder_keeps_an_internal_semicolon_in_the_rule(self):
+        prompt = 'Use title case for headings such as "Routing Modes"; lowercase conjunctions. Be consistent within a page.'
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in finding.description.lower() for finding in findings)
+
+    def test_chained_consistency_reminder_needs_its_own_rule(self):
+        prompt = (
+            'Use title case for headings such as "Routing Modes"; '
+            'Be consistent within a page; Be consistent across page headings.'
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [finding for finding in findings if "be consistent" in finding.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    @pytest.mark.parametrize(("space", "terminator"), [(" ", "."), ("\n", "."), (" ", ";")])
+    def test_many_consistency_reminders_scan_sentence_boundaries_once(self, monkeypatch, space, terminator):
+        prompt = "**Headings**" + " " * 3000 + "— " + (
+            f'Use title case for short labels such as "Routing Modes"{terminator}{space}'
+            f'Be consistent within{space}a page{terminator}{space}'
+        ) * 400
+        find_stops = patterns._SENTENCE_STOP_CANDIDATE.finditer
+        bind_scope = patterns._reminder_scope_binds_to_rule
+        scanned = 0
+        bound = 0
+
+        def counted_find_stops(text, start, end):
+            nonlocal scanned
+            scanned += end - start
+            return find_stops(text, start, end)
+
+        def counted_bind_scope(phrase, rule, live_rule):
+            nonlocal bound
+            bound += len(rule) + len(live_rule)
+            return bind_scope(phrase, rule, live_rule)
+
+        monkeypatch.setattr(patterns, "_SENTENCE_STOP_CANDIDATE", SimpleNamespace(finditer=counted_find_stops))
+        monkeypatch.setattr(patterns, "_reminder_scope_binds_to_rule", counted_bind_scope)
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert 0 < scanned <= len(prompt)
+        assert 0 < bound <= 3 * len(prompt)
+        assert not any("be consistent" in f.description.lower() for f in findings)
 
 
 # ── H6: Template Format Contract Violation ─────────────────────────
