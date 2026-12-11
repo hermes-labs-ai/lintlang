@@ -6,6 +6,11 @@ on:
       - integrations/woodpecker/**
       - .github/workflows/woodpecker.yml
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested LintLang 0.9.0 image to GHCR
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,3 +76,93 @@ jobs:
             --pipeline-event push --repo-path "$temp/pass" "$temp/pipeline.yml" \
             2>&1 | tee "$temp/woodpecker.log"
           grep --fixed-strings 'PASS — 0 findings' "$temp/woodpecker.log"
+
+      - name: Save the image exercised by the smoke checks
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'hermes-labs-ai/lintlang'
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: docker image save lintlang-woodpecker:ci | gzip > "$RUNNER_TEMP/image-$ARCH.tar.gz"
+      - name: Upload the tested image
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'hermes-labs-ai/lintlang'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: woodpecker-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    name: Publish tested images
+    needs: smoke
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'hermes-labs-ai/lintlang'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: woodpecker-image-0.9.0
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download both tested images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: woodpecker-image-*
+          merge-multiple: true
+      - name: Authenticate to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the two-architecture image
+        shell: bash
+        env:
+          IMAGE: ghcr.io/hermes-labs-ai/lintlang-woodpecker
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: "0.9.0"
+        run: |
+          release="$IMAGE:$VERSION"
+          attempt="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          digests=()
+          for arch in amd64 arm64; do
+            docker image load --input "image-$arch.tar.gz"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' lintlang-woodpecker:ci)" = "linux/$arch"
+            platform="$IMAGE:$VERSION-$arch-$attempt"
+            docker image tag lintlang-woodpecker:ci "$platform"
+            docker image push "$platform"
+            digest=$(docker buildx imagetools inspect "$platform" --format '{{json .Manifest}}' | jq -er .digest)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            digests+=("$IMAGE@$digest")
+          done
+
+          # Check that both new architecture tags are visible before trusting the version list.
+          version_api='/orgs/hermes-labs-ai/packages/container/lintlang-woodpecker/versions?state=active&per_page=100'
+          verified=false
+          for delay in 0 2 4 8 12; do
+            sleep "$delay"
+            if ! tags=$(gh api --paginate --slurp "$version_api" | jq -c '[.[][] | (.metadata.container.tags // [])[]]'); then
+              continue
+            fi
+            if jq -e --arg version "$VERSION" 'index($version) != null' <<< "$tags" > /dev/null; then
+              printf 'Refusing to replace the existing tag %s\n' "$release" >&2
+              exit 1
+            fi
+            if jq -e --arg amd64 "$VERSION-amd64-$attempt" --arg arm64 "$VERSION-arm64-$attempt" \
+              'index($amd64) != null and index($arm64) != null' <<< "$tags" > /dev/null; then
+              verified=true
+              break
+            fi
+          done
+          if [[ "$verified" != true ]]; then
+            printf 'Cannot verify both staged tags and the absence of %s.\n' "$release" >&2
+            exit 1
+          fi
+
+          architecture_check='[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'
+          docker buildx imagetools create --dry-run "${digests[@]}" | jq -e "$architecture_check"
+          docker buildx imagetools create --tag "$release" "${digests[@]}"
+          docker buildx imagetools inspect --raw "$release" | jq -e "$architecture_check"
+          printf '%s\n' "$release" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect "$release" --format '{{json .Manifest}}' |
+            jq -er .digest >> "$GITHUB_STEP_SUMMARY"
