@@ -1,0 +1,64 @@
+{
+  "name": "lintlang",
+  "displayName": "LintLang",
+  "description": "Review agent instruction files with the local LintLang CLI.",
+  "version": "0.9.2",
+  "publisher": "hermes-labs-ai",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "keywords": [
+    "agent instructions",
+    "AGENTS.md",
+    "SKILL.md",
+    "linting"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hermes-labs-ai/lintlang.git",
+    "directory": "integrations/vscode"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "LintLang launches a locally configured Python interpreter."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "LintLang scans local agent instruction files in a workspace folder."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "lintlang.scanActiveFile",
+        "title": "Scan Active Instruction File",
+        "category": "LintLang",
+        "enablement": "isWorkspaceTrusted && resourceScheme == file"
+      }
+    ],
+    "configuration": {
+      "title": "LintLang",
+      "properties": {
+        "lintlang.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Absolute path to a local CPython 3.10+ interpreter with LintLang 0.9.0 installed."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies"
+  }
+}
