@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-FIXTURE = Path(__file__).resolve().parent / "fixture"
+FIXTURE = Path(__file__).resolve().parent / "fixtures"
 RECEIPT = "audit.json"
 TOOLS = "service-tools.json"
 SKILL = "skills/adjust-hold/SKILL.md"
