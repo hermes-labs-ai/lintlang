@@ -578,8 +578,11 @@ no supported source line cannot satisfy GitLab's required line field: the
 report omits it, reports the count on standard error, and exits nonzero even
 in advisory mode. Input, baseline, and outside-root path failures also remain
 nonzero while stdout stays a valid array.
-The [GitLab guide](docs/gitlab.md) provides a versioned CI/CD component
-(`templates/code-quality.yml`), a copyable CI job, and complete severity mapping.
+The [published GitLab CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci)
+is `gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0`. Component 1.0.0 defaults
+to scanner 0.9.0. See the [GitLab guide](docs/gitlab.md) for the component
+inputs, a pinned source template for self-managed instances, and severity
+mapping.
 
 Use a report path different from every input and baseline. Shell redirection can
 truncate an input before the CLI starts; the CLI cannot undo that. The Action's
@@ -587,6 +590,16 @@ truncate an input before the CLI starts; the CLI cannot undo that. The Action's
 Report generation does not perform an upload. See
 [GitHub Code Scanning](docs/github.md#code-scanning) for the sole maintained full
 workflow, artifact handoff, least-privilege permissions, and fork restrictions.
+
+## Woodpecker CI Docker plugin
+
+The [Woodpecker plugin catalog](https://woodpecker-ci.org/plugins/lintlang)
+lists LintLang. Run the released
+`ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.0` image with Woodpecker's
+Docker backend on Linux amd64 or arm64. The step discovers supported files
+in the checkout, reports findings in the job log, and exits nonzero on
+`REVIEW`, `FAIL`, or a scan error. See the
+[pipeline step](integrations/woodpecker/docs.md) for the YAML configuration.
 
 ## Baselines
 
