@@ -1,0 +1,9 @@
+{
+  "tools": [
+    {
+      "name": "training_lookup",
+      "description": "",
+      "parameters": {"type": "object", "properties": {}}
+    }
+  ]
+}

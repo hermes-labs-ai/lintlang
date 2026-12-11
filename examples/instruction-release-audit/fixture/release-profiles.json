@@ -1,0 +1,8 @@
+{
+  "deployed": ["reading-room", "call-center"],
+  "profiles": {
+    "reading-room": ["service-tools.json", "desk-prompt.txt", "skills/find-hold/SKILL.md"],
+    "call-center": ["service-tools.json", "desk-prompt.txt", "skills/adjust-hold/SKILL.md"],
+    "training": ["legacy/service-tools.json", "legacy/retired-prompt.txt"]
+  }
+}
