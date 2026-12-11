@@ -1,0 +1,111 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+const { bridge, scan } = require("../scan");
+
+const python = process.env.LINTLANG_TEST_PYTHON;
+assert.ok(python && path.isAbsolute(python), "Set LINTLANG_TEST_PYTHON to an absolute interpreter with the released LintLang 0.9.0 installed.");
+
+async function workspace(t) {
+  const directory = await fs.mkdtemp(path.join(process.env.LINTLANG_TEST_SCRATCH || os.tmpdir(), "lintlang-vscode-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test("released CLI regards virtual Cursor instruction content as the active file, including unsaved edits", async (t) => {
+  const root = await workspace(t);
+  const relative = path.join(".cursor", "rules", "café # with % space.mdc");
+  const filename = path.join(root, relative);
+  await fs.mkdir(path.dirname(filename), { recursive: true });
+  const clean = "---\ndescription: Writes a status summary from a template. Use when asked to summarize a project status.\n---\nSummarize project status.\n";
+  await fs.writeFile(filename, clean);
+
+  const changed = await scan(python, root, filename, relative, '---\ndescription: ""\n---\nSummarize project status.\n');
+  assert.equal(changed.kind, "findings");
+  const missing = changed.findings.find((finding) => finding.code === "H1.1");
+  assert.ok(missing);
+  assert.equal(missing.startLine, 2);
+  assert.equal(await fs.readFile(filename, "utf8"), clean);
+
+  const restored = await scan(python, root, filename, relative, clean);
+  assert.deepEqual(restored, { kind: "findings", findings: [] });
+});
+
+test("invalid YAML is an input error and ordinary Markdown is outside discovery", async (t) => {
+  const root = await workspace(t);
+  assert.deepEqual(
+    await scan(python, root, path.join(root, "agent.yaml"), "agent.yaml", "personality: [broken"),
+    { kind: "input-error" },
+  );
+  assert.deepEqual(
+    await scan(python, root, path.join(root, "README.md"), "README.md", "# Notes"),
+    { kind: "unsupported" },
+  );
+});
+
+test("a nonexistent interpreter is a runner error", async (t) => {
+  const root = await workspace(t);
+  assert.deepEqual(
+    await scan(path.join(root, "no executable"), root, path.join(root, "AGENTS.md"), "AGENTS.md", "# Agent instructions"),
+    { kind: "runner-error" },
+  );
+});
+
+test("the exact editor bridge refuses the released scanner’s Git subprocess", { skip: process.platform === "win32" }, async (t) => {
+  const { execFile } = require("node:child_process");
+  const root = await workspace(t);
+  const filename = path.join(root, "AGENTS.md");
+  const document = "# Instructions\nRead docs/missing.md before making changes.\n";
+  const marker = path.join(root, "git-ran");
+  await fs.mkdir(path.join(root, ".git"));
+  await fs.writeFile(filename, document);
+  await fs.writeFile(path.join(root, "git"), "#!/bin/sh\nprintf called > git-ran\n", { mode: 0o700 });
+
+  // Prove the pinned scanner reaches this optional helper with this exact fixture.
+  function run(args) {
+    return new Promise((resolve, reject) => {
+      const child = execFile(python, ["-I", "-B", "-X", "utf8", ...args],
+        { cwd: root, env: { PATH: root } },
+        (error, stdout) => error ? reject(error) : resolve(JSON.parse(stdout)));
+      child.stdin.on("error", reject);
+      child.stdin.end(document, "utf8");
+    });
+  }
+
+  const direct = await run(["-m", "lintlang", "scan", "-", "--stdin-filename", filename, "--format", "sarif"]);
+  assert.equal(direct.runs[0].invocations[0].executionSuccessful, true);
+  assert.equal(await fs.readFile(marker, "utf8"), "called");
+  await fs.unlink(marker);
+
+  // Same executable, cwd, input, and PATH. Only the editor bridge differs.
+  const guarded = await run(["-c", bridge, filename, "AGENTS.md"]);
+  assert.deepEqual(guarded, direct);
+  await assert.rejects(fs.access(marker), { code: "ENOENT" });
+
+  const veto = `
+import sys
+def deny_audit_hook_installation(event, _):
+    if event == "sys.addaudithook":
+        raise RuntimeError("simulated earlier hook")
+sys.addaudithook(deny_audit_hook_installation)
+`;
+  await assert.rejects(run(["-c", veto + bridge, filename, "AGENTS.md"]), { code: 5 });
+  await assert.rejects(fs.access(marker), { code: "ENOENT" });
+
+  const withoutGit = await scan(python, root, filename, "AGENTS.md", document);
+  assert.equal(withoutGit.kind, "findings");
+  await assert.rejects(fs.access(marker), { code: "ENOENT" });
+});
+
+test("the released SARIF message retains an uncensored UTF-8 diagnostic", async (t) => {
+  const root = await workspace(t);
+  const document = "# Instructions\n\nRespond in JSON. Return Markdown only.\n";
+  const result = await scan(python, root, path.join(root, "AGENTS.md"), "AGENTS.md", document);
+  assert.equal(result.kind, "findings");
+  const competing = result.findings.find((finding) => finding.code === "H6");
+  assert.ok(competing?.message.includes("—"));
+});
