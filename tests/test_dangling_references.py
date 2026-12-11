@@ -390,7 +390,7 @@ def test_genuine_reference_still_reports_beside_class_shaped_decoys(tmp_path):
 def test_samples_h45_context_fixture():
     fixture = Path(__file__).parent.parent / "samples" / "h45-context"
     assert h45(fixture / "AGENTS.md") == ["reference:src/ghost.ts"]
-    assert h45(fixture / "skills" / "main" / "SKILL.md") == []
+    assert h45(fixture / "fixtures" / "skills" / "main" / "SKILL.md") == []
 
 
 # ---------------------------------------------------------------------------
