@@ -139,6 +139,18 @@ From a current source checkout, `lintlang scan --discover` also selects
 that have a name and description in YAML front matter, including nested
 files in `.claude/agents/`.
 
+### Install the Codex skill
+
+From your Git project, use GitHub CLI 2.97.0 or later to add the pinned LintLang
+skill to Codex:
+
+```bash
+gh skill install hermes-labs-ai/lintlang lintlang --pin v0.9.0 --agent codex --scope project
+```
+
+The skill gives Codex project-local instructions for running LintLang and
+reviewing findings. Use one of the commands above to run the scanner.
+
 ## Put it in CI
 
 [Build an advisory GitHub Actions workflow](https://lintlang.ai/playground#advisory-check)
