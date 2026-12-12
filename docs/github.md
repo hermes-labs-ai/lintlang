@@ -109,16 +109,16 @@ The Action's `path` input takes one literal path, including any spaces.
 
 ### Scan several roots together
 
-The `paths` and `min-severity` inputs are available on the development branch
-only. The released v0.9.0 Action accepts a single `path`. With that release,
-run the CLI to scan several roots in one pass:
+The `paths`, `min-severity` and `exclude` Action inputs are unreleased. Use a
+reviewed commit on `main` that includes the inputs you need. The v0.9.0
+Action accepts a single `path`. With that release, the CLI can scan several
+roots in one pass.
 
 ```bash
 lintlang scan agents .claude/agents skills .claude/skills --min-severity high --fail-on fail
 ```
 
-For an Action pinned to a reviewed commit from `main` containing these inputs,
-replace the step's `with` block with:
+To apply the same gate in the Action and save a SARIF report, use this `with` block.
 
 ```yaml
 with:
@@ -140,6 +140,26 @@ the same baseline and gate across all inputs and produces one report.
 `info` (default), `low`, `medium`, `high`, or `critical`. Omit it to see
 lower-severity findings while still failing only on HIGH or CRITICAL with
 `fail-on: fail`. A missing input fails even in advisory mode.
+
+### Exclude test fixtures from directory scans
+
+A repository may ship agent instructions alongside deliberately malformed test
+fixtures. To skip those fixtures in CI, use the unreleased `exclude` input
+on `main`. The v0.9.0 CLI equivalent is
+`lintlang scan skills --exclude "**/scripts/tests/fixtures/**" --fail-on fail`.
+
+```yaml
+with:
+  path: skills
+  exclude: |
+    **/scripts/tests/fixtures/**
+  fail-on: fail
+```
+
+Each nonblank line is one CLI glob. Patterns apply relative to each directory
+in `path` or `paths` alongside that directory's `.lintlangignore` rules.
+A file named explicitly still runs even when a pattern matches it. If the
+entire scan inspects no files, it fails even in advisory mode.
 
 ### Idempotence and existing workflows
 

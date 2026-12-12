@@ -36,6 +36,7 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "PYTHONPATH": str(REPO_ROOT / "src"),
         "LINTLANG_PATH": str(source),
         "LINTLANG_PATHS": "",
+        "LINTLANG_EXCLUDE": "",
         "LINTLANG_MIN_SEVERITY": "",
         "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
         "LINTLANG_FAIL_ON": "fail",
@@ -79,8 +80,8 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert ACTION.get("outputs") is None
 
     inputs = ACTION["inputs"]
-    assert set(inputs) == {"path", "paths", "min-severity", "fail-on", "baseline", "python-version", "sarif-file"}
-    for name in ("path", "paths", "min-severity"):
+    assert set(inputs) == {"path", "paths", "exclude", "min-severity", "fail-on", "baseline", "python-version", "sarif-file"}
+    for name in ("path", "paths", "exclude", "min-severity"):
         assert inputs[name]["required"] is False
         assert inputs[name]["default"] == ""
     assert inputs["fail-on"]["default"] == ""
@@ -113,6 +114,7 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
         "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
         "LINTLANG_PATH": "${{ inputs.path }}",
         "LINTLANG_PATHS": "${{ inputs.paths }}",
+        "LINTLANG_EXCLUDE": "${{ inputs.exclude }}",
         "LINTLANG_MIN_SEVERITY": "${{ inputs.min-severity }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
@@ -564,3 +566,50 @@ def test_sarif_step_rejects_output_aliasing_a_later_path(tmp_path, alias):
     assert completed.returncode != 0
     assert "must differ" in completed.stderr
     assert later.read_bytes() == original
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_exclude_globs_filter_each_directory_without_hiding_other_errors(tmp_path, output_format):
+    for root in ("skills", "agents"):
+        _write_root(tmp_path, root)
+        for folder in ("demo/scripts/tests/fixtures", "generated files"):
+            fixture = _write_root(tmp_path, f"{root}/{folder}")
+            fixture.write_text("tools: [\n", encoding="utf-8")
+
+    env = _multi_env(tmp_path, "skills\nagents")
+    assert _run_action(output_format, tmp_path, env).returncode == 1
+
+    env["LINTLANG_EXCLUDE"] = "**/scripts/tests/fixtures/**\r\n \r\ngenerated files/**\r\n"
+    clean = _run_action(output_format, tmp_path, env)
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+
+    (tmp_path / "agents" / "agent.yaml").write_text("tools: [\n", encoding="utf-8")
+    broken = _run_action(output_format, tmp_path, env)
+    assert broken.returncode == 1
+    if output_format == "sarif":
+        document = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert document["runs"][0]["invocations"][0]["executionSuccessful"] is False
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_exclude_cannot_turn_an_empty_scan_into_a_pass_or_hide_an_explicit_file(tmp_path, output_format):
+    _write_root(tmp_path, "skills", "bad_tool_descriptions.yaml")
+    env = _action_env(tmp_path, "skills", LINTLANG_EXCLUDE="**\n--allow-empty", LINTLANG_FAIL_ON="")
+
+    empty = _run_action(output_format, tmp_path, env)
+    assert empty.returncode == 1
+    if output_format == "sarif":
+        document = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert document["runs"][0]["invocations"][0]["executionSuccessful"] is False
+    else:
+        assert "No files were inspected" in empty.stderr
+
+    explicit = _multi_env(tmp_path, "skills\nskills/agent.yaml", LINTLANG_EXCLUDE="**")
+    blocked = _run_action(output_format, tmp_path, explicit)
+    assert blocked.returncode == 1
+    if output_format == "sarif":
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert report["runs"][0]["invocations"][0]["executionSuccessful"] is True
+        assert report["runs"][0]["results"]
+    else:
+        assert "Verdict: FAIL" in blocked.stderr

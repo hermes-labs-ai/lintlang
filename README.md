@@ -203,8 +203,8 @@ The generated workflow enables a HIGH or CRITICAL finding threshold and SARIF
 output. [Review the generated workflow](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#generate-and-verify)
 before committing it.
 
-To check several directories in one pass, see [multi-root scans and severity
-filters](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
+To check several directories, skip test fixtures or filter findings by severity,
+see [multi-root scans and filters](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
 The CLI supports this today. The Action inputs are unreleased.
 
 For an existing repository with known findings, record a reviewed baseline:

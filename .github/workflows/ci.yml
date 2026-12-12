@@ -68,13 +68,22 @@ jobs:
           user = true
           EOF
 
-      - name: Action succeeds on a clean fixture
+      - name: Stage a clean config alongside a deliberately malformed test fixture
+        run: |
+          root="$RUNNER_TEMP/action-scan/skills"
+          mkdir -p "$root/demo/scripts/tests/fixtures"
+          cp samples/clean_config.yaml "$root/agent.yaml"
+          printf 'tools: [\n' > "$root/demo/scripts/tests/fixtures/agent.yaml"
+
+      - name: Action excludes test fixtures from an enforced directory scan
         uses: ./
         env:
           PIP_CONFIG_FILE: ${{ runner.temp }}/lintlang-caller-pip.conf
           PIP_TARGET: ${{ runner.temp }}/lintlang-caller-env-target
         with:
-          path: samples/clean_config.yaml
+          path: ${{ runner.temp }}/action-scan/skills
+          exclude: '**/scripts/tests/fixtures/**'
+          fail-on: fail
 
       - name: Action remains advisory on a failing fixture by default
         uses: ./
