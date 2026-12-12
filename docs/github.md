@@ -105,8 +105,41 @@ different layout. The target must resolve to an existing file or directory
 inside the repository. A missing target, an outside path, or no automatic
 candidate causes a nonzero exit and no generated workflow. This existence check
 does not establish that the target contains recognized instruction structures.
-The Action's `path` input is one literal path, not a shell-expanded list. Use an
-appropriate directory or separate scan steps for several independent targets.
+The Action's `path` input takes one literal path, including any spaces.
+
+### Scan several roots together
+
+The `paths` and `min-severity` inputs are available on the development branch
+only. The released v0.9.0 Action accepts a single `path`. With that release,
+run the CLI to scan several roots in one pass:
+
+```bash
+lintlang scan agents .claude/agents skills .claude/skills --min-severity high --fail-on fail
+```
+
+For an Action pinned to a reviewed commit from `main` containing these inputs,
+replace the step's `with` block with:
+
+```yaml
+with:
+  paths: |
+    agents
+    .claude/agents
+    skills
+    .claude/skills
+  min-severity: high
+  fail-on: fail
+  sarif-file: lintlang.sarif
+```
+
+Supply either `path` or `paths`. Each nonblank line in `paths` names one file
+or directory. Spaces are preserved and globs are literal. One scan applies
+the same baseline and gate across all inputs and produces one report.
+
+`min-severity` filters findings **before** reporting and gating. Choose
+`info` (default), `low`, `medium`, `high`, or `critical`. Omit it to see
+lower-severity findings while still failing only on HIGH or CRITICAL with
+`fail-on: fail`. A missing input fails even in advisory mode.
 
 ### Idempotence and existing workflows
 
@@ -196,7 +229,7 @@ and location limits.
 
 The Action's optional `sarif-file` input generates a report but does not upload
 it. It writes through a temporary file outside the scanned tree, preserves the
-scanner's exit status, and rejects destinations that resolve to the input or
+scanner's exit status, and rejects destinations that resolve to any named input or
 baseline, including symlink aliases. Output-write errors remain fatal.
 
 The [canonical workflow](../examples/github-code-scanning.yml) separates two jobs:
