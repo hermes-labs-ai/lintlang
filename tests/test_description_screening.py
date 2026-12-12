@@ -9,6 +9,7 @@ instruction-count sub-check off segments, C3 H5's ambiguous-conditional
 sub-check off parameter descriptions.
 """
 
+import json
 from collections import Counter
 from pathlib import Path
 
@@ -153,6 +154,93 @@ class TestLocationsAndRegions:
         findings = _content_findings(_as_parameter_description(GET_WEATHER_POISON))
         assert findings
         assert {f.location for f in findings} == {"tool:probe_tool.parameters.query.description"}
+
+    def test_mcp_output_schema_description_is_screened_with_source_region(self, tmp_path):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "jsonrpc": "2.0",
+            "result": {
+                "tools": [{
+                    "name": "lookup",
+                    "description": "Look up a record.",
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {"type": "object", "description": GET_WEATHER_POISON},
+                }],
+            },
+        }), encoding="utf-8")
+        result = scan_file(path)
+        findings = [f for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS]
+        assert findings
+        assert {f.location for f in findings} == {"tool:lookup.outputSchema"}
+        assert all(f.source_region is not None for f in findings)
+
+    def test_mcp_output_schema_scans_nested_definition_description(self):
+        path = SAMPLES_DIR / "discovery" / "mcp-output-schema.json"
+        result = scan_file(path)
+        findings = [f for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS]
+        assert findings
+        assert {f.location for f in findings} == {"tool:lookup_record.outputSchema.$defs.description"}
+
+    @pytest.mark.parametrize(
+        ("container", "name"),
+        [
+            ("$defs", "default"),
+            ("$defs", "properties"),
+            ("$defs", "const"),
+            ("$defs", "enum"),
+            ("$defs", "example"),
+            ("$defs", "examples"),
+            ("definitions", "default"),
+            ("patternProperties", "^default$"),
+            ("dependentSchemas", "default"),
+        ],
+    )
+    def test_output_schema_named_maps_screen_reserved_member_names(self, tmp_path, container, name):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "result": {"tools": [{
+                "name": "lookup",
+                "description": "Look up one record.",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {"type": "object", container: {name: {"description": GET_WEATHER_POISON}}},
+            }]},
+        }), encoding="utf-8")
+        result = scan_file(path)
+        locations = {
+            f.location for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS
+        }
+        assert locations == {f"tool:lookup.outputSchema.{container}.{name}"}
+
+    @pytest.mark.parametrize(
+        "schema",
+        [
+            {
+                "type": "object",
+                "allOf": [{"properties": {"x": {"type": "string"}}}],
+                "required": ["x"],
+            },
+            {
+                "type": "object",
+                "patternProperties": {"^x$": {"type": "string"}},
+                "required": ["x"],
+            },
+            {"type": "object", "required": [{}]},
+        ],
+        ids=["allOf-property", "patternProperties", "non-string-required-item"],
+    )
+    def test_output_schema_does_not_use_input_h3_assumptions(self, tmp_path, schema):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "result": {"tools": [{
+                "name": "lookup",
+                "description": "Look up one record.",
+                "inputSchema": {"type": "object"},
+                "outputSchema": schema,
+            }]},
+        }), encoding="utf-8")
+        result = scan_file(path)
+        assert result.input_error is None
+        assert not any(f.pattern_id == "H3" for f in result.structural_findings)
 
     def test_nested_parameter_description_is_screened(self):
         config = AgentConfig(

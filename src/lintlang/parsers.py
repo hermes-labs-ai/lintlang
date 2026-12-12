@@ -462,6 +462,10 @@ def _normalize(
     for item in found.tools:
         source_path = "" if item.path == "<root>" else item.path
         schema_path = source_map.path_for_value(item.parameters, under=source_path) if source_map else ""
+        output_schema_path = (
+            source_map.path_for_value(item.output_schema, under=source_path)
+            if source_map and item.has_output_schema else ""
+        )
         # Missing descriptions belong to this declaration, while described
         # tools can point to the prose the detector actually inspected.
         tool_region = None
@@ -498,8 +502,11 @@ def _normalize(
             owner=item.owner,
             has_schema=item.has_schema,
         )
+        tool.output_schema = item.output_schema
+        tool.has_output_schema = item.has_output_schema
         tool.source_path = source_path
         tool.schema_path = schema_path
+        tool.output_schema_path = output_schema_path
         tool.source_region = tool_region
         tool.description_region = description_region
         config.tools.append(tool)
@@ -508,6 +515,7 @@ def _normalize(
         if is_localization_reference(item.description):
             config.uninspected_text.append(f"{item.path}.description")
         config.uninspected_text.extend(_localized_descriptions(item.parameters, f"{item.path}.parameters"))
+        config.uninspected_text.extend(_localized_descriptions(item.output_schema, f"{item.path}.outputSchema"))
 
     # Extract messages
     messages_data = _root_message_sequence(document) if document is not None else data.get("messages", [])

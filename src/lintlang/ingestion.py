@@ -75,6 +75,8 @@ class DiscoveredTool:
     group: str  # path of the enclosing container; tools are compared within a group
     owner: str = ""  # server / namespace that owns the tool, when one is named
     has_schema: bool = False
+    output_schema: dict = field(default_factory=dict)
+    has_output_schema: bool = False
 
 
 @dataclass
@@ -168,11 +170,17 @@ def _make_tool(node: dict, path: str, group: str, owner: str, fallback_name: str
         outer_name = node.get("name")
         name = outer_name if isinstance(outer_name, str) and outer_name else (fallback_name or "unnamed")
     found = schema_of(body) or schema_of(node)
+    output_schema = node.get("outputSchema")
+    has_output_schema = isinstance(output_schema, dict)
+    if not has_output_schema:
+        output_schema = {}
     description = _description_of(body, node)
     return DiscoveredTool(
         name=name,
         description=description,
         parameters=found[1] if found else {},
+        output_schema=output_schema,
+        has_output_schema=has_output_schema,
         path=path,
         group=group,
         owner=owner,
@@ -313,11 +321,12 @@ def discover_tools(data: Any) -> Discovery:
     described_schema_tools = {
         (tool.owner, tool.name, tool.description)
         for tool in found.tools
-        if tool.has_schema
+        if tool.has_schema or tool.has_output_schema
     }
     found.tools = [
         tool
         for tool in found.tools
-        if tool.has_schema or (tool.owner, tool.name, tool.description) not in described_schema_tools
+        if tool.has_schema or tool.has_output_schema
+        or (tool.owner, tool.name, tool.description) not in described_schema_tools
     ]
     return found
