@@ -35,6 +35,9 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "LINTLANG_PYTHON": str(_scan_python(tmp_path)),
         "PYTHONPATH": str(REPO_ROOT / "src"),
         "LINTLANG_PATH": str(source),
+        "LINTLANG_PATHS": "",
+        "LINTLANG_MIN_SEVERITY": "",
+        "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
         "LINTLANG_FAIL_ON": "fail",
         "LINTLANG_BASELINE": str(baseline) if baseline is not None else "",
         **extra,
@@ -42,7 +45,9 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
 
 
 def _run_action(output_format: str, tmp_path: Path, env: dict[str, str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    scan = ACTION["runs"]["steps"][3 if output_format == "sarif" else 2]
+    scan = ACTION["runs"]["steps"][2]
+    if output_format == "terminal":
+        env = {**env, "LINTLANG_SARIF_FILE": ""}
     return subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", scan["run"]],
         cwd=tmp_path if cwd is None else cwd,
@@ -74,8 +79,10 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert ACTION.get("outputs") is None
 
     inputs = ACTION["inputs"]
-    assert set(inputs) == {"path", "fail-on", "baseline", "python-version", "sarif-file"}
-    assert inputs["path"]["required"] is True
+    assert set(inputs) == {"path", "paths", "min-severity", "fail-on", "baseline", "python-version", "sarif-file"}
+    for name in ("path", "paths", "min-severity"):
+        assert inputs[name]["required"] is False
+        assert inputs[name]["default"] == ""
     assert inputs["fail-on"]["default"] == ""
     assert inputs["baseline"]["required"] is False
     assert inputs["baseline"]["default"] == ""
@@ -93,7 +100,7 @@ def test_setup_python_is_pinned_to_a_full_commit_sha():
 
 
 def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated():
-    install, scan, sarif_scan = ACTION["runs"]["steps"][1:]
+    install, scan = ACTION["runs"]["steps"][1:]
     assert install["id"] == "install"
     assert 'dir=os.environ["RUNNER_TEMP"]' in install["run"]
     assert 'venv.create(directory, with_pip=True, symlinks=os.name != "nt")' in install["run"]
@@ -102,33 +109,20 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
     assert 'install_env["PIP_CONFIG_FILE"] = os.devnull' in install["run"]
     assert 'print(f"python={executable.as_posix()}", file=output)' in install["run"]
     assert "GITHUB_PATH" not in install["run"]
-    assert scan["if"] == "inputs.sarif-file == ''"
     assert scan["env"] == {
         "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
         "LINTLANG_PATH": "${{ inputs.path }}",
-        "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
-        "LINTLANG_BASELINE": "${{ inputs.baseline }}",
-    }
-    assert 'LINTLANG_ARGS=(scan "$LINTLANG_PATH")' in scan["run"]
-    assert 'LINTLANG_ARGS=(scan "$LINTLANG_PATH" --format sarif)' in sarif_scan["run"]
-    assert sarif_scan["if"] == "inputs.sarif-file != ''"
-    assert sarif_scan["env"] == {
-        "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
-        "LINTLANG_PATH": "${{ inputs.path }}",
+        "LINTLANG_PATHS": "${{ inputs.paths }}",
+        "LINTLANG_MIN_SEVERITY": "${{ inputs.min-severity }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
         "LINTLANG_SARIF_FILE": "${{ inputs.sarif-file }}",
     }
-    for step in (scan, sarif_scan):
-        assert 'print(sys.argv[1].strip(), end="")\' "$LINTLANG_FAIL_ON")"' in step["run"]
-        assert 'if [ -n "$LINTLANG_FAIL_ON_TRIMMED" ]; then' in step["run"]
-        assert 'LINTLANG_ARGS+=(--fail-on "$LINTLANG_FAIL_ON_TRIMMED")' in step["run"]
-        assert 'LINTLANG_ARGS+=(--baseline "$LINTLANG_BASELINE")' in step["run"]
-        assert '"$LINTLANG_PYTHON" -I -X utf8 -m lintlang "${LINTLANG_ARGS[@]}"' in step["run"]
-        assert "--write-baseline" not in step["run"]
+    assert '"$LINTLANG_PYTHON" -I -X utf8 -' in scan["run"]
+    assert "from lintlang.cli import main" in scan["run"]
+    assert "--write-baseline" not in scan["run"]
     assert "${{" not in install["run"]
     assert "${{" not in scan["run"]
-    assert "${{" not in sarif_scan["run"]
 
 
 @pytest.mark.parametrize(
@@ -456,23 +450,12 @@ def test_sarif_step_rejects_baseline_output_collision_before_scanning(tmp_path, 
         baseline = tmp_path / "baseline-link.json"
         baseline.symlink_to(report)
     env = _action_env(tmp_path, source, baseline, LINTLANG_SARIF_FILE=str(report))
-    # Trace the Action's shell: collision rejection must happen before the CLI
-    # invocation and before any report staging or replacement.
-    scan = ACTION["runs"]["steps"][3]
-    completed = subprocess.run(
-        ["bash", "-x", "-e", "-o", "pipefail", "-c", scan["run"]],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    # An unavailable staging directory must not mask a pre-scan collision.
+    env["RUNNER_TEMP"] = str(tmp_path / "nonexistent")
+    completed = _run_action("sarif", tmp_path, env)
 
     assert completed.returncode != 0
     assert "inputs baseline and sarif-file must differ" in completed.stderr
-    assert "-m lintlang " not in completed.stderr
-    assert "+ mktemp " not in completed.stderr
-    assert "+ mv " not in completed.stderr
     assert baseline.read_bytes() == baseline_bytes
     assert (tmp_path / "baseline.json").read_bytes() == baseline_bytes
     assert source.read_bytes() == original
@@ -480,3 +463,104 @@ def test_sarif_step_rejects_baseline_output_collision_before_scanning(tmp_path, 
         assert report.is_symlink()
     elif alias == "baseline-symlink":
         assert baseline.is_symlink()
+
+
+def _multi_env(tmp_path: Path, paths: str, source: str = "", **extra: str) -> dict[str, str]:
+    settings = {"LINTLANG_MIN_SEVERITY": "", "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"), **extra}
+    return _action_env(tmp_path, source, LINTLANG_PATHS=paths, **settings)
+
+
+def _write_root(tmp_path: Path, root: str, sample: str = "clean_config.yaml") -> Path:
+    target = tmp_path / root / "agent.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes((REPO_ROOT / "samples" / sample).read_bytes())
+    return target
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_scans_all_paths_and_applies_min_severity(tmp_path, output_format):
+    roots = ["agents", ".claude/agents", "skills", ".claude/skills"]
+    for root in roots:
+        _write_root(tmp_path, root)
+    _write_review_only_fixture(tmp_path)
+    _write_root(tmp_path, roots[-1], "bad_tool_descriptions.yaml")
+    env = _multi_env(tmp_path, "\n".join(roots) + "\n", LINTLANG_MIN_SEVERITY="high")
+
+    blocked = _run_action(output_format, tmp_path, env)
+    assert blocked.returncode == 1, blocked.stdout + blocked.stderr
+
+    _write_root(tmp_path, roots[-1])
+    env["LINTLANG_FAIL_ON"] = "review"
+    filtered = _run_action(output_format, tmp_path, env)
+    assert filtered.returncode == 0, filtered.stdout + filtered.stderr
+    env["LINTLANG_MIN_SEVERITY"] = "medium"
+    assert _run_action(output_format, tmp_path, env).returncode == 1
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(("source", "paths"), [("agents", "agents\n"), ("", "")], ids=["both", "neither"])
+def test_action_requires_exactly_one_of_path_and_paths(tmp_path, output_format, source, paths):
+    _write_root(tmp_path, "agents")
+
+    completed = _run_action(output_format, tmp_path, _multi_env(tmp_path, paths, source))
+
+    assert completed.returncode != 0
+    assert "path" in completed.stderr.lower()
+    assert not (tmp_path / "report.sarif").exists()
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize("root", ["--help", "my skills"])
+def test_action_paths_ignore_blank_crlf_lines_and_treat_names_as_data(tmp_path, output_format, root):
+    _write_root(tmp_path, "agents")
+    _write_root(tmp_path, root, "bad_tool_descriptions.yaml")
+
+    completed = _run_action(output_format, tmp_path, _multi_env(tmp_path, f"\r\nagents\r\n\r\n{root}\r\n\r\n"))
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    if output_format == "sarif":
+        document = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert document["runs"][0]["results"]
+        assert document["runs"][0]["invocations"][0]["executionSuccessful"] is True
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_rejects_invalid_min_severity(tmp_path, output_format):
+    _write_root(tmp_path, "agents")
+    env = _multi_env(tmp_path, "agents\n", LINTLANG_MIN_SEVERITY="urgent")
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode != 0
+    assert "severity" in completed.stderr.lower()
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_advisory_action_fails_on_a_missing_later_path(tmp_path, output_format):
+    _write_root(tmp_path, "agents")
+    env = _multi_env(tmp_path, "agents\nmissing\n", LINTLANG_FAIL_ON="")
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    if output_format == "sarif":
+        document = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert document["runs"][0]["invocations"][0]["executionSuccessful"] is False
+
+
+@pytest.mark.parametrize("alias", ["relative-path", "symlink"])
+def test_sarif_step_rejects_output_aliasing_a_later_path(tmp_path, alias):
+    _write_root(tmp_path, "agents")
+    later = _write_root(tmp_path, "skills")
+    original = later.read_bytes()
+    report = "agents/../skills/agent.yaml"
+    if alias == "symlink":
+        report = "report-link.sarif"
+        (tmp_path / report).symlink_to(later)
+    env = _multi_env(tmp_path, "agents\nskills/agent.yaml\n", LINTLANG_SARIF_FILE=report)
+
+    completed = _run_action("sarif", tmp_path, env)
+
+    assert completed.returncode != 0
+    assert "must differ" in completed.stderr
+    assert later.read_bytes() == original

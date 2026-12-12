@@ -81,12 +81,15 @@ jobs:
         with:
           path: samples/bad_tool_descriptions.yaml
 
-      - name: Action fails on a failing fixture with explicit enforcement
+      - name: Action filters by severity and gates a finding in the second input
         id: failing-scan
         continue-on-error: true
         uses: ./
         with:
-          path: samples/bad_tool_descriptions.yaml
+          paths: |
+            samples/clean_config.yaml
+            samples/bad_tool_descriptions.yaml
+          min-severity: high
           fail-on: fail
           sarif-file: lintlang-current.sarif
 
@@ -111,7 +114,7 @@ jobs:
           scan = report["runs"][0]
           project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
           assert scan["tool"]["driver"]["semanticVersion"] == project["version"]
-          assert {"H1.1", "H3"} <= {result["ruleId"] for result in scan["results"]}
+          assert {"H1.1", "H2"} == {result["ruleId"] for result in scan["results"]}
           PY
 
       - name: Released Action writes clean SARIF
