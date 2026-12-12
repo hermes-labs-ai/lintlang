@@ -25,6 +25,10 @@ LintLang is a local, deterministic static linter for the instructions and tool i
 uvx lintlang scan --discover .
 ```
 
+**Using VS Code?** [Install LintLang from the Marketplace](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
+and [connect the local CLI](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/vscode/README.md#setup)
+to check unsaved edits in a named instruction file. Run **LintLang: Scan Active Instruction File** from the Command Palette.
+
 For an opt-in cross-file check of direct, opposite requirements with identical
 actions, add `--orchestration`:
 
