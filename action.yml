@@ -15,6 +15,10 @@ inputs:
     description: Files or directories to scan together, one literal path per line. Blank lines are ignored.
     required: false
     default: ""
+  exclude:
+    description: "Directory scan exclusions, one glob per line relative to each root. Explicit file inputs still run."
+    required: false
+    default: ""
   min-severity:
     description: "Filter findings before applying fail-on. Choose info (default), low, medium, high, or critical."
     required: false
@@ -160,6 +164,7 @@ runs:
         LINTLANG_PYTHON: ${{ steps.install.outputs.python }}
         LINTLANG_PATH: ${{ inputs.path }}
         LINTLANG_PATHS: ${{ inputs.paths }}
+        LINTLANG_EXCLUDE: ${{ inputs.exclude }}
         LINTLANG_MIN_SEVERITY: ${{ inputs.min-severity }}
         LINTLANG_FAIL_ON: ${{ inputs.fail-on }}
         LINTLANG_BASELINE: ${{ inputs.baseline }}
@@ -186,6 +191,10 @@ runs:
             value = os.environ["LINTLANG_" + option.upper().replace("-", "_")].strip()
             if value:
                 args.append(f"--{option}={value}")
+        # Bind each pattern to its option, even when it looks like a CLI flag.
+        for pattern in os.environ["LINTLANG_EXCLUDE"].splitlines():
+            if pattern.strip():
+                args.append(f"--exclude={pattern}")
         baseline = os.environ["LINTLANG_BASELINE"]
         if baseline:
             args.append(f"--baseline={baseline}")
