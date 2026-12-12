@@ -541,48 +541,37 @@ def detect_h3(config: AgentConfig) -> list[Finding]:
     for tool in config.tools:
         params = tool.parameters
         if not params or not isinstance(params, dict):
-            params = {}
-        for schema, contract, schema_path in (
-            (params, "parameters", tool.schema_path),
-            (tool.output_schema, "outputSchema", tool.output_schema_path),
-        ):
-            if not isinstance(schema, dict) or not schema:
-                continue
-            properties = schema.get("properties", {})
-            required_list = schema.get("required", [])
-            if not isinstance(properties, dict):
-                continue
-            if not isinstance(required_list, list):
-                required_list = []
+            continue
 
-            # A required field absent from properties makes the advertised
-            # input or output contract impossible to satisfy as written.
-            for req_index, req_name in enumerate(required_list):
-                if req_name not in properties:
-                    findings.append(
-                        Finding(
-                            pattern_id="H3",
-                            pattern_name="Schema-Intent Mismatch",
-                            severity=Severity.HIGH,
-                            location=f"tool:{tool.name}.{contract}.required",
-                            source_region=(
-                                config.source_map.region(f"{schema_path}.required[{req_index}]")
-                                if config.source_map and schema_path else None
-                            ),
-                            description=(
-                                f"Required field '{req_name}' in tool '{tool.name}' does not exist in properties."
-                                if contract == "parameters"
-                                else f"Required field '{req_name}' in tool '{tool.name}' outputSchema does not exist in properties."
-                            ),
-                            suggestion=f"Either add '{req_name}' to properties or remove it from required.",
-                        )
+        properties = params.get("properties", {})
+        required_list = params.get("required", [])
+        if not isinstance(properties, dict):
+            continue
+        if not isinstance(required_list, list):
+            required_list = []
+
+        # Phantom required fields
+        for req_index, req_name in enumerate(required_list):
+            if req_name not in properties:
+                findings.append(
+                    Finding(
+                        pattern_id="H3",
+                        pattern_name="Schema-Intent Mismatch",
+                        severity=Severity.HIGH,
+                        location=f"tool:{tool.name}.parameters.required",
+                        source_region=(
+                            config.source_map.region(f"{tool.schema_path}.required[{req_index}]")
+                            if config.source_map and tool.schema_path else None
+                        ),
+                        description=f"Required field '{req_name}' in tool '{tool.name}' does not exist in properties.",
+                        suggestion=f"Either add '{req_name}' to properties or remove it from required.",
                     )
-
-            if contract == "parameters":
-                _check_properties(
-                    findings, tool.name, properties, contract, tool.description,
-                    config.source_map, f"{schema_path}.properties" if schema_path else "",
                 )
+
+        _check_properties(
+            findings, tool.name, properties, "parameters", tool.description,
+            config.source_map, f"{tool.schema_path}.properties" if tool.schema_path else "",
+        )
 
     # Check schemas list too
     for i, schema in enumerate(config.schemas):

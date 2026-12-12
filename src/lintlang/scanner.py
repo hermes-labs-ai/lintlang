@@ -409,7 +409,10 @@ def _walk_schema_descriptions(
             if isinstance(text, str) and text.strip() and not is_localization_reference(text):
                 yield display, f"{source}.description" if source else "", text
             for key, value in node.items():
-                if key == "description" or key in _INSTANCE_DATA_KEYS:
+                # A definition or property may itself be named `description`.
+                # Skip prose strings, but still descend into a schema object at
+                # that key (for example `$defs.description.description`).
+                if (key == "description" and not isinstance(value, (dict, list))) or key in _INSTANCE_DATA_KEYS:
                     continue
                 if key == "properties" and isinstance(value, dict):
                     for name, sub in value.items():

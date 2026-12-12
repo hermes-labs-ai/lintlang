@@ -174,6 +174,44 @@ class TestLocationsAndRegions:
         assert {f.location for f in findings} == {"tool:lookup.outputSchema"}
         assert all(f.source_region is not None for f in findings)
 
+    def test_mcp_output_schema_scans_nested_definition_description(self):
+        path = SAMPLES_DIR / "discovery" / "mcp-output-schema.json"
+        result = scan_file(path)
+        findings = [f for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS]
+        assert findings
+        assert {f.location for f in findings} == {"tool:lookup_record.outputSchema.$defs.description"}
+
+    @pytest.mark.parametrize(
+        "schema",
+        [
+            {
+                "type": "object",
+                "allOf": [{"properties": {"x": {"type": "string"}}}],
+                "required": ["x"],
+            },
+            {
+                "type": "object",
+                "patternProperties": {"^x$": {"type": "string"}},
+                "required": ["x"],
+            },
+            {"type": "object", "required": [{}]},
+        ],
+        ids=["allOf-property", "patternProperties", "non-string-required-item"],
+    )
+    def test_output_schema_does_not_use_input_h3_assumptions(self, tmp_path, schema):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "result": {"tools": [{
+                "name": "lookup",
+                "description": "Look up one record.",
+                "inputSchema": {"type": "object"},
+                "outputSchema": schema,
+            }]},
+        }), encoding="utf-8")
+        result = scan_file(path)
+        assert result.input_error is None
+        assert not any(f.pattern_id == "H3" for f in result.structural_findings)
+
     def test_nested_parameter_description_is_screened(self):
         config = AgentConfig(
             tools=[
