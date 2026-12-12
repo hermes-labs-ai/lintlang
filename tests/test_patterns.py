@@ -266,6 +266,35 @@ class TestH16Differentia:
         )
         assert "H1.6" in codes
 
+    def test_superseded_record_marker_reference_is_not_a_tool_alias(self):
+        """A replacement-id status marker can mention the separate lookup tool."""
+        codes = self._codes(
+            (
+                "fetch_item",
+                "Fetch one item by id. Resolve a `SUPERSEDED by <id>` marker from search_items.",
+            ),
+            ("search_items", "Search items by topic and return matching records."),
+        )
+        assert "H1.6" not in codes
+
+    def test_superseded_record_marker_sample_stays_clean(self):
+        result = scan_file(SAMPLES_DIR / "discovery" / "superseded-record-marker.json")
+        assert not any(f.code == "H1.6" for f in result.structural_findings)
+
+    def test_superseded_by_named_tool_is_a_genuine_alias_notice(self):
+        codes = self._codes(
+            ("old_lookup", "Superseded by search_v2."),
+            ("search_v2", "Search records with the current index."),
+        )
+        assert "H1.6" in codes
+
+    def test_superseded_tool_reference_without_record_marker_keeps_alias_behavior(self):
+        codes = self._codes(
+            ("old_lookup", "Superseded by the search tool; see search_records."),
+            ("search_records", "Search records by their stable identifier."),
+        )
+        assert "H1.6" in codes
+
     def test_alias_detection_is_a_phrase_list_not_a_concept(self):
         """Documents the limit so nobody cites the fix as broader than it is.
 

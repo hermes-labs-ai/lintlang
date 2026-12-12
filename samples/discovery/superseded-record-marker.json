@@ -1,0 +1,24 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "fetch_item",
+        "description": "Fetch one item by its identifier. Resolve a SUPERSEDED by <id> marker from search_items.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {"item_id": {"type": "string", "description": "Stable item identifier."}},
+          "required": ["item_id"]
+        }
+      },
+      {
+        "name": "search_items",
+        "description": "Search item records by topic and return matching records.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {"query": {"type": "string", "description": "Words to find in item records."}},
+          "required": ["query"]
+        }
+      }
+    ]
+  }
+}
