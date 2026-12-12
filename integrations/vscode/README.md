@@ -10,14 +10,53 @@ needs a supported filename before it can be scanned.
 
 ## Setup
 
-1. Install [LintLang 0.9.0](https://pypi.org/project/lintlang/0.9.0/) into a
-   dedicated CPython 3.10+ environment, for example by running
-   `python -m pip install lintlang==0.9.0` inside an active virtual environment.
-2. Set `lintlang.pythonPath` in **User Settings** to the absolute path of that
-   environment's Python executable. The extension uses this user setting even
-   when a workspace defines its own settings.
-3. Open a supported file in a trusted local workspace and run the command from
-   the Command Palette.
+Install [LintLang for VS Code](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
+in VS Code 1.96 or later. Extension 0.9.2 needs the separate
+[LintLang 0.9.0 CLI](https://pypi.org/project/lintlang/0.9.0/).
+
+In a new folder you control, create a dedicated environment with CPython
+3.10 or later. Keep this folder while the extension uses its Python.
+
+**macOS or Linux**
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install lintlang==0.9.0
+.venv/bin/python -c "import sys; print(sys.executable)"
+```
+
+**Windows PowerShell**
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install lintlang==0.9.0
+.\.venv\Scripts\python.exe -c "import sys; print(sys.executable)"
+```
+
+Open **Settings** in VS Code, choose **User**, and search for
+`lintlang.pythonPath`. Paste the absolute path printed by the last command.
+Keep the `.venv` portion even if the executable is a symlink. The extension
+uses the user setting even when a workspace defines its own settings.
+
+## Try one scan
+
+Open your new local folder in VS Code as a trusted workspace. Save a file
+named `AGENTS.md` with this line.
+
+```markdown
+Return the result as JSON and Markdown.
+```
+
+With that file active, open the Command Palette and run
+**LintLang: Scan Active Instruction File**. In **Problems**, look for one
+[H6 warning about multiple output formats](https://lintlang.ai/rules/h6)
+on line 1.
+
+Replace the line with `Return the result as JSON.` and run the command
+again before saving. Editing clears the previous warning. The new scan
+confirms the result with “LintLang found no issues in the active instruction file.”
+
+## How it runs
 
 The extension starts the installed CLI only when you run the command. It sends
 the buffer over standard input and displays the CLI's SARIF findings. The
