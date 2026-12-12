@@ -101,6 +101,29 @@ class TestShapes:
         assert tool.parameters == SCHEMA
         assert tool.output_schema == output_schema
 
+    def test_output_schema_only_copy_is_not_deduplicated_as_schema_less_summary(self):
+        data = {
+            "tools": [{
+                "name": "a",
+                "description": "Read one record",
+                "outputSchema": {"type": "object", "properties": {"record": {"type": "string"}}},
+            }],
+            "_meta": {"static": {"tools": [{
+                "name": "a",
+                "description": "Read one record",
+                "inputSchema": SCHEMA,
+            }]}},
+        }
+        tools = discover_tools(data).tools
+        assert len(tools) == 2
+        output_tool = next(tool for tool in tools if tool.has_output_schema)
+        assert output_tool.output_schema["properties"]["record"]["type"] == "string"
+
+    def test_empty_output_schema_counts_as_present(self):
+        tool = discover_tools({"tools": [{"name": "a", "outputSchema": {}}]}).tools[0]
+        assert tool.has_output_schema
+        assert tool.output_schema == {}
+
     def test_yaml_root_list(self):
         config = parse_yaml("- name: a\n  description: d\n  inputSchema: {type: object}\n")
         assert [t.name for t in config.tools] == ["a"]

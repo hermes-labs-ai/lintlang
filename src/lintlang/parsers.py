@@ -463,7 +463,8 @@ def _normalize(
         source_path = "" if item.path == "<root>" else item.path
         schema_path = source_map.path_for_value(item.parameters, under=source_path) if source_map else ""
         output_schema_path = (
-            source_map.path_for_value(item.output_schema, under=source_path) if source_map and item.output_schema else ""
+            source_map.path_for_value(item.output_schema, under=source_path)
+            if source_map and item.has_output_schema else ""
         )
         # Missing descriptions belong to this declaration, while described
         # tools can point to the prose the detector actually inspected.
@@ -502,6 +503,7 @@ def _normalize(
             has_schema=item.has_schema,
         )
         tool.output_schema = item.output_schema
+        tool.has_output_schema = item.has_output_schema
         tool.source_path = source_path
         tool.schema_path = schema_path
         tool.output_schema_path = output_schema_path

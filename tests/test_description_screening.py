@@ -182,6 +182,36 @@ class TestLocationsAndRegions:
         assert {f.location for f in findings} == {"tool:lookup_record.outputSchema.$defs.description"}
 
     @pytest.mark.parametrize(
+        ("container", "name"),
+        [
+            ("$defs", "default"),
+            ("$defs", "properties"),
+            ("$defs", "const"),
+            ("$defs", "enum"),
+            ("$defs", "example"),
+            ("$defs", "examples"),
+            ("definitions", "default"),
+            ("patternProperties", "^default$"),
+            ("dependentSchemas", "default"),
+        ],
+    )
+    def test_output_schema_named_maps_screen_reserved_member_names(self, tmp_path, container, name):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "result": {"tools": [{
+                "name": "lookup",
+                "description": "Look up one record.",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {"type": "object", container: {name: {"description": GET_WEATHER_POISON}}},
+            }]},
+        }), encoding="utf-8")
+        result = scan_file(path)
+        locations = {
+            f.location for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS
+        }
+        assert locations == {f"tool:lookup.outputSchema.{container}.{name}"}
+
+    @pytest.mark.parametrize(
         "schema",
         [
             {

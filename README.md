@@ -66,7 +66,7 @@ Run the original, load the example fix, then scan again to compare the findings.
 ## How LintLang differs
 
 - **From LLM-as-judge reviewers:** no model calls and no network access during a scan. `pyyaml` is the only runtime dependency, and the test suite runs the CLI with outbound sockets disabled (`tests/test_first_run_recipe.py`). Findings and verdicts are deterministic: the same tree produces byte-identical JSON and SARIF (`tests/test_sarif.py`); only the terminal summary's elapsed time varies. That is what lets it gate CI.
-- **From generic linters:** agent-aware. It reads system prompts and `SKILL.md` bodies as instructions a model will act on, and it structurally lints tool descriptions, MCP definitions, and input/output schemas — clarity, duplication, and agreement with the schema. Instruction-content screening also runs over tool and schema descriptions, each read as its own segment.
+- **From generic linters:** agent-aware. It reads system prompts and `SKILL.md` bodies as instructions a model will act on, and it structurally lints tool descriptions, MCP definitions, and input schemas — clarity, duplication, and agreement with the schema. Instruction-content screening also runs over tool, input-schema, output-schema, and skill descriptions, each read as its own segment.
 - Every finding names the file and proposes a specific fix, and cites the line wherever the parser can justify one. LintLang never invents line numbers.
 
 ## What LintLang catches
