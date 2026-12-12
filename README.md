@@ -38,7 +38,7 @@ uvx lintlang scan --discover . --orchestration
 
 <div align="center">
 
-<p><strong>See LintLang in action.</strong> A stylized view of the real DeerFlow finding behind <a href="https://github.com/bytedance/deer-flow/pull/5656">merged PR #5656</a>.</p>
+<p><strong><a href="https://lintlang.ai/playground#deerflow-before">Reproduce DeerFlow’s skill name mismatch in your browser</a>.</strong> Choose <strong>Load file</strong>, then <strong>Run scan</strong>. The illustration below shows the H1.9 finding fixed in <a href="https://github.com/bytedance/deer-flow/pull/5656">merged PR #5656</a>.</p>
 
 <img src="https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/assets/lintlang-deerflow-scan-expanded.png" alt="Stylized LintLang terminal showing an H1.9 finding in ByteDance DeerFlow's Vercel skill" width="1080">
 
@@ -149,13 +149,19 @@ files in `.claude/agents/`.
 
 ### Install the Pi skill
 
-Use the [pinned Git install](https://lintlang.ai/integrations/pi) if
-`npm view @hermes-labs/lintlang-pi@0.9.0 version` cannot find the release.
-Choose one source to avoid duplicate skills.
+[Read the skill source](https://github.com/hermes-labs-ai/lintlang/blob/948b754744e2164b0ea0713575f1a2bfd98fd226/skills/lintlang/SKILL.md)
+or [review this SKILL.md in your browser](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/948b754744e2164b0ea0713575f1a2bfd98fd226/skills/lintlang/SKILL.md)
+before installing. Choose one scope.
 
-Once the package is available on npm, run `pi install npm:@hermes-labs/lintlang-pi`
-for personal use. For a shared project, review the [skill](https://github.com/hermes-labs-ai/lintlang/blob/main/skills/lintlang/SKILL.md)
-and project settings before granting trust, then run this from the project root:
+For personal use, install the [Pi package from npm](https://www.npmjs.com/package/@hermes-labs/lintlang-pi).
+
+```bash
+pi install npm:@hermes-labs/lintlang-pi@0.9.0
+```
+
+For a shared project, first review the [project settings](https://lintlang.ai/integrations/pi).
+Run this from the project root only if you trust the checkout. `--approve` grants
+trust for this command.
 
 ```bash
 pi install npm:@hermes-labs/lintlang-pi@0.9.0 -l --approve
