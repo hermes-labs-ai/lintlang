@@ -59,6 +59,10 @@ Below, by contrast, is unedited terminal output on a bundled fixture: two of the
       for — e.g. 'use X for orders already placed, use Y for carts not yet submitted'.
 ```
 
+Try the [missing description (H1.1)](https://lintlang.ai/rules/h1.1) or
+[overlapping tools (H1.6)](https://lintlang.ai/rules/h1.6) example in your browser.
+Run the original, load the example fix, then scan again to compare the findings.
+
 ## How LintLang differs
 
 - **From LLM-as-judge reviewers:** no model calls and no network access during a scan. `pyyaml` is the only runtime dependency, and the test suite runs the CLI with outbound sockets disabled (`tests/test_first_run_recipe.py`). Findings and verdicts are deterministic: the same tree produces byte-identical JSON and SARIF (`tests/test_sarif.py`); only the terminal summary's elapsed time varies. That is what lets it gate CI.

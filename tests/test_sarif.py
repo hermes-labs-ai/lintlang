@@ -120,6 +120,24 @@ def test_severity_mapping_and_specific_rule_id(tmp_path, severity, level):
     assert result["level"] == level
 
 
+def test_rule_help_links_only_to_published_guides(tmp_path):
+    published = {
+        *(f"H{i}" for i in range(1, 8)),
+        *(f"H1.{i}" for i in range(1, 10)),
+        "H4.5", "P1", "P2",
+    }
+    unknown = {"O1", "H1.10", "H2?secret=source", "H1/../other", "h1.6"}
+    source = tmp_path / "private.yaml"
+    findings = [_finding(code, Severity.LOW) for code in published | unknown]
+    document = _document({str(source): _result(source, *findings)}, tmp_path)
+    rules = {rule["id"]: rule for rule in document["runs"][0]["tool"]["driver"]["rules"]}
+
+    for code in published:
+        assert rules[code]["helpUri"] == f"https://lintlang.ai/rules/{code.lower()}"
+    for code in unknown:
+        assert "helpUri" not in rules[code]
+
+
 def test_rules_and_results_are_deterministic_and_do_not_expose_evidence(tmp_path):
     alpha = tmp_path / "alpha.yaml"
     zeta = tmp_path / "zeta.yaml"

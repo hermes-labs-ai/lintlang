@@ -18,6 +18,15 @@ SARIF_SCHEMA_URI = (
     "schemas/sarif-schema-2.1.0.json"
 )
 
+# Only published guides. Never interpolate a finding or source path into a URL.
+_RULE_HELP = {
+    code: f"https://lintlang.ai/rules/{code.lower()}"
+    for code in (
+        "H1", "H1.1", "H1.2", "H1.3", "H1.4", "H1.5", "H1.6", "H1.7", "H1.8", "H1.9",
+        "H2", "H3", "H4", "H4.5", "H5", "H6", "H7", "P1", "P2",
+    )
+}
+
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
 _LEVELS = {
     Severity.CRITICAL: "error",
@@ -100,10 +109,13 @@ def _message(finding: Finding, show_suggestions: bool) -> str:
 
 
 def _rule(finding: Finding) -> dict[str, object]:
-    return {
+    rule: dict[str, object] = {
         "id": finding.code,
         "shortDescription": {"text": finding.pattern_name},
     }
+    if finding.code in _RULE_HELP:
+        rule["helpUri"] = _RULE_HELP[finding.code]
+    return rule
 
 
 def _result(
