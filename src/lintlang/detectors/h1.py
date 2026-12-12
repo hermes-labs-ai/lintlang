@@ -292,10 +292,19 @@ def _declared_alias(a: ToolDef, b: ToolDef) -> tuple[ToolDef, ToolDef] | None:
     for alias, canonical in ((a, b), (b, a)):
         if not canonical.name or not alias.description:
             continue
-        if _ALIAS_NOTICE.search(alias.description) and (
-            canonical.name.lower() in alias.description.lower()
-        ):
-            return alias, canonical
+        for notice in _ALIAS_NOTICE.finditer(alias.description):
+            # A status marker such as "SUPERSEDED by <id>" refers to a
+            # record's replacement id. A later mention of another tool that
+            # explains how to resolve the marker does not make that tool an
+            # alias. Restrict this exception to the explicit record-id
+            # placeholder; other "superseded by" wording keeps its existing
+            # alias behavior.
+            if notice.group(0).lower().startswith("superseded") and re.match(
+                r"\s+<\s*id\s*>", alias.description[notice.end() :], re.IGNORECASE
+            ):
+                continue
+            if canonical.name.casefold() in alias.description.casefold():
+                return alias, canonical
     return None
 
 
@@ -312,11 +321,11 @@ def _cross_references(a: ToolDef, b: ToolDef) -> bool:
     measure. The best-written pairs would be the ones flagged.
     """
 
-    # Naming the sibling is not always disambiguation. "Compatibility alias for
-    # cogito_recall" names it in order to admit the two are the same tool — the
-    # most certain collision there is — and suppressing that inverts the check.
-    # Disambiguation says how the two differ; an alias notice says they do not.
-    if _ALIAS_NOTICE.search(a.description) or _ALIAS_NOTICE.search(b.description):
+    # Naming the sibling is not always disambiguation. A direct alias notice
+    # names it in order to admit the two are the same tool, so suppressing that
+    # inverts the check. Other status language (for example, a superseded-id
+    # marker) does not change what a separate tool-name reference means.
+    if _declared_alias(a, b) is not None:
         return False
 
     def mentions(text: str, target: ToolDef) -> bool:
