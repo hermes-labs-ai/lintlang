@@ -163,6 +163,9 @@ class ToolDef:
     def __post_init__(self) -> None:
         self.source_path: str = ""
         self.schema_path: str = ""
+        self.output_schema_path: str = ""
+        self.output_schema: dict = {}
+        self.has_output_schema: bool = False
         self.source_region: SourceRegion | None = None
         self.description_region: SourceRegion | None = None
 

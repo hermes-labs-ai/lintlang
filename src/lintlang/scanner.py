@@ -269,7 +269,9 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     if config.tools:
         inspected["tools"] = len(config.tools)
         inspected["tools_described"] = sum(1 for t in config.tools if t.description.strip() and not is_localization_reference(t.description))
-        inspected["tools_with_schema"] = sum(1 for t in config.tools if t.has_schema or t.parameters)
+        inspected["tools_with_schema"] = sum(
+            1 for t in config.tools if t.has_schema or t.parameters or t.has_output_schema
+        )
     if not config.rule_always_applies and (config.skill is not None or config.rule_description is not None):
         inspected["skill_description"] = 1
     if config.system_prompt.strip():
@@ -363,6 +365,7 @@ _DESCRIPTION_CONTENT_PATTERNS = ("H2", "H4", "H5")
 # the parameter carries, not a description of the parameter, so generic
 # descent stops at these keys instead of screening data as prose.
 _INSTANCE_DATA_KEYS = frozenset({"const", "default", "enum", "example", "examples"})
+_NAMED_SCHEMA_MAP_KEYS = frozenset({"$defs", "definitions", "patternProperties", "dependentSchemas"})
 
 
 def _parameter_description_segments(
@@ -409,12 +412,20 @@ def _walk_schema_descriptions(
             if isinstance(text, str) and text.strip() and not is_localization_reference(text):
                 yield display, f"{source}.description" if source else "", text
             for key, value in node.items():
-                if key == "description" or key in _INSTANCE_DATA_KEYS:
+                # A definition or property may itself be named `description`.
+                # Skip prose strings, but still descend into a schema object at
+                # that key (for example `$defs.description.description`).
+                if (key == "description" and not isinstance(value, (dict, list))) or key in _INSTANCE_DATA_KEYS:
                     continue
                 if key == "properties" and isinstance(value, dict):
                     for name, sub in value.items():
                         child_display = f"{display}.{name}" if display else f"{name}"
                         child_source = f"{source}.properties.{name}" if source else ""
+                        yield from _walk_schema_descriptions(sub, child_display, child_source, active)
+                elif key in _NAMED_SCHEMA_MAP_KEYS and isinstance(value, dict):
+                    for name, sub in value.items():
+                        child_display = f"{display}.{key}.{name}" if display else f"{key}.{name}"
+                        child_source = f"{source}.{key}.{name}" if source else ""
                         yield from _walk_schema_descriptions(sub, child_display, child_source, active)
                 elif key == "items" and isinstance(value, dict):
                     child_source = f"{source}.items" if source else ""
@@ -472,6 +483,12 @@ def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, Sour
                 # The root parameters object's own description.
                 location = f"tool:{tool.name}.parameters.description"
             segments.append(("parameter", text, location, region))
+        for display, source_path, text in _parameter_description_segments(
+            tool.output_schema, "", tool.output_schema_path
+        ):
+            region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
+            suffix = f".{display}" if display else ""
+            segments.append(("parameter", text, f"tool:{tool.name}.outputSchema{suffix}", region))
     return segments
 
 
