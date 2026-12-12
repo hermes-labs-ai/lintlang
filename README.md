@@ -139,6 +139,24 @@ From a current source checkout, `lintlang scan --discover` also selects
 that have a name and description in YAML front matter, including nested
 files in `.claude/agents/`.
 
+### Install the Pi skill
+
+Use the [pinned Git install](https://lintlang.ai/integrations/pi) if
+`npm view @hermes-labs/lintlang-pi@0.9.0 version` cannot find the release.
+Choose one source to avoid duplicate skills.
+
+Once the package is available on npm, run `pi install npm:@hermes-labs/lintlang-pi`
+for personal use. For a shared project, review the [skill](https://github.com/hermes-labs-ai/lintlang/blob/main/skills/lintlang/SKILL.md)
+and project settings before granting trust, then run this from the project root:
+
+```bash
+pi install npm:@hermes-labs/lintlang-pi@0.9.0 -l --approve
+```
+
+In Pi, try `/skill:lintlang AGENTS.md` with a file in your project. The package
+supplies instructions only. The skill uses LintLang 0.9.0 on PATH or fetches
+that version with `uvx` on first use.
+
 ### Install the Codex skill
 
 From your Git project, use GitHub CLI 2.97.0 or later to add the pinned LintLang
