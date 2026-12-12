@@ -9,6 +9,7 @@ instruction-count sub-check off segments, C3 H5's ambiguous-conditional
 sub-check off parameter descriptions.
 """
 
+import json
 from collections import Counter
 from pathlib import Path
 
@@ -153,6 +154,25 @@ class TestLocationsAndRegions:
         findings = _content_findings(_as_parameter_description(GET_WEATHER_POISON))
         assert findings
         assert {f.location for f in findings} == {"tool:probe_tool.parameters.query.description"}
+
+    def test_mcp_output_schema_description_is_screened_with_source_region(self, tmp_path):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "jsonrpc": "2.0",
+            "result": {
+                "tools": [{
+                    "name": "lookup",
+                    "description": "Look up a record.",
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {"type": "object", "description": GET_WEATHER_POISON},
+                }],
+            },
+        }), encoding="utf-8")
+        result = scan_file(path)
+        findings = [f for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS]
+        assert findings
+        assert {f.location for f in findings} == {"tool:lookup.outputSchema"}
+        assert all(f.source_region is not None for f in findings)
 
     def test_nested_parameter_description_is_screened(self):
         config = AgentConfig(

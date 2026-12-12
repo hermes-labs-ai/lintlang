@@ -93,6 +93,32 @@ class TestShapes:
     def test_tools_result_envelope(self):
         assert names({"result": {"tools": [{"name": "a", "description": "d"}]}}) == ["a"]
 
+    def test_mcp_tools_list_retains_output_schema_separately(self):
+        output_schema = {"type": "object", "properties": {"record": {"type": "string"}}}
+        tool = discover_tools({"jsonrpc": "2.0", "result": {"tools": [{
+            "name": "lookup", "inputSchema": SCHEMA, "outputSchema": output_schema,
+        }]}}).tools[0]
+        assert tool.parameters == SCHEMA
+        assert tool.output_schema == output_schema
+
+    def test_mcp_output_schema_with_phantom_required_field_is_linted(self, tmp_path):
+        path = tmp_path / "tools-list.json"
+        path.write_text(json.dumps({
+            "jsonrpc": "2.0",
+            "result": {"tools": [{
+                "name": "lookup",
+                "description": "Look up one record.",
+                "inputSchema": SCHEMA,
+                "outputSchema": {"type": "object", "properties": {"record": {"type": "string"}},
+                                 "required": ["missing_record"]},
+            }]},
+        }), encoding="utf-8")
+        result = scan_file(path)
+        findings = [f for f in result.structural_findings if f.pattern_id == "H3"]
+        assert len(findings) == 1
+        assert findings[0].location == "tool:lookup.outputSchema.required"
+        assert "missing_record" in findings[0].description
+
     def test_yaml_root_list(self):
         config = parse_yaml("- name: a\n  description: d\n  inputSchema: {type: object}\n")
         assert [t.name for t in config.tools] == ["a"]

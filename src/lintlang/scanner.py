@@ -472,6 +472,12 @@ def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, Sour
                 # The root parameters object's own description.
                 location = f"tool:{tool.name}.parameters.description"
             segments.append(("parameter", text, location, region))
+        for display, source_path, text in _parameter_description_segments(
+            tool.output_schema, "", tool.output_schema_path
+        ):
+            region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
+            suffix = f".{display}" if display else ""
+            segments.append(("parameter", text, f"tool:{tool.name}.outputSchema{suffix}", region))
     return segments
 
 

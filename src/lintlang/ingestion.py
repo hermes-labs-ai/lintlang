@@ -73,6 +73,7 @@ class DiscoveredTool:
     parameters: dict
     path: str  # JSON path of the tool object, e.g. "mcpServers.git.tools[0]"
     group: str  # path of the enclosing container; tools are compared within a group
+    output_schema: dict = field(default_factory=dict)
     owner: str = ""  # server / namespace that owns the tool, when one is named
     has_schema: bool = False
 
@@ -168,11 +169,15 @@ def _make_tool(node: dict, path: str, group: str, owner: str, fallback_name: str
         outer_name = node.get("name")
         name = outer_name if isinstance(outer_name, str) and outer_name else (fallback_name or "unnamed")
     found = schema_of(body) or schema_of(node)
+    output_schema = node.get("outputSchema")
+    if not isinstance(output_schema, dict):
+        output_schema = {}
     description = _description_of(body, node)
     return DiscoveredTool(
         name=name,
         description=description,
         parameters=found[1] if found else {},
+        output_schema=output_schema,
         path=path,
         group=group,
         owner=owner,
