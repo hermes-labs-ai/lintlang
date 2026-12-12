@@ -1,0 +1,33 @@
+{
+  "name": "@hermes-labs/lintlang-pi",
+  "version": "0.9.0",
+  "description": "Lint agent instructions, SKILL.md, AGENTS.md, system prompts and tool descriptions in Pi. LintLang flags ambiguous tools and missing constraints locally without model calls.",
+  "license": "Apache-2.0",
+  "author": "Hermes Labs",
+  "homepage": "https://lintlang.ai/integrations/pi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hermes-labs-ai/lintlang.git"
+  },
+  "bugs": "https://github.com/hermes-labs-ai/lintlang/issues",
+  "keywords": [
+    "pi-package",
+    "agent-skills",
+    "linter",
+    "static-analysis",
+    "prompt-linting",
+    "agent-instructions",
+    "tool-descriptions"
+  ],
+  "files": [
+    "skills/lintlang/SKILL.md"
+  ],
+  "pi": {
+    "skills": [
+      "./skills/lintlang"
+    ]
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
