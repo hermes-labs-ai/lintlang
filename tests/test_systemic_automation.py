@@ -63,7 +63,7 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert 'tags:\n      - "v*"' in text
     assert "workflow_dispatch:" in text
     assert not RETIRED_RELEASE_WORKFLOW.exists()
-    assert set(jobs) == {"build", "github-release", "publish"}
+    assert set(jobs) == {"build", "attest", "github-release", "publish"}
     assert all(
         job.get("permissions", {}).get("contents") != "write"
         for name, job in jobs.items()
@@ -97,7 +97,7 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert release_run.count("gh release create") == 1
     assert "dist/*.tar.gz" in release_run
     pypi = jobs["publish"]
-    assert pypi["needs"] == "github-release"
+    assert pypi["needs"] == ["build", "github-release"]
     assert pypi["environment"] == "pypi"
     assert pypi["permissions"] == {"actions": "read", "id-token": "write"}
     assert any(step.get("uses", "").startswith("pypa/gh-action-pypi-publish@") for step in pypi["steps"])
