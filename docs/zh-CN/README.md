@@ -69,7 +69,7 @@ uvx lintlang scan agent.yaml
 - 每条结果都会说明 LintLang 实际检查了什么。
 - 没有识别到任何面向智能体的结构的内容，会报告为 `SKIPPED`，绝不会报告为 `PASS`。
 - 工具之间的比较只发生在同一个被解析的输入内；扫描目录时，不会把不同文件里的工具合并到同一个选择命名空间。
-- 默认情况下，检查结果仅供参考，不会让命令失败。
+- 默认情况下，发现项仅供参考；输入错误仍会使命令以非零状态退出。
 - 扫描干净只表示：所选的静态检查在被识别的内容中没有发现所覆盖的缺陷。
 
 ## 在 CI 中作为门禁
@@ -92,7 +92,7 @@ lintlang scan . --fail-on review
 lintlang init --github --path .
 ```
 
-生成的 Action 默认对 HIGH 或 CRITICAL 级别的发现设置门禁。如果 CI 只需检查某一个配置来源，请改用更窄的路径。
+生成的 Action 默认对 HIGH 或 CRITICAL 级别的发现设置门禁。如果 CI 只需检查某一个配置来源，请改用更窄的路径。使用前请检查生成工作流中的 Action 版本，并参阅[发布说明](https://github.com/hermes-labs-ai/lintlang/releases)确认所需功能与版本兼容。
 
 对于已有历史发现的仓库，可以先记录一份经过评审的基线：
 
