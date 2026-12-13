@@ -23,7 +23,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
-| QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub, and LintLang 0.9.1 on the agent's command PATH | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
+| QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub skill 1.0.4, and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Herdr | Open an audit popup in a Git checkout | Herdr 0.9.5 and a [compatible scanner](../integrations/herdr/README.md) on the server's PATH | Advisory findings for root `AGENTS.md` | [Herdr plugin](../integrations/herdr/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
@@ -383,32 +383,34 @@ Check that the **Install URL** ends in `/roli-lpci/skills/lintlang`, then choose
 
 ```bash
 qwenpaw skills install https://clawhub.ai/roli-lpci/skills/lintlang --pool
-qwenpaw skills info LintLang --pool
+qwenpaw skills list --pool
 ```
 
-In the pool, choose **Broadcast to Agents**. Select **LintLang**, select only
-the intended workspace, and confirm. In that workspace, confirm **Installed
+In the pool, choose **Broadcast to Agents**. Select the newly listed skill
+and only the intended workspace. In that workspace, confirm **Installed
 from → ClawHub** in the skill details.
 
-Install the CLI separately in the Python environment on the agent's command
-PATH.
+Check the version in the installed skill. [ClawHub skill 1.0.4](https://clawhub.ai/api/v1/skills/lintlang/file?path=SKILL.md&version=1.0.4)
+requires Python 3.10+ and LintLang 0.10.0. In the agent's environment,
+choose the first runner that prints exactly `lintlang 0.10.0`.
 
-```bash
-python -m pip install 'lintlang==0.9.1'
-lintlang --version
-```
+1. Check `lintlang --version` on PATH.
+2. If the command is missing or the version differs, try
+   `uvx --from lintlang==0.10.0 lintlang --version`. The first run may download
+   the package into the uv cache. The scan runs offline.
+3. If neither works, the skill stops and shows you
+   `python -m pip install lintlang==0.10.0`. If you install it in the agent's
+   Python environment, repeat the version check.
 
-ClawHub skill 1.0.3 pins LintLang 0.9.1. For a scan with the
-current release, run `uvx --from lintlang==0.10.0 lintlang scan -- path/to/tools.yaml`.
-In the selected workspace, send this prompt using
-your YAML tool definition's path.
+In the selected workspace, replace the path below with your YAML tool
+definition's path.
 
-> Audit `path/to/tools.yaml` with LintLang. Report the structural verdict and
-> any finding codes.
+> Audit `path/to/tools.yaml` with LintLang. Report the runner version, structural
+> verdict and any finding codes.
 
-The skill runs
-`lintlang scan --format json -- path/to/tools.yaml`. Review the JSON verdict
-and findings before deciding whether to edit the file.
+The skill runs `lintlang scan --format json -- path/to/tools.yaml` or
+`uvx --from lintlang==0.10.0 lintlang scan --format json -- path/to/tools.yaml`.
+Review the findings before deciding whether to edit the file.
 
 ## Hermes Agent
 

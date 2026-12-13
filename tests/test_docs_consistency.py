@@ -43,6 +43,20 @@ def test_unreleased_changelog_avoids_brittle_test_count_claim():
     assert _changelog_test_count_claim() is None
 
 
+def test_qwenpaw_guide_keeps_the_skill_and_its_runner_in_sync():
+    guide = _text("docs/integrations.md")
+    row = next(line for line in guide.splitlines() if line.startswith("| QwenPaw |"))
+    setup = guide.split("## QwenPaw\n", 1)[1].split("\n## ", 1)[0]
+    # ClawHub versions independently of the CLI. Check the published pair.
+    assert "ClawHub skill 1.0.4" in row and "LintLang 0.10.0" in row
+    assert "file?path=SKILL.md&version=1.0.4" in setup
+    assert "`lintlang 0.10.0`" in setup
+    assert setup.index("`lintlang --version`") < setup.index(
+        "`uvx --from lintlang==0.10.0 lintlang --version`"
+    ) < setup.index("`python -m pip install lintlang==0.10.0`")
+    assert "`uvx --from lintlang==0.10.0 lintlang scan --format json -- path/to/tools.yaml`" in setup
+
+
 def test_intent_does_not_claim_a_clean_scan_proves_safety():
     intent = _prose("INTENT.md").lower()
     assert "clean scan does not establish safety or correctness" in intent
