@@ -101,6 +101,7 @@ before adapting the step. The 0.10.0 CLI also generates the v0.9.1 pin.
 To use [the v0.10.0 inputs](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/action.yml),
 replace the SHA with the full commit ID for the reviewed v0.10.0 tag.
 In a checkout with the tag, run `git rev-parse 'v0.10.0^{commit}'` to get it.
+When testing local changes, compare the pinned inputs with [this checkout's Action](../action.yml).
 
 ### Automatic path detection
 

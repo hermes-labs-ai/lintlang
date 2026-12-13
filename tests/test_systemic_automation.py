@@ -345,4 +345,9 @@ def test_readme_sync_only_advances_the_codex_skill(tmp_path):
     assert sync.main(["--version", "9.8.7", "--root", str(tmp_path)]) == 0
     updated = (tmp_path / "README.md").read_text(encoding="utf-8")
     assert "lintlang --pin v9.8.7 --agent codex" in updated
-    assert re.sub(r"--pin v[0-9.]+", "--pin", updated) == re.sub(r"--pin v[0-9.]+", "--pin", source)
+    assert updated == re.sub(
+        r"(gh skill install hermes-labs-ai/lintlang lintlang --pin v)[0-9.]+(?= --agent codex)",
+        r"\g<1>9.8.7",
+        source,
+        count=1,
+    )
