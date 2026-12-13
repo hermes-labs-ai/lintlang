@@ -83,3 +83,29 @@ def test_audit_runs_the_virtual_document_in_an_empty_directory(checkout, monkeyp
     with selected.open("rb") as source:
         assert audit(selected, source, environment) == 0
     assert len(run_directories) == 1 and not run_directories[0].exists()
+
+
+@pytest.mark.parametrize("version", ["0.9.0", "0.9.1", "0.9.22", "0.10.0", "1.0.0", "1.3.2"])
+def test_compatible_scanner_versions(version):
+    compatible = runpy.run_path(str(PLUGIN))["supported_scanner"]
+    assert compatible(f"lintlang {version}\n".encode())
+
+
+@pytest.mark.parametrize("version", [
+    "0.8.99", "0.09.0", "1.00.0", "0.9.0rc1", "1.0.0+local", "2.0.0", "0.9.0\nerror", "1.0",
+])
+def test_incompatible_scanner_stops_before_input(checkout, monkeypatch, version):
+    directory, environment = checkout
+    selected = directory / "AGENTS.md"
+    selected.write_bytes(b"do not send")
+    audit = runpy.run_path(str(PLUGIN))["audit"]
+    monkeypatch.setattr(audit.__globals__["shutil"], "which", lambda *args, **kwargs: "/path/lintlang")
+
+    def record_scan(args, env):
+        assert args[1:] == ["--version"]
+        return subprocess.CompletedProcess(args, 0, f"lintlang {version}\n".encode(), b"")
+
+    monkeypatch.setitem(audit.__globals__, "run_scanner", record_scan)
+    with selected.open("rb") as source:
+        assert audit(selected, source, environment) == 2
+        assert source.tell() == 0

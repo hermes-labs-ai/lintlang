@@ -5,7 +5,12 @@ import { constants } from "node:fs"
 import { lstat, open, realpath } from "node:fs/promises"
 import { basename, delimiter, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path"
 
-const PINNED_VERSION = "0.9.0"
+// Each adapter installs as one standalone file. Both use the same CLI
+// contract, independently of the version recommended for fresh installs.
+function supportedScanner(output) {
+  const match = /^lintlang ([01])\.(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.exec(output.trim())
+  return !!match && (match[1] === "1" || Number(match[2]) >= 9)
+}
 const SUPPORTED_SUFFIXES = new Set([".json", ".md", ".prompt", ".py", ".txt", ".yaml", ".yml"])
 const MAX_FINDINGS = 8
 const MAX_FILE_BYTES = 256 * 1024
@@ -106,7 +111,9 @@ function runScanner(args, timeout, input) {
 }
 
 function formatResult(result, action) {
-  if (!result || result.input_error || !Array.isArray(result.structural_findings)) throw new Error("Invalid scan result")
+  if (!result || result.input_error || !Array.isArray(result.structural_findings) ||
+      !["PASS", "REVIEW", "FAIL", "SKIPPED"].includes(result.verdict) ||
+      (result.verdict === "SKIPPED") !== Boolean(result.skipped)) throw new Error("Invalid scan result")
   if (result.skipped || !result.structural_findings.length) return
   const lines = result.structural_findings.slice(0, MAX_FINDINGS).map((finding) => {
     const code = finding.code ?? finding.pattern_id
@@ -148,9 +155,9 @@ export default {
       let note
       try {
         const version = await runScanner(["--version"], 3_000)
-        if (version.trim() !== `lintlang ${PINNED_VERSION}`) throw new Error("Unexpected scanner version")
+        if (!supportedScanner(version)) throw new Error("Unexpected scanner version")
       } catch {
-        event.result = append(event.result, `LintLang check unavailable. Install lintlang==${PINNED_VERSION} on the OpenCode server's PATH.`)
+        event.result = append(event.result, "LintLang check unavailable. Use a stable scanner from 0.9.0 up to, but excluding, 2.0.0 on the OpenCode server's PATH.")
         return
       }
       try {

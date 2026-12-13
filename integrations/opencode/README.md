@@ -8,7 +8,11 @@ offline LintLang scanner and leave file edits to the host.
 
 ## Install the scanner
 
-Install the pinned scanner with Python 3.10+ so `lintlang` is on the host's `PATH`:
+Both adapters in this checkout accept stable three-part scanner versions
+from `0.9.0` through `1.x`. They reject prereleases, local build identifiers
+and other major versions before sending a scan request. Unexpected scan
+responses produce a diagnostic. The example pins one release for
+reproducibility. Install with Python 3.10+ on the host's `PATH`:
 
 ```bash
 pipx install lintlang==0.9.1
@@ -17,11 +21,10 @@ lintlang --version
 
 ## OpenCode V2.4.5
 
-This project-local adapter was verified with OpenCode 2.4.5 on macOS and the
-released LintLang 0.9.0 scanner. From the root of the project you want to check,
-run the [pinned installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin).
-It leaves any existing plugin file or symlink at the destination in place. To test
-this checkout, use [its V2 adapter](v2/index.js) at
+Earlier copies of the adapter may require an exact scanner version. Check
+the version stated by the [pinned installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin).
+It preserves any existing plugin file or symlink. To use the compatibility
+range above, copy [this checkout's V2 adapter](v2/index.js) to
 `.opencode/plugins/lintlang/index.js` in a scratch project.
 
 Restart OpenCode with `lintlang 0.9.1` on the server's `PATH`. If you are
@@ -110,7 +113,7 @@ unrelated plugins intact.
 python -m pytest -q tests/test_opencode_plugin.py
 ```
 
-The V2 contract tests use Node.js. Set `LINTLANG_OPENCODE_TEST_SCANNER` to the
+The adapter contract tests use Node.js. Set `LINTLANG_OPENCODE_TEST_SCANNER` to the
 absolute path of a released `lintlang 0.9.1` executable to exercise that scanner
 in the same tests.
 

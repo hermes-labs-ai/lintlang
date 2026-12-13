@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -12,7 +13,15 @@ from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import BinaryIO
 
-LINTLANG_VERSION = "lintlang 0.9.0"
+LINTLANG_VERSION = "a stable LintLang release from 0.9.0 up to, but excluding, 2.0.0"
+
+
+def supported_scanner(output: bytes) -> bool:
+    """Check the stable CLI range without importing the scanner into the host."""
+    match = re.fullmatch(rb"lintlang ([01])\.(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", output.strip())
+    # Canonical multi-digit minor versions are at least 10. Compare as
+    # bytes to avoid parsing unbounded integers from an external command.
+    return bool(match and (match[1] == b"1" or len(match[2]) > 1 or match[2] == b"9"))
 
 
 @contextmanager
@@ -119,7 +128,7 @@ def audit(target: Path, source: BinaryIO, environment: dict[str, str]) -> int:
         if detail:
             print(terminal_text(detail), file=sys.stderr)
         return 2
-    if version.stdout.strip() != LINTLANG_VERSION.encode("ascii"):
+    if not supported_scanner(version.stdout):
         print(f"Use {LINTLANG_VERSION} on the Herdr server's PATH.", file=sys.stderr)
         return 2
 

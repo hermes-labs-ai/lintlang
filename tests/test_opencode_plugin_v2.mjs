@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import legacy from "../integrations/opencode/lintlang.js"
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
 import { basename, delimiter, dirname, join, relative, sep } from "node:path"
 import plugin from "../integrations/opencode/v2/index.js"
@@ -53,7 +55,7 @@ const mode = process.env.TEST_OPENCODE_SCANNER_MODE
 fs.appendFileSync(process.env.TEST_OPENCODE_SCANNER_LOG, JSON.stringify(args) + "\\n")
 if (args[0] === "--version") {
   if (mode === "timeout") setTimeout(() => console.log("lintlang 0.9.0"), 10000)
-  else console.log(mode === "wrong-version" ? "lintlang 0.8.0" : "lintlang 0.9.0")
+  else console.log(process.env.TEST_OPENCODE_VERSION ?? (mode === "wrong-version" ? "lintlang 0.8.0" : "lintlang 0.9.0"))
 } else {
   const text = fs.readFileSync(0, "utf8")
   const finding = {
@@ -65,6 +67,7 @@ if (args[0] === "--version") {
     console.error("FAKE_SECRET")
     process.exitCode = 2
   } else console.log(JSON.stringify([{
+    verdict: mode === "unknown-verdict" ? "UNKNOWN" : text === "uninspected" ? "SKIPPED" : text.includes("FAKE_SECRET") ? "FAIL" : "PASS",
     skipped: text === "uninspected" || null,
     input_error: mode === "parse-error" ? "FAKE_SECRET" : null,
     structural_findings: text.includes("FAKE_SECRET") ? Array(mode === "bounded" ? 12 : 1).fill(finding) : [],
@@ -73,6 +76,8 @@ if (args[0] === "--version") {
 `, { mode: 0o755 })
 await writeFile(log, "")
 process.env.TEST_OPENCODE_SCANNER_LOG = log
+delete process.env.TEST_OPENCODE_VERSION
+delete process.env.TEST_OPENCODE_SCANNER_MODE
 const actualScanner = process.env.LINTLANG_OPENCODE_TEST_SCANNER
 const windows = process.platform === "win32"
 delete process.env.PATH
@@ -207,7 +212,7 @@ for (const event of [
 }
 assert.equal(await readFile(log, "utf8"), beforeWriteSkips)
 
-for (const mode of ["wrong-version", "timeout", "malformed", "error", "parse-error", "bounded", "unknown-code"]) {
+for (const mode of ["wrong-version", "timeout", "malformed", "unknown-verdict", "error", "parse-error", "bounded", "unknown-code"]) {
   process.env.TEST_OPENCODE_SCANNER_MODE = mode
   const event = eventFor(path)
   await after(event)
@@ -223,7 +228,58 @@ for (const mode of ["wrong-version", "timeout", "malformed", "error", "parse-err
   }
 }
 
+// Both adapters can be copied as a single file. Exercise their handshake
+// independently so a release recommendation cannot become an exact gate.
+async function legacyScan(run) {
+  const hooks = await legacy({
+    $(parts, ...values) {
+      const args = [...parts[0].trim().split(" ").slice(1), ...values]
+      return {
+        quiet() { return this },
+        nothrow() { return this },
+        async text() { return run(args) },
+      }
+    },
+  })
+  const output = { output: original }
+  await hooks["tool.execute.after"]({ tool: "edit", args: { path } }, output)
+  return output.output
+}
+
+const legacyFinding = JSON.stringify([{
+  verdict: "FAIL", structural_findings: [{ code: "H1.2", severity: "high" }],
+}])
+delete process.env.TEST_OPENCODE_SCANNER_MODE
+for (const version of [
+  "0.9.0", "0.9.1", "0.9.12", "0.10.0", "1.0.0", "1.9.7",
+  "0.8.99", "2.0.0", "1.0.0rc1", "0.9.1+local", "0.09.0", "1.00.0", "0.9", "0.9.0\nerror",
+]) {
+  const accepted = ["0.9.0", "0.9.1", "0.9.12", "0.10.0", "1.0.0", "1.9.7"].includes(version)
+  const banner = "lintlang " + version
+  process.env.TEST_OPENCODE_VERSION = banner
+  const before = (await readFile(log, "utf8")).length
+  const event = eventFor(path)
+  await after(event)
+  const calls = (await readFile(log, "utf8")).slice(before).trim().split("\n")
+  assert.equal(calls.length, accepted ? 2 : 1, version)
+  assert.match(event.result.content[1].text, accepted ? /H1\.2/ : /check unavailable/, version)
+  const advice = await legacyScan(args => {
+    if (args[0] === "--version") return banner
+    assert.ok(accepted, version)
+    assert.deepEqual(args, ["scan", "--format", "json", "--", path])
+    return legacyFinding
+  })
+  assert.match(advice, accepted ? /H1\.2/ : /unsupported/, version)
+}
+delete process.env.TEST_OPENCODE_VERSION
+for (const reply of ["[]", "[{}]", "[{},{}]", "broken", '[{"verdict":"UNKNOWN","structural_findings":[]}]']) {
+  const result = await legacyScan(args => args[0] === "--version" ? "lintlang 1.0.0" : reply)
+  assert.match(result, /could not check/)
+}
+
 if (actualScanner) {
+  const actual = args => execFileSync(actualScanner, args, { encoding: "utf8" })
+  assert.match(await legacyScan(actual), /H1\.2/)
   process.env.PATH = [dirname(actualScanner), dirname(process.execPath)].join(delimiter)
   const optionPath = join(root, "-agent.yaml")
   await writeFile(optionPath, invalid)
@@ -235,6 +291,7 @@ if (actualScanner) {
     assert.doesNotMatch(event.result.content[1].text, /FAKE_SECRET/)
   }
   await writeFile(path, corrected)
+  assert.equal(await legacyScan(actual), original)
   const fixed = eventFor(path)
   await after(fixed)
   assert.equal(fixed.result.content.length, 1)

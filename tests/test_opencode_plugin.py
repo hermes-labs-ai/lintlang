@@ -42,5 +42,5 @@ def test_opencode_v2_adapter(tmp_path):
         maker.force = True
         maker.make("lintlang.py")
     harness = ROOT / "tests/test_opencode_plugin_v2.mjs"
-    completed = subprocess.run([node, str(harness), str(tmp_path)], capture_output=True, text=True, timeout=35)
+    completed = subprocess.run([node, str(harness), str(tmp_path)], capture_output=True, text=True, timeout=60)
     assert completed.returncode == 0, completed.stdout + completed.stderr
