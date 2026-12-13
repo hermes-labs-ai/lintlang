@@ -16,26 +16,26 @@ scanner itself is offline.
 
 ## Install and verify
 
-Install the released LintLang 0.9.1 source pinned to its exact commit.
+Install the released LintLang 0.10.0 source pinned to its exact commit.
 With Gemini CLI 0.73.0, a clean install and a direct hook fixture were verified.
-[LintLang v0.9.1 release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.9.1)
+[LintLang v0.10.0 release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.10.0)
 
 ```bash
 gemini --version
-gemini extensions install https://github.com/hermes-labs-ai/lintlang --ref=b00b6070226fadfab5919a0646c022aeec787091
+gemini extensions install https://github.com/hermes-labs-ai/lintlang --ref=cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
 gemini extensions list
 ```
 
 Review the installation consent prompt. The extension list should show
-`lintlang (0.9.1)` enabled with `Type: git` and the ref above. Restart Gemini CLI
+`lintlang (0.10.0)` enabled with `Type: git` and the ref above. Restart Gemini CLI
 to load the installed hook. Gemini copies the bundled scanner into its extensions
 directory, so this install provides the scanner as well as the hook.
 
 The [Gemini CLI gallery](https://geminicli.com/extensions/) copies
 `gemini extensions install https://github.com/hermes-labs-ai/lintlang`. In a fresh
 install with Gemini CLI 0.73.0, that command showed `Type: github-release` and
-`Release tag: v0.9.1`. Check the listed tag when using the gallery command. Use
-the explicit `--ref` above to select 0.9.1.
+`Release tag: v0.10.0`. Check the listed tag when using the gallery command. Use
+the explicit `--ref` above to select 0.10.0.
 
 ### Try a finding and repair
 

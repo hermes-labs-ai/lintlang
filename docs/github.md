@@ -20,7 +20,7 @@ numbers. The **Summarize the advisory scan** log contains the finding
 descriptions and suggestions. For workflows that report directly to the log,
 expand **Scan agent instructions** to read the verdict and findings. Fix a
 finding you can verify, then inspect the next run.
-The pinned v0.9.1 Action reports
+The pinned v0.10.0 Action reports
 findings without failing on their verdicts. Input and execution errors still
 fail the job. The workflow needs Actions enabled and read access to the
 repository.
@@ -83,23 +83,21 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The maintained template pins the released LintLang v0.9.1 Action by its
+job. The maintained template pins the released LintLang v0.10.0 Action by its
 full commit SHA. The Action runs the scanner from that release.
 
-The published LintLang v0.9.1 CLI generates a workflow pinned to the v0.7.0
+The published LintLang v0.10.0 CLI generates a workflow pinned to the v0.9.1
 Action. The current source initializer and the maintained
-[code-scanning example](../examples/github-code-scanning.yml) use v0.9.1.
+[code-scanning example](../examples/github-code-scanning.yml) use v0.10.0.
 To upgrade the generated workflow, keep your input path and replace only the
 LintLang `uses:` line in the scan job.
 
 ```yaml
-uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 # v0.9.1
+uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
 ```
 
-Check the [released Action inputs](https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/action.yml)
-before adapting the step. The 0.10.0 CLI also generates the v0.9.1 pin.
-To use [the v0.10.0 inputs](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/action.yml),
-replace the SHA with the full commit ID for the reviewed v0.10.0 tag.
+Check the [released Action inputs](https://github.com/hermes-labs-ai/lintlang/blob/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/action.yml)
+before adapting the step. The example above pins the reviewed v0.10.0 tag by commit.
 In a checkout with the tag, run `git rev-parse 'v0.10.0^{commit}'` to get it.
 When testing local changes, compare the pinned inputs with [this checkout's Action](../action.yml).
 
@@ -109,8 +107,8 @@ Without `--path`, the initializer chooses the first existing candidate in this
 order: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
 `.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`,
 `SKILL.md`, `.mcp.json`, `mcp.json`.
-Use local discovery for `.windsurfrules`. The generated workflow pins an older
-Action that can mistake colon-delimited rule text for a YAML mapping.
+Use local discovery for `.windsurfrules` when a workflow still pins v0.9.1.
+That Action can mistake colon-delimited rule text for a YAML mapping.
 It selects one target; it does not combine all detected instruction surfaces.
 
 Use `--path` when more than one candidate exists or when your repository uses a

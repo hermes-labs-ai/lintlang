@@ -273,11 +273,11 @@ the released LintLang scanner on a named file.
 ## Pi
 
 Share the LintLang skill with a team through Pi's project settings. Review the
-[LintLang 0.9.1 skill source][pi-skill] and project configuration before granting
+[LintLang 0.10.0 skill source][pi-skill] and project configuration before granting
 trust. Run the pinned installation command from your repository root.
 
 ```bash
-pi install git:github.com/hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 -l --approve
+pi install git:github.com/hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 -l --approve
 ```
 
 Review the change to `.pi/settings.json` and commit the package declaration with
@@ -289,7 +289,7 @@ Untrusted startup and startup from a nested directory did not load it in that
 check.
 
 Invoke `/skill:lintlang` and name an instruction file. The skill checks for
-`lintlang` on PATH, then tries `uvx --from lintlang==0.9.1`. The latter can
+`lintlang` on PATH, then tries `uvx --from lintlang==0.10.0`. The latter can
 download the scanner on first use. If neither works, the skill gives a pip
 installation command. Confirm that Pi runs the scanner and inspect the JSON
 verdict before acting on the result. The scan is local and advisory. The
@@ -311,7 +311,7 @@ trusted project root to remove the shared declaration, or omit `-l --approve`
 to remove a personal package. See the [LintLang Pi guide](https://lintlang.ai/integrations/pi)
 for the named-file workflow.
 
-[pi-skill]: https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/skills/lintlang/SKILL.md
+[pi-skill]: https://github.com/hermes-labs-ai/lintlang/blob/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/skills/lintlang/SKILL.md
 
 ## OpenClaw
 

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTION_SHA = "b00b6070226fadfab5919a0646c022aeec787091"
+ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
 FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
 
@@ -23,7 +23,7 @@ def test_release_integration_defaults_do_not_regress():
 
 
 def test_every_copyable_action_pin_matches_the_maintained_release():
-    expected = f"uses: hermes-labs-ai/lintlang@{ACTION_SHA} # v0.9.1"
+    expected = f"uses: hermes-labs-ai/lintlang@{ACTION_SHA} # v0.10.0"
     for path, count in {
         "src/lintlang/github_init.py": 2,
         ".github/workflows/lintlang.yml": 1,
