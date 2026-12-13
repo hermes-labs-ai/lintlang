@@ -11,7 +11,7 @@ offline LintLang scanner and leave file edits to the host.
 Install the pinned scanner with Python 3.10+ so `lintlang` is on the host's `PATH`:
 
 ```bash
-pipx install lintlang==0.9.0
+pipx install lintlang==0.9.1
 lintlang --version
 ```
 
@@ -24,7 +24,7 @@ It leaves any existing plugin file or symlink at the destination in place. To te
 this checkout, use [its V2 adapter](v2/index.js) at
 `.opencode/plugins/lintlang/index.js` in a scratch project.
 
-Restart OpenCode with `lintlang 0.9.0` on the server's `PATH`. If you are
+Restart OpenCode with `lintlang 0.9.1` on the server's `PATH`. If you are
 migrating from V1, remove its copied `lintlang.js` from the active plugin
 directories. OpenCode V2.4.5 logs a load warning when it encounters the legacy
 adapter, and the edit completes without LintLang guidance.
@@ -111,7 +111,7 @@ python -m pytest -q tests/test_opencode_plugin.py
 ```
 
 The V2 contract tests use Node.js. Set `LINTLANG_OPENCODE_TEST_SCANNER` to the
-absolute path of a released `lintlang 0.9.0` executable to exercise that scanner
+absolute path of a released `lintlang 0.9.1` executable to exercise that scanner
 in the same tests.
 
 Related: [integrations](../../docs/integrations.md),
