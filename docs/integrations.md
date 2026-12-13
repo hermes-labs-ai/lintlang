@@ -23,7 +23,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
-| QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub, and LintLang 0.9.0 on the agent's command PATH | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
+| QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub, and LintLang 0.9.1 on the agent's command PATH | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Herdr | Open an audit popup in a Git checkout | Herdr 0.9.5 and a [compatible scanner](../integrations/herdr/README.md) on the server's PATH | Advisory findings for root `AGENTS.md` | [Herdr plugin](../integrations/herdr/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
@@ -391,11 +391,11 @@ Install the CLI separately in the Python environment on the agent's command
 PATH.
 
 ```bash
-python -m pip install 'lintlang==0.9.0'
+python -m pip install 'lintlang==0.9.1'
 lintlang --version
 ```
 
-The ClawHub skill currently pins LintLang 0.9.0. For a scan with the
+ClawHub skill 1.0.3 pins LintLang 0.9.1. For a scan with the
 current release, run `uvx --from lintlang==0.10.0 lintlang scan -- path/to/tools.yaml`.
 In the selected workspace, send this prompt using
 your YAML tool definition's path.
