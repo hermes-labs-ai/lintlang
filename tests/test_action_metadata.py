@@ -752,7 +752,8 @@ def test_action_orchestration_scanner_error_fails_the_step(tmp_path, output_form
 def test_github_guide_orchestration_example_blocks_a_cross_file_contradiction(tmp_path):
     guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
     section = guide.split("### Check instructions across files", 1)[1]
-    step = yaml.safe_load(re.search(r"```yaml\n(.*?)\n```", section, flags=re.DOTALL).group(1))
+    (step,) = yaml.safe_load(re.search(r"```yaml\n(.*?)\n```", section, flags=re.DOTALL).group(1))
+    assert step["uses"] == "hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe"
     assert set(step["with"]) <= set(ACTION["inputs"])
     assert "not in any released tag" in section
     _write_pair(tmp_path)
