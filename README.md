@@ -93,6 +93,8 @@ For exact extraction rules and detector behavior, see the [technical reference](
 
 ## Quickstart
 
+For Hermes Agent, follow the [native plugin setup](https://github.com/hermes-labs-ai/lintlang/tree/main/integrations/hermes-agent) to check changed agent instructions and configuration at `pre_verify`.
+
 Requires Python 3.10+.
 
 Run once without installing:
