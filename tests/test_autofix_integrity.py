@@ -228,3 +228,21 @@ def test_no_link_fallback_for_unrelated_io_errors(source, monkeypatch):
         write_fix(prepared, backup=True)
     assert source.read_bytes() == ORIGINAL
     assert list(source.parent.iterdir()) == [source]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX backup allocation")
+def test_backup_identity_after_first_allocation(source, monkeypatch):
+    prepared = prepare_fix(source, backup=True)
+    fstat = os.fstat
+
+    def allocation_dependent_id(fd):
+        result = fstat(fd)
+        if not result.st_size:
+            return os.stat_result((result.st_mode, 0, *result[2:]))
+        return result
+
+    monkeypatch.setattr(os, "fstat", allocation_dependent_id)
+    write_fix(prepared, backup=True)
+    assert prepared.backup_path.read_bytes() == ORIGINAL
+    assert source.read_bytes() == prepared.updated
+    assert sorted(source.parent.iterdir()) == [source, prepared.backup_path]

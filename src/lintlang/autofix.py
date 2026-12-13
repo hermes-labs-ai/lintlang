@@ -175,12 +175,13 @@ def _create_backup(prepared: PreparedFix) -> os.stat_result:
             dir=prepared.path.parent, prefix=".lintlang-backup-", delete=False
         ) as stream:
             temporary = Path(stream.name)
-            identity = os.fstat(stream.fileno())
-            if os.name == "posix" and identity.st_mode & 0o077:
+            if os.name == "posix" and os.fstat(stream.fileno()).st_mode & 0o077:
                 raise OSError(errno.EACCES, "Filesystem cannot create a private backup")
             stream.write(prepared.original)
             stream.flush()
             os.fsync(stream.fileno())
+            # Some volumes assign a stable file ID only after allocating data.
+            identity = os.fstat(stream.fileno())
         if not os.path.samestat(identity, temporary.lstat()):
             temporary = None  # the name now belongs to another writer
             raise AutoFixError("Backup staging file changed before publication.")
