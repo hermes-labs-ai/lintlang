@@ -8,7 +8,7 @@ const root = join(scratch, "repo")
 const outside = join(scratch, "repo-other")
 const bin = join(scratch, "bin")
 const log = join(scratch, "invocations.jsonl")
-await Promise.all([root, outside, bin].map((path) => mkdir(path)))
+await Promise.all([root, outside, bin].map((path) => mkdir(path, { recursive: true })))
 const path = join(root, "agent config.yaml")
 const original = "Edited agent config.yaml (1 replacement)"
 const invalid = "tools:\n  - name: lookup_ticket\n    description: Handle FAKE_SECRET\n    parameters: {type: object, properties: {}}\n"
@@ -44,9 +44,11 @@ await plugin.setup({
 assert.equal(plugin.id, "lintlang")
 await plugin.setup({ location: { directory: root, workspaceID: "remote-workspace" } })
 
-await writeFile(join(bin, "lintlang"), `#!${process.execPath}
+await writeFile(join(bin, process.platform === "win32" ? "scanner.cjs" : "lintlang"), `#!${process.execPath}
 const fs = require("node:fs")
 const args = process.argv.slice(2)
+if (process.env.PYTHONPATH !== undefined || process.env.PYTHONSAFEPATH !== "1" ||
+    process.env.PATH.split(require("node:path").delimiter).includes("relative-bin")) process.exit(2)
 const mode = process.env.TEST_OPENCODE_SCANNER_MODE
 fs.appendFileSync(process.env.TEST_OPENCODE_SCANNER_LOG, JSON.stringify(args) + "\\n")
 if (args[0] === "--version") {
@@ -72,7 +74,11 @@ if (args[0] === "--version") {
 await writeFile(log, "")
 process.env.TEST_OPENCODE_SCANNER_LOG = log
 const actualScanner = process.env.LINTLANG_OPENCODE_TEST_SCANNER
-process.env.PATH = [bin, dirname(process.execPath)].join(delimiter)
+const windows = process.platform === "win32"
+delete process.env.PATH
+process.env[windows ? "Path" : "PATH"] = ["relative-bin", bin, dirname(process.execPath)].join(delimiter)
+process.env[windows ? "PythonPath" : "PYTHONPATH"] = "relative-import"
+process.env[windows ? "PythonSafePath" : "PYTHONSAFEPATH"] = "0"
 
 await writeFile(path, invalid)
 const finding = eventFor(path)
@@ -113,10 +119,10 @@ const link = join(root, "link.yaml")
 const linkedDir = join(root, "parent-link")
 const directory = join(root, "folder.yaml")
 const large = join(root, "large.yaml")
-await Promise.all([writeFile(unsupported, invalid), writeFile(outsideFile, invalid), writeFile(colonFile, invalid), mkdir(directory),
+await Promise.all([writeFile(unsupported, invalid), writeFile(outsideFile, invalid), ...(process.platform === "win32" ? [] : [writeFile(colonFile, invalid)]), mkdir(directory),
   writeFile(large, Buffer.alloc(256 * 1024 + 1))])
 await symlink(outsideFile, link)
-await symlink(outside, linkedDir)
+await symlink(outside, linkedDir, process.platform === "win32" ? "junction" : "dir")
 const remote = eventFor(path)
 remote.result.metadata.files[0].file = `remote:${path}`
 const unchanged = eventFor(path)

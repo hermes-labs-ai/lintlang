@@ -86,9 +86,15 @@ async function readProjectFile(root, path) {
 
 function runScanner(args, timeout, input) {
   // Ignore relative PATH entries and Python imports injected via PYTHONPATH.
-  const env = { ...process.env, PYTHONSAFEPATH: "1" }
-  delete env.PYTHONPATH
-  env.PATH = (env.PATH ?? "").split(delimiter).filter(isAbsolute).join(delimiter)
+  // Windows environment keys are case-insensitive only before copying process.env.
+  // Remove aliases such as Path and PythonPath before passing the filtered values.
+  const env = { ...process.env }
+  for (const name of Object.keys(env)) {
+    const key = process.platform === "win32" ? name.toUpperCase() : name
+    if (key === "PATH" || key === "PYTHONPATH" || key === "PYTHONSAFEPATH") delete env[name]
+  }
+  env.PYTHONSAFEPATH = "1"
+  env.PATH = (process.env.PATH ?? "").split(delimiter).filter(isAbsolute).join(delimiter)
   return new Promise((resolve, reject) => {
     if (!env.PATH) return reject(new Error("LintLang is unavailable"))
     const child = execFile("lintlang", args, {
