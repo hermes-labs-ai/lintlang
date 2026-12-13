@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft4Validator
 
+from lintlang import source_map
 from lintlang.cli import main
 from lintlang.patterns import Finding, Severity, SourceRegion
 from lintlang.sarif import (
@@ -552,6 +553,27 @@ def test_yaml_merge_list_first_mapping_wins_provenance():
     assert {f.source_region for f in result.structural_findings if f.location.endswith(".data")} == {
         SourceRegion(9, 9)
     }
+
+
+def test_yaml_source_map_limit_discards_coordinates_but_keeps_findings(monkeypatch):
+    source = (
+        "defaults: &base\n  name: query\n  description: Handle data.\n"
+        "tools:\n  - <<: *base\n"
+    )
+    path = "limited.yaml"
+    expected = scan_source(source, path)
+    assert expected.structural_findings
+    assert all(finding.source_region for finding in expected.structural_findings)
+
+    monkeypatch.setattr(source_map, "_MAX_SOURCE_MAP_WORK", 10)
+    result = scan_source(source, path)
+    assert result.input_error is None
+    assert result.inspected == expected.inspected
+    assert result.score == expected.score
+    assert [(f.code, f.location, f.description) for f in result.structural_findings] == [
+        (f.code, f.location, f.description) for f in expected.structural_findings
+    ]
+    assert all(finding.source_region is None for finding in result.structural_findings)
 
 
 def test_jsonc_comments_and_json_surrogate_pair_preserve_source_lines():

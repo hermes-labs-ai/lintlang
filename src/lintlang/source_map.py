@@ -16,6 +16,15 @@ import yaml
 from .ingestion import SCHEMA_KEYS
 from .models import SourceRegion
 
+# Marks are optional. Limit alias traversal work and path storage separately
+# from parsing and detection.
+_MAX_SOURCE_MAP_WORK = 100_000
+_MAX_SOURCE_MAP_DEPTH = 200
+
+
+class _SourceMapBudgetExceeded(Exception):
+    pass
+
 
 class SourceMap:
     def __init__(self, text: str, root: yaml.Node, data: object) -> None:
@@ -25,11 +34,25 @@ class SourceMap:
         self._path_parts: dict[str, tuple[str | int, ...]] = {}
         self._ambiguous: set[str] = set()
         self.identity_paths: dict[int, list[str]] = defaultdict(list)
-        self._walk(root, data, "", set(), ())
+        self._remaining_work = _MAX_SOURCE_MAP_WORK
+        try:
+            self._walk(root, data, "", set(), ())
+        except _SourceMapBudgetExceeded:
+            # Partial marks can select the wrong occurrence of an alias or a
+            # path that would have proved ambiguous. Discard every coordinate.
+            self.nodes.clear()
+            self.keys.clear()
+            self._path_parts.clear()
+            self._ambiguous.clear()
+            self.identity_paths.clear()
 
-    @classmethod
+    def _spend(self, work: int, depth: int = 0) -> None:
+        self._remaining_work -= work
+        if self._remaining_work < 0 or depth >= _MAX_SOURCE_MAP_DEPTH:
+            raise _SourceMapBudgetExceeded
+
     def _mapping_entries(
-        cls, node: yaml.MappingNode, ancestors: set[int]
+        self, node: yaml.MappingNode, ancestors: set[int]
     ) -> list[tuple[yaml.Node, yaml.Node]]:
         """Mirror SafeLoader merge precedence without mutating syntax nodes.
 
@@ -37,20 +60,27 @@ class SourceMap:
         receiving mapping override every inherited key. Keeping the winning
         syntax node also keeps the anchor's original source mark.
         """
+        self._spend(1, len(ancestors))
         if id(node) in ancestors:
             return []
         ancestors = ancestors | {id(node)}
         merged: list[tuple[yaml.Node, yaml.Node]] = []
         local: list[tuple[yaml.Node, yaml.Node]] = []
         for key_node, child_node in node.value:
+            self._spend(1)
             if key_node.tag != "tag:yaml.org,2002:merge":
                 local.append((key_node, child_node))
             elif isinstance(child_node, yaml.MappingNode):
-                merged.extend(cls._mapping_entries(child_node, ancestors))
+                entries = self._mapping_entries(child_node, ancestors)
+                self._spend(len(entries))
+                merged.extend(entries)
             elif isinstance(child_node, yaml.SequenceNode):
                 for member in reversed(child_node.value):
+                    self._spend(1)
                     if isinstance(member, yaml.MappingNode):
-                        merged.extend(cls._mapping_entries(member, ancestors))
+                        entries = self._mapping_entries(member, ancestors)
+                        self._spend(len(entries))
+                        merged.extend(entries)
         # SafeLoader constructs the flattened pairs in order and lets the
         # last value for each key win. Do that before descending, so an
         # overridden inherited object cannot leave stale child positions.
@@ -64,6 +94,8 @@ class SourceMap:
         self, node: yaml.Node, value: object, path: str,
         ancestors: set[int], parts: tuple[str | int, ...],
     ) -> None:
+        # Long paths also cost memory each time an alias is indexed.
+        self._spend(1 + len(path) // 256, len(ancestors))
         if path in self._path_parts and self._path_parts[path] != parts:
             self._ambiguous.add(path)
         else:
@@ -85,8 +117,8 @@ class SourceMap:
                 self.keys[child_path] = key_node
                 self._walk(child_node, value[key], child_path, ancestors, (*parts, key))
         elif isinstance(node, yaml.SequenceNode) and isinstance(value, list):
-            for index, child_node in enumerate(node.value[: len(value)]):
-                self._walk(child_node, value[index], f"{path}[{index}]", ancestors, (*parts, index))
+            for index, (child_node, item) in enumerate(zip(node.value, value, strict=False)):
+                self._walk(child_node, item, f"{path}[{index}]", ancestors, (*parts, index))
 
     def region(self, path: str) -> SourceRegion | None:
         if path in self._ambiguous:
