@@ -1,6 +1,10 @@
 """Keep release integration defaults aligned with published artifacts."""
 
 import json
+import os
+import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,3 +73,35 @@ def test_woodpecker_instructions_match_the_verified_catalog_image():
     for path in (".github/workflows/woodpecker.yml", "llms.txt", "llms-full.txt"):
         text = (ROOT / path).read_text(encoding="utf-8")
         assert image.findall(text) == [published], path
+
+
+def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
+    plugin = ROOT / "integrations/woodpecker"
+    readme = (plugin / "README.md").read_text(encoding="utf-8")
+    entrypoint = (plugin / "Dockerfile").read_text(encoding="utf-8").split("ENTRYPOINT ", 1)[1]
+    assert f"\nuvx {shlex.join(json.loads(entrypoint))}\n" in readme
+    # The setup guide owns the image pin, so this page cannot fall behind it.
+    assert "https://lintlang.ai/integrations/woodpecker" in readme
+    assert "ghcr.io/" not in readme
+
+    block = readme.split("```bash\nprintf ", 1)[1].split("```", 1)[0]
+    producer, scanner = block.replace("\\\n", "").split("|")
+    broken = "\n".join(shlex.split(producer)[1:]) + "\n"
+    replacement = "description: Summarize release notes when a new version is tagged."
+    assert f"`'{replacement}'`" in readme
+    fixed = broken.replace("description:", replacement)
+    assert fixed != broken
+
+    command = shlex.split(scanner)
+    assert command[:2] == ["uvx", "lintlang"]
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONUTF8="1")
+    for source, code, expected in (
+        (broken, 1, ("FAIL — 1 HIGH\n", "H1.1 release-notes/SKILL.md:3 ")),
+        (fixed, 0, ("PASS — 0 findings",)),
+    ):
+        result = subprocess.run(
+            [sys.executable, "-m", "lintlang", *command[2:]],
+            input=source, capture_output=True, encoding="utf-8", env=env, timeout=60,
+        )
+        assert result.returncode == code, result.stdout + result.stderr
+        assert all(text in result.stdout for text in expected), result.stdout
