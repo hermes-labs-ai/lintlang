@@ -1,6 +1,6 @@
 ---
 name: lintlang-audit
-description: Audit a named AI agent config, system prompt, tool-definition or instruction file (YAML, JSON, Markdown, text, or Python) with the released LintLang CLI, on request. Use when the user asks to audit, lint, scan or review such a file for ambiguous tool descriptions, missing stop conditions, schema/description mismatches, or prompts embedded in Python, and names the file. Deterministic offline static analysis, no model call and no network call. Do not use for general code review, for prose documentation, or when no file has been named.
+description: Audit a named AI agent config, system prompt, tool-definition or instruction file (YAML, JSON, Markdown, text, or Python) with the released LintLang CLI, on request. Use when the user asks to audit, lint, scan or review such a file for ambiguous tool descriptions, missing stop conditions, schema/description mismatches, prompts embedded in Python, or direct contradictions between files, and names the file. Deterministic offline static analysis, no model call and no network call. Do not use for general code review, for prose documentation, or when no file has been named.
 license: Apache-2.0
 compatibility: Needs the released `lintlang` CLI on PATH, or `uvx` to run the pinned release without installing. Python 3.10+. No checkout of the LintLang repository, and no network access once the CLI is present.
 ---
@@ -72,6 +72,16 @@ rewrites a file or blocks a tool call.
    Add `--fail-on fail` (blocks on `CRITICAL`/`HIGH`) or `--fail-on review`
    (blocks on `MEDIUM` and above) **only** when the user asked for a gate or a
    CI exit status. See the exit codes below before you do.
+
+   **Conflicts between files.** The scan above reads each file on its own, so
+   two files that contradict each other can both return `PASS`. When the user
+   asks whether files conflict, add `--orchestration` before `--` and pass all
+   of them in that one run. A conflict is reported as `O1` under only one of the
+   files; its `location` names both lines. `O1` only matches direct opposites
+   with the same action wording (`Always ask before sending email.` against
+   `Never ask before sending email.`) in Markdown and text files, so report a
+   run without it as "no direct opposite found", not as agreement. It needs
+   LintLang 0.10.0 or newer; with an older runner, say conflicts were not checked.
 
 4. **Read `input_error` and `verdict` before anything else.**
 
