@@ -11,7 +11,7 @@
   named junction roots.
 - Automatic rewrites respect read-only inputs and publish complete backups
   without overwriting an existing backup. On POSIX, backup creation uses
-  owner-only permissions and requires hard links.
+  owner-only permissions and requires hard links or a supported exclusive rename.
 
 - H4 recognizes additional instructions to carry state between requests. H6
   recognizes qualified output requests such as “Produce a single JSON object.”
