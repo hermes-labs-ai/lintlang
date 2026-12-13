@@ -157,7 +157,7 @@ def _main(argv: list[str] | None = None) -> int:
     scan_parser.add_argument(
         "--backup",
         action="store_true",
-        help="With --fix, save original bytes as FILE.lintlang.bak before writing (no overwrite, requires hard links on POSIX)",
+        help="With --fix, save original bytes as FILE.lintlang.bak before writing (no overwrite, POSIX requires hard links or exclusive rename)",
     )
     scan_parser.add_argument(
         "--allow-uninspected",
