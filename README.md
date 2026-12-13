@@ -155,7 +155,7 @@ lintlang scan . --fail-on review
 LintLang also emits JSON, SARIF, and GitLab Code Quality reports for automation.
 See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md) for a versioned CI/CD component or a copyable Code Quality job.
 
-From a current source checkout, `lintlang scan --discover` also selects
+`lintlang scan --discover` also selects
 [Claude Code project subagents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#native-host-integrations)
 that have a name and description in YAML front matter, including nested
 files in `.claude/agents/`. It also selects legacy `.windsurfrules` files at any
@@ -195,7 +195,7 @@ From your Git project, use GitHub CLI 2.97.0 or later to add the pinned LintLang
 skill to Codex:
 
 ```bash
-gh skill install hermes-labs-ai/lintlang lintlang --pin v0.9.1 --agent codex --scope project
+gh skill install hermes-labs-ai/lintlang lintlang --pin v0.10.0 --agent codex --scope project
 ```
 
 The skill gives Codex project-local instructions for running LintLang and

@@ -1,6 +1,31 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-13
+
+### Added
+
+- Opt in to O1 with `--orchestration` to compare direct instructions across
+  files. The check distinguishes quoted examples from live instructions.
+- Discovery includes Claude Code subagents and Kiro steering files. Tool
+  checks now inspect descriptions in MCP output schemas.
+- GitHub Action users can select multiple roots, set a minimum severity and
+  supply CI exclusions. SARIF rule descriptors link to repair guides.
+- The VS Code bridge and scanner negotiate editor protocol 1. Upgrade the
+  extension to 0.9.4 before updating its scanner. OpenCode and Herdr check
+  compatibility independently of the version used in install examples.
+- Read [the integration contracts](docs/compatibility.md) for exit status,
+  inspection gaps, report fields and baseline behavior.
+
+### Changed
+
+- Python inputs require UTF-8 and accept a single leading BOM. Invalid
+  bytes are reported even inside comments. Tool locations follow individual
+  literals and long prompts with a shared prefix retain their distinct checks.
+- PyYAML 6.0.3 and 6.0.4 are supported. The first YAML merge source wins
+  across both versions. Oversized source maps omit uncertain coordinates.
+- Thanks to @ZeyanAhmadButt (#235, #236), @SamDevlab (#259),
+  @dongheun89 (#252, #253), @VfourTwenty (#257), @RishabhBaghel8959 (#246)
+  and @imshah-id (#245) for their contributions.
 
 ### Fixed
 
@@ -12,7 +37,6 @@
 - Automatic rewrites respect read-only inputs and publish complete backups
   without overwriting an existing backup. On POSIX, backup creation uses
   owner-only permissions and requires hard links.
-
 - H4 recognizes additional instructions to carry state between requests. H6
   recognizes qualified output requests such as “Produce a single JSON object.”
   Both distinguish common example and prohibition lists from direct instructions.
