@@ -1,6 +1,6 @@
 ---
 name: lintlang
-description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime. Zero-LLM static analysis; no model calls and no network calls during a scan.
+description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime, and to check whether instruction files directly contradict each other. Zero-LLM static analysis; no model calls and no network calls during a scan.
 version: 1.0.0
 license: Apache-2.0
 compatibility: Requires Python 3.10+ and lintlang 0.10.0 on PATH or uvx to fetch that release. Scans run fully offline once the release is present.
@@ -114,6 +114,28 @@ The JSON array normally contains one object per file with `file`, `verdict`,
 multiple paths, for example when every input was skipped. Report that as a
 coverage failure for the affected inputs. Each finding carries `code` like
 `H1.1`, `severity`, `location`, `description`, and a fix `suggestion`.
+
+### Check for conflicting instructions across files
+
+The default scan reads each file on its own, so two files that contradict each
+other can both return `PASS`. When the user asks whether instruction files
+conflict or disagree, add `--orchestration` and include every file in question
+in one run, by name or through `--discover`:
+
+```bash
+uvx --from lintlang==0.10.0 lintlang scan --format json --orchestration -- 'path/to/AGENTS.md' 'path/to/CLAUDE.md'
+```
+
+A conflict is reported as `O1` (`MEDIUM`). It is listed under only one of the
+files, and its `location` names both lines.
+
+`O1` is narrow. It compares instruction lines in Markdown and text files: a line
+starting with `always`, `must`, `should`, `shall` or `do` against one starting
+with `never`, `do not`, `don't`, `must not`, `should not` or `shall not`, where
+the rest of the line states the same action in the same words. It does not
+detect paraphrases, and it cannot read standard input. Report a run without `O1`
+as "no direct opposite found", not as proof that the files agree. Before calling
+a finding a real conflict, check that both lines apply in the same scope.
 
 ## Read the verdict before anything else
 
