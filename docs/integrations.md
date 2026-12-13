@@ -163,8 +163,9 @@ run `lintlang --version` and `lintlang scan -- samples/clean_config.yaml`.
 
 Copy the `features` entry from the [pinned Dev Container example](../integrations/devcontainer/examples/published-feature/.devcontainer/devcontainer.json)
 into your repository's `.devcontainer/devcontainer.json`, preserving its other
-entries. The HTTPS URL selects the released Feature 1.1.0 archive, which defaults
-to LintLang 0.9.0 from PyPI. Its [SHA256SUMS](https://github.com/hermes-labs-ai/lintlang/releases/download/devcontainer-v1.1.0/SHA256SUMS)
+entries. Both examples request LintLang 0.10.0 from PyPI with the `version` option.
+The HTTPS URL selects Feature 1.1.0, whose default scanner remains 0.9.0.
+Its [SHA256SUMS](https://github.com/hermes-labs-ai/lintlang/releases/download/devcontainer-v1.1.0/SHA256SUMS)
 records the archive digest. The example uses a pinned Python base image; the
 Feature installs LintLang in a separate distribution-Python virtual environment.
 
@@ -180,8 +181,10 @@ devcontainer exec --workspace-folder . lintlang scan -- AGENTS.md
 ```
 
 Inspect the findings and rescan after editing the file. Add `--fail-on fail`
-before `-- AGENTS.md` when you want HIGH or CRITICAL findings to exit 1. This
-setup installs the CLI and leaves the scan trigger to you.
+before `-- AGENTS.md` when you want HIGH or CRITICAL findings to exit 1. With
+0.10.0, this gate also fails if a directory contains a Python file that cannot
+be read as UTF-8, even when the other files pass. The Feature installs the CLI.
+You choose when to run the scan.
 
 ## Native host integrations
 

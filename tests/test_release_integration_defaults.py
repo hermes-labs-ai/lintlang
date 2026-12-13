@@ -48,6 +48,12 @@ def test_codespaces_configuration_uses_the_published_feature_example():
         (FEATURE / "examples/published-feature/.devcontainer/devcontainer.json").read_text()
     )
 
+    archive = (
+        "https://github.com/hermes-labs-ai/lintlang/releases/download/"
+        "devcontainer-v1.1.0/devcontainer-feature-lintlang.tgz"
+    )
+    # A matching pair alone could silently fall back to the Feature's older default.
+    assert example["features"] == {archive: {"version": "0.10.0"}}
     for key in ("features", "image", "remoteUser"):
         assert codespaces[key] == example[key]
 
