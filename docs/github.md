@@ -83,14 +83,12 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The maintained template pins the released LintLang v0.10.0 Action by its
-full commit SHA. The Action runs the scanner from that release.
+job. The Action runs the scanner from the release it pins.
 
-The published LintLang v0.10.0 CLI generates a workflow pinned to the v0.9.1
-Action. The current source initializer and the maintained
-[code-scanning example](../examples/github-code-scanning.yml) use v0.10.0.
-To upgrade the generated workflow, keep your input path and replace only the
-LintLang `uses:` line in the scan job.
+The LintLang 0.10.0 release writes a v0.9.1 Action pin into the workflows it
+generates. To run the v0.10.0 Action, keep your input path and replace only the
+LintLang `uses:` line in the scan job. The maintained
+[code-scanning example](../examples/github-code-scanning.yml) already has this pin.
 
 ```yaml
 uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
@@ -120,28 +118,32 @@ The Action's `path` input takes one literal path, including any spaces.
 
 ### Scan several roots together
 
-The `paths`, `min-severity` and `exclude` Action inputs require v0.10.0 or later.
-Update the workflow pin before adding them. The v0.9.1
-Action accepts a single `path`. With that release, the CLI can scan several
-roots in one pass.
+Scan several roots in one pass with the released CLI. Replace the paths with
+your own.
 
 ```bash
-lintlang scan agents .claude/agents skills .claude/skills --min-severity high --fail-on fail
+uvx --from lintlang==0.10.0 lintlang scan agents .claude/agents skills .claude/skills --min-severity high --fail-on fail
 ```
 
-To apply the same gate in the Action and save a SARIF report, use this `with` block.
+To apply the same gate in GitHub Actions and save a SARIF report, use this pinned
+step. In a generated workflow, replace the whole LintLang step with it.
 
 ```yaml
-with:
-  paths: |
-    agents
-    .claude/agents
-    skills
-    .claude/skills
-  min-severity: high
-  fail-on: fail
-  sarif-file: lintlang.sarif
+- name: Scan agent instructions
+  uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+  with:
+    paths: |
+      agents
+      .claude/agents
+      skills
+      .claude/skills
+    min-severity: high
+    fail-on: fail
+    sarif-file: lintlang.sarif
 ```
+
+The `paths`, `min-severity` and `exclude` inputs require the v0.10.0 Action or
+later. The v0.9.1 Action accepts a single `path`.
 
 Supply either `path` or `paths`. Each nonblank line in `paths` names one file
 or directory. Spaces are preserved and globs are literal. One scan applies
@@ -155,9 +157,14 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 ### Exclude test fixtures from directory scans
 
 A repository may ship agent instructions alongside deliberately malformed test
-fixtures. To skip those fixtures in CI, use the `exclude` input
-with the v0.10.0 Action or later. The v0.9.1 CLI equivalent is
-`lintlang scan skills --exclude "**/scripts/tests/fixtures/**" --fail-on fail`.
+fixtures. Skip those fixtures on the command line with `--exclude`.
+
+```bash
+uvx --from lintlang==0.10.0 lintlang scan skills --exclude "**/scripts/tests/fixtures/**" --fail-on fail
+```
+
+In GitHub Actions, add an `exclude` input to the pinned step above. This `with`
+block scans only `skills`.
 
 ```yaml
 with:

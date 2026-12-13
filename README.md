@@ -230,10 +230,14 @@ The generated workflow enables a HIGH or CRITICAL finding threshold and SARIF
 output. [Review the generated workflow](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#generate-and-verify)
 before committing it.
 
-To check several directories, skip test fixtures or filter findings by severity,
-see [multi-root scans and filters](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
-Use the CLI or the v0.10.0 Action for these inputs. The v0.10.0 initializer
-still pins the v0.9.1 Action. Update that pin before using the new inputs.
+Check several directories, skip test fixtures and filter findings by severity
+in one pinned command. Replace `agents` and `skills` with your own directories.
+
+```bash
+uvx --from lintlang==0.10.0 lintlang scan agents skills --exclude "**/fixtures/**" --min-severity high --fail-on fail
+```
+
+To run these checks in GitHub Actions, copy the [pinned v0.10.0 step](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
 
 For an existing repository with known findings, record a reviewed baseline:
 
