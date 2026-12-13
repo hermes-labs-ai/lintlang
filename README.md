@@ -225,7 +225,8 @@ before committing it.
 
 To check several directories, skip test fixtures or filter findings by severity,
 see [multi-root scans and filters](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
-The CLI supports this today. The Action inputs are unreleased.
+Use the CLI or the v0.10.0 Action for these inputs. The v0.10.0 initializer
+still pins the v0.9.1 Action. Update that pin before using the new inputs.
 
 For an existing repository with known findings, record a reviewed baseline:
 

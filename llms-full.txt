@@ -59,6 +59,11 @@ lintlang patterns
 lintlang init --github --path AGENTS.md
 ```
 
+`lintlang scan --discover . --orchestration` enables O1. It looks for direct
+opposites across files and can miss paraphrases. See the [integration
+contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
+for report fields, coverage gaps and process status.
+
 `--discover [ROOT]` (default `.`) additionally scans every recognized
 agent-instruction file found anywhere under `ROOT`: `AGENTS.md`, `CLAUDE.md`,
 `GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`, `.mcp.json`/`mcp.json`,

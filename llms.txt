@@ -21,6 +21,7 @@ Outputs:
 - ERROR, PASS, REVIEW, FAIL, or SKIPPED (nothing to inspect; never a pass) scan outcomes
 - an `inspected` count of the tools, prompts and messages each verdict covers
 - structural findings with pattern IDs `H1` to `H7`, `P1`, and `P2`
+- opt-in `O1` checks for direct conflicts across files with `lintlang scan --discover . --orchestration`
 - optional JSON output for CI pipelines
 - separate preflight states `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, and `ERROR`
 - exact preflight spans, stable `PF001`-`PF005` IDs, and source-bound optional corrections

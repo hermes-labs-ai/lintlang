@@ -85,7 +85,7 @@ linters in their existing lists.
 
 ```yaml
 PLUGINS:
-  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/70fe948caa8450d1c4a76110a70fcdc2cd3bb725/mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml
+  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/v0.10.0/mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml
 ENABLE_LINTERS:
   - AI_LINTLANG
 NATIVE_LINTERS:

@@ -260,7 +260,7 @@ report. To make a `FAIL` verdict exit 1 in CI, add `--fail-on fail` before `--`.
 
 If you use Agentic Awesome Skills, its
 [v22.0.0 audit skill](https://github.com/sickn33/agentic-awesome-skills/tree/v22.0.0/skills/lintlang-audit)
-uses the same scanner pin for named Cursor rule files. The standalone command
+has its own scanner pin for named Cursor rule files. The standalone command
 above works without an editor integration or model call.
 
 ## Agent Package Manager
@@ -289,7 +289,7 @@ Untrusted startup and startup from a nested directory did not load it in that
 check.
 
 Invoke `/skill:lintlang` and name an instruction file. The skill checks for
-`lintlang` on PATH, then tries `uvx --from lintlang==0.10.0`. The latter can
+`lintlang` on PATH, then tries `uvx --from lintlang==0.9.1`. The latter can
 download the scanner on first use. If neither works, the skill gives a pip
 installation command. Confirm that Pi runs the scanner and inspect the JSON
 verdict before acting on the result. The scan is local and advisory. The
@@ -435,7 +435,7 @@ file requests one continuation with a reproduction command. Later attempts do
 not repeatedly hold the turn open.
 
 To reproduce a finding separately with the same released scanner, run
-`uvx --from lintlang==0.10.0 lintlang scan <path> --fail-on fail` on the named input.
+`uvx --from lintlang==0.9.1 lintlang scan <path> --fail-on fail` on the named input.
 Use `hermes plugins disable lintlang` to turn off the hook. The implementation boundary is recorded in
 [the adapter](../src/lintlang/integrations/hermes_agent.py) and
 [its tests](../tests/test_hermes_agent_integration.py).

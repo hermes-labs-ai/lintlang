@@ -307,3 +307,42 @@ def test_core_sync_preserves_other_packages_and_host_contracts():
     assert sync.synchronized_release_surface(
         Path("integrations/opencode/README.md"), "Stable from `0.9.0` through `1.x`.", "0.10.0"
     ) == "Stable from `0.9.0` through `1.x`."
+
+
+def test_core_sync_respects_host_specific_install_sections():
+    sync = load_sync_script()
+    path = Path("docs/integrations.md")
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    updated = sync.synchronized_release_surface(path, text, "9.8.7")
+    def section(doc, heading):
+        return doc.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    for heading in ("Pi", "Hermes Agent"):
+        assert "uvx --from lintlang==" in section(text, heading)
+        assert section(updated, heading) == section(text, heading)
+    assert "uvx --from lintlang==9.8.7 lintlang scan --format json -- .cursor/" in updated
+
+
+def test_release_instructions_follow_matching_source_tags():
+    sync = load_sync_script()
+    for filename, target in (
+        ("skills/lintlang/SKILL.md", "src/lintlang/scanner.py"),
+        ("llms.txt", "integrations/opencode/README.md"),
+        ("mega-linter-plugin-lintlang/README.md", "mega-linter-plugin-lintlang/native/"),
+    ):
+        path = Path(filename)
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        updated = sync.synchronized_release_surface(path, text, "9.8.7")
+        assert f"/v9.8.7/{target}" in updated
+        assert "lintlang==9.8.7" in updated
+        assert sync.synchronized_release_surface(path, updated, "9.8.7") == updated
+
+
+def test_readme_sync_only_advances_the_codex_skill(tmp_path):
+    sync = load_sync_script()
+    source = README.read_text(encoding="utf-8")
+    (tmp_path / "README.md").write_text(source, encoding="utf-8")
+    assert sync.main(["--version", "9.8.7", "--root", str(tmp_path)]) == 0
+    updated = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "lintlang --pin v9.8.7 --agent codex" in updated
+    assert re.sub(r"--pin v[0-9.]+", "--pin", updated) == re.sub(r"--pin v[0-9.]+", "--pin", source)

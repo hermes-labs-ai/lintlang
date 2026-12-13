@@ -66,16 +66,19 @@ standard input.
 For a requested repo-wide check, resolve the selected root to its authorized,
 readable directory. Check that any root `.lintlangignore` resolves to a
 readable regular file in that scope. Use an inventory that reports traversal
-errors to list the expected files. Discovery prunes symlinks and built-in
+errors to list the expected files. Discovery prunes symlinks, Windows junctions and built-in
 directory names such as `.git`, `node_modules`, `.venv`, and `build`, plus
-`*.egg-info` directories. Use the [v0.9.1 directory rules](https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/src/lintlang/scanner.py#L72-L90)
+`*.egg-info` directories. Use the [directory rules](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/src/lintlang/scanner.py) in `NON_PROMPT_DIRS`
 along with `.lintlangignore` and any `--exclude` rules. Report unreadable
 subtrees and symlinked paths as outside verified coverage.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
 `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
-`.github/instructions/`, and `*.mdc` (Cursor rules) anywhere. Pass the selected
-root as one literal argument:
+`.github/instructions/`, `*.mdc` (Cursor rules), `.windsurfrules` and Markdown
+files ending in `.md` under `.kiro/steering/`. Include `.md` files recursively
+under `.claude/agents/` when their opening YAML front matter declares a
+subagent name and a nonempty description. Pass the selected root as one
+literal argument:
 
 ```bash
 uvx --from lintlang==0.10.0 lintlang scan --format json --discover='path/to/repo'

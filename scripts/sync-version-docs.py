@@ -87,7 +87,35 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
     """Update a known current-version surface while preserving held pins."""
     if path in {GITLAB_COMPONENT, GITLAB_EXAMPLE} and STABLE_RELEASE.fullmatch(version) is None:
         return text
+    if path == Path("README.md"):
+        # The npm Pi package and prior initializer pins have their own lifecycle.
+        return re.sub(
+            rf"(gh skill install hermes-labs-ai/lintlang lintlang --pin v){VERSION}",
+            rf"\g<1>{version}",
+            text,
+        )
+    if path == Path("docs/integrations.md"):
+        # Pi's reviewed commit and the managed Hermes plugin each select
+        # their own scanner. Preserve these install sections in full.
+        sections = re.split(r"(?m)(?=^## )", text)
+        return "".join(
+            section if section.startswith(("## Pi\n", "## Hermes Agent\n"))
+            else _sync_current(path, section, version)
+            for section in sections
+        )
+    return _sync_current(path, text, version)
+
+
+def _sync_current(path: Path, text: str, version: str) -> str:
     text = synchronized(text, version)
+    if path in {PORTABLE_SKILL, COMPATIBILITY_SKILL, Path("llms.txt"), Path("mega-linter-plugin-lintlang/README.md")}:
+        # Only the links paired with the current scanner, never historical refs.
+        text = re.sub(
+            rf"(hermes-labs-ai/lintlang/(?:blob/)?v){VERSION}"
+            r"(?=/(?:src/lintlang/scanner\.py|integrations/opencode/README\.md|mega-linter-plugin-lintlang/native/))",
+            rf"\g<1>{version}",
+            text,
+        )
     if path.parent == Path(".github/releases"):
         text = re.sub(
             rf"(?m)^(# LintLang v){VERSION}(\b.*)$",
@@ -156,6 +184,7 @@ def release_surfaces(root: Path, version: str) -> list[Path]:
         GITLAB_EXAMPLE,
         Path(f".github/releases/v{version}.md"),
         Path("CITATION.cff"),
+        Path("README.md"),
         Path("pyproject.toml"),
         Path("src/lintlang/__init__.py"),
     }
