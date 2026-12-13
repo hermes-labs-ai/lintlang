@@ -148,7 +148,8 @@ jobs:
 
       - name: Stage two instruction files that contradict each other
         run: |
-          root="$RUNNER_TEMP/action-orchestration"
+          # SARIF output accepts only sources inside the checkout.
+          root=action-orchestration
           mkdir -p "$root"
           printf '# Instructions\n\nAlways ask before sending email.\n' > "$root/first.md"
           printf '# Instructions\n\nNever ask before sending email.\n' > "$root/second.md"
@@ -158,7 +159,7 @@ jobs:
         continue-on-error: true
         uses: ./
         with:
-          path: ${{ runner.temp }}/action-orchestration
+          path: action-orchestration
           orchestration: "true"
           fail-on: review
           sarif-file: lintlang-orchestration.sarif
