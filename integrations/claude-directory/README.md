@@ -11,6 +11,8 @@ line 1 in CLAUDE.md says “Never ask before sending email.” LintLang 0.10.0
 reports O1 at both locations in one finding. The check looks for matching
 action wording, so a paraphrase may go undetected.
 
+[Privacy policy](https://github.com/hermes-labs-ai/lintlang/blob/7d76d46d2f51239f3699ef417cee7a5552b6f1ef/integrations/claude-directory/README.md#privacy-policy) · [Documentation](https://lintlang.ai/)
+
 ## Getting started
 
 Local scans require a shell, access to the selected files, Python 3.10+
