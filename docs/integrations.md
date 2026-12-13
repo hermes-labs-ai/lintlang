@@ -82,7 +82,7 @@ other hooks:
 ```yaml
 repos:
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v0.9.0
+    rev: v0.9.1
     hooks:
       - id: lintlang
 ```
@@ -249,7 +249,7 @@ Review a proposed change for missing test coverage.
 From the project root, scan that exact file with the released CLI:
 
 ```bash
-uvx --from lintlang==0.9.0 lintlang scan --format json -- .cursor/rules/reviewer.mdc
+uvx --from lintlang==0.9.1 lintlang scan --format json -- .cursor/rules/reviewer.mdc
 ```
 
 Expect `FAIL` with `H1.1` for the missing description. Add
@@ -273,11 +273,11 @@ the released LintLang scanner on a named file.
 ## Pi
 
 Share the LintLang skill with a team through Pi's project settings. Review the
-[LintLang 0.9.0 skill source][pi-skill] and project configuration before granting
+[LintLang 0.9.1 skill source][pi-skill] and project configuration before granting
 trust. Run the pinned installation command from your repository root.
 
 ```bash
-pi install git:github.com/hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c -l --approve
+pi install git:github.com/hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 -l --approve
 ```
 
 Review the change to `.pi/settings.json` and commit the package declaration with
@@ -289,11 +289,11 @@ Untrusted startup and startup from a nested directory did not load it in that
 check.
 
 Invoke `/skill:lintlang` and name an instruction file. The skill checks for
-`lintlang` on PATH, then tries `uvx --from lintlang==0.9.0`. The latter can
+`lintlang` on PATH, then tries `uvx --from lintlang==0.9.1`. The latter can
 download the scanner on first use. If neither works, the skill gives a pip
 installation command. Confirm that Pi runs the scanner and inspect the JSON
 verdict before acting on the result. The scan is local and advisory. The
-Pi 1.8.0 check invoked the released skill with `/skill:lintlang` and ran its
+Pi 1.8.0 check invoked the v0.9.0 skill with `/skill:lintlang` and ran its
 pinned scanner through Pi's shell tool on a public DeerFlow example. It returned
 `H1.9` before the correction and `PASS` after it.
 
@@ -311,7 +311,7 @@ trusted project root to remove the shared declaration, or omit `-l --approve`
 to remove a personal package. See the [LintLang Pi guide](https://lintlang.ai/integrations/pi)
 for the named-file workflow.
 
-[pi-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
+[pi-skill]: https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/skills/lintlang/SKILL.md
 
 ## OpenClaw
 
@@ -395,7 +395,9 @@ python -m pip install 'lintlang==0.9.0'
 lintlang --version
 ```
 
-Expect `lintlang 0.9.0`. In the selected workspace, send this prompt using
+The ClawHub skill currently pins LintLang 0.9.0. For a scan with the
+maintenance release, run `uvx --from lintlang==0.9.1 lintlang scan -- path/to/tools.yaml`.
+In the selected workspace, send this prompt using
 your YAML tool definition's path.
 
 > Audit `path/to/tools.yaml` with LintLang. Report the structural verdict and
@@ -416,7 +418,7 @@ hermes plugins list
 
 Approve the Python dependency prompt and start a fresh Hermes session. Check
 that `lintlang` appears as enabled. The plugin asks Hermes to install the released
-0.9.0 scanner into its managed environment. To find the package's exact version
+0.9.1 scanner into its managed environment. To find the package's exact version
 pin, see the [plugin manifest](../integrations/hermes-agent/plugin.yaml).
 
 If you supply Hermes Agent's Python environment yourself, declare LintLang in
@@ -433,7 +435,7 @@ file requests one continuation with a reproduction command. Later attempts do
 not repeatedly hold the turn open.
 
 To reproduce a finding separately with the same released scanner, run
-`uvx --from lintlang==0.9.0 lintlang scan <path> --fail-on fail` on the named input.
+`uvx --from lintlang==0.9.1 lintlang scan <path> --fail-on fail` on the named input.
 Use `hermes plugins disable lintlang` to turn off the hook. The implementation boundary is recorded in
 [the adapter](../src/lintlang/integrations/hermes_agent.py) and
 [its tests](../tests/test_hermes_agent_integration.py).

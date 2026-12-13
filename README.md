@@ -149,14 +149,16 @@ files in `.claude/agents/`.
 
 ### Install the Pi skill
 
-[Read the skill source](https://github.com/hermes-labs-ai/lintlang/blob/948b754744e2164b0ea0713575f1a2bfd98fd226/skills/lintlang/SKILL.md)
-or [review this SKILL.md in your browser](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/948b754744e2164b0ea0713575f1a2bfd98fd226/skills/lintlang/SKILL.md)
+[Read the skill source](https://github.com/hermes-labs-ai/lintlang/blob/ab8f631a4857836cd64589f19cac65d468114b6a/skills/lintlang/SKILL.md)
+or [review this SKILL.md in your browser](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/ab8f631a4857836cd64589f19cac65d468114b6a/skills/lintlang/SKILL.md)
 before installing. Choose one scope.
 
-For personal use, install the [Pi package from npm](https://www.npmjs.com/package/@hermes-labs/lintlang-pi).
+Once npm lists version 0.9.1, install the [Pi package](https://www.npmjs.com/package/@hermes-labs/lintlang-pi).
+The [v0.9.1 GitHub release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.9.1)
+also contains the updated Git-backed skill.
 
 ```bash
-pi install npm:@hermes-labs/lintlang-pi@0.9.0
+pi install npm:@hermes-labs/lintlang-pi@0.9.1
 ```
 
 For a shared project, first review the [project settings](https://lintlang.ai/integrations/pi).
@@ -164,11 +166,11 @@ Run this from the project root only if you trust the checkout. `--approve` grant
 trust for this command.
 
 ```bash
-pi install npm:@hermes-labs/lintlang-pi@0.9.0 -l --approve
+pi install npm:@hermes-labs/lintlang-pi@0.9.1 -l --approve
 ```
 
 In Pi, try `/skill:lintlang AGENTS.md` with a file in your project. The package
-supplies instructions only. The skill uses LintLang 0.9.0 on PATH or fetches
+supplies instructions only. The skill uses LintLang 0.9.1 on PATH or fetches
 that version with `uvx` on first use.
 
 ### Install the Codex skill
@@ -177,7 +179,7 @@ From your Git project, use GitHub CLI 2.97.0 or later to add the pinned LintLang
 skill to Codex:
 
 ```bash
-gh skill install hermes-labs-ai/lintlang lintlang --pin v0.9.0 --agent codex --scope project
+gh skill install hermes-labs-ai/lintlang lintlang --pin v0.9.1 --agent codex --scope project
 ```
 
 The skill gives Codex project-local instructions for running LintLang and

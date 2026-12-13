@@ -11,7 +11,7 @@ hermes plugins install hermes-labs-ai/lintlang/integrations/hermes-agent --enabl
 hermes plugins list
 ```
 
-The plugin manifest pins LintLang 0.9.0 from PyPI. The plugin manager installs it into Hermes Agent's environment.
+The plugin manifest pins LintLang 0.9.1 from PyPI. The plugin manager installs it into Hermes Agent's environment.
 
 ## Checks and local access
 
