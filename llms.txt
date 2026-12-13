@@ -55,7 +55,7 @@ Key success condition:
 
 ## OpenCode V2.4.5 project-local advisory plugin
 
-- For OpenCode 2.4.5, install LintLang 0.9.0 (`pipx install lintlang==0.9.0`) and use the [pinned V2 installer and verification steps](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin). It installs `.opencode/plugins/lintlang/index.js` without replacing an existing plugin file or symlink.
+- For OpenCode 2.4.5, install LintLang 0.9.0 (`pipx install lintlang==0.9.1`) and use the [pinned V2 installer and verification steps](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin). It installs `.opencode/plugins/lintlang/index.js` without replacing an existing plugin file or symlink.
 - Restart OpenCode and use direct `write` with an absolute path to create `ticket-lookup/SKILL.md` with a mismatched frontmatter name. Look for `H1.9` in the tool result, then use direct `edit` to correct the name and confirm the guidance clears. The hook checks first writes with matching creation metadata and file content, and edits with changed-file metadata. Ordinary `write` overwrites, patches, relative paths, and nested Code Mode calls are outside its coverage.
 - The `lintlang.js` loader targets [OpenCode 1.18.27's legacy plugin API](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/opencode/README.md#opencode-v11827). Use the V2 directory plugin on OpenCode 2.4.5.
 
