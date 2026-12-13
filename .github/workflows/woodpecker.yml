@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the tested LintLang 0.9.1 image to GHCR
+        description: Publish the tested LintLang 0.10.0 image to GHCR
         type: boolean
         default: false
 
@@ -50,7 +50,7 @@ jobs:
           "$temp/woodpecker-cli" lint "$temp/catalog-example.yml"
           docker build --tag lintlang-woodpecker:ci integrations/woodpecker
           docker run --rm --read-only --network none --entrypoint lintlang lintlang-woodpecker:ci --version |
-            grep --fixed-strings --line-regexp 'lintlang 0.9.1'
+            grep --fixed-strings --line-regexp 'lintlang 0.10.0'
           sed 's|ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.1@sha256:5097ffef3f0bd94c2b8b8207cbec73c12db24f0d379496d4fa0bd71bdc201887|lintlang-woodpecker:ci|' \
             "$temp/catalog-example.yml" > "$temp/pipeline.yml"
 
@@ -101,7 +101,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'hermes-labs-ai/lintlang'
     runs-on: ubuntu-24.04
     concurrency:
-      group: woodpecker-image-0.9.1
+      group: woodpecker-image-0.10.0
     permissions:
       contents: read
       packages: write
@@ -122,7 +122,7 @@ jobs:
         env:
           IMAGE: ghcr.io/hermes-labs-ai/lintlang-woodpecker
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: "0.9.1"
+          VERSION: "0.10.0"
         run: |
           release="$IMAGE:$VERSION"
           attempt="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

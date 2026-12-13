@@ -8,8 +8,8 @@ import-schema:
     options: ["", fail, review]
     default: ""
 steps:
-  - name: Lint agent instructions with LintLang 0.9.1
-    uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 # v0.9.1
+  - name: Lint agent instructions with LintLang 0.10.0
+    uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
     with:
       path: ${{ github.aw.import-inputs.path }}
       fail-on: ${{ github.aw.import-inputs.fail-on }}

@@ -1,6 +1,6 @@
 {
   "name": "@hermes-labs/lintlang-pi",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Lint agent instructions, SKILL.md, AGENTS.md, system prompts and tool descriptions in Pi. LintLang flags ambiguous tools and missing constraints locally without model calls.",
   "license": "Apache-2.0",
   "author": "Hermes Labs",
