@@ -13,7 +13,7 @@
 [![License](https://img.shields.io/pypi/l/lintlang)](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/hermes-labs-ai/lintlang/badge)](https://scorecard.dev/viewer/?uri=github.com/hermes-labs-ai/lintlang)
 
-[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md)
+[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md)
 
 </div>
 
@@ -120,6 +120,13 @@ Install with pip:
 
 ```bash
 pip install lintlang
+lintlang scan --discover .
+```
+
+Or install with pipx:
+
+```bash
+pipx install lintlang
 lintlang scan --discover .
 ```
 
