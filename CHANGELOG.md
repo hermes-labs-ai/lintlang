@@ -33,6 +33,10 @@
 
 ### Fixed
 
+- Bound work on unusually long YAML base-60 integers in configurations and
+  Markdown front matter. LintLang reports an input error for a value above
+  the parser limit, including during Claude Code agent discovery.
+
 - H4.5 judges whether a referenced path exists against the repository's
   tracked tree when git can list it, not only against the files a partial
   checkout (sparse clone, CI export) materialised on disk, so a tracked

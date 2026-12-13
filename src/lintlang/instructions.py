@@ -57,7 +57,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
-from .parsers import has_claude_agent_front_matter, read_file_text
+from .parsers import YamlIntegerLimitError, has_claude_agent_front_matter, read_file_text
 from .scanner import NON_PROMPT_DIRS
 
 __all__ = [
@@ -183,8 +183,8 @@ def _should_scan_claude_agent_candidate(path: Path) -> bool:
         return False
     try:
         return has_claude_agent_front_matter(read_file_text(path))
-    except (OSError, UnicodeError):
-        # Let the scanner report unreadable text through its input-error path.
+    except (OSError, UnicodeError, YamlIntegerLimitError):
+        # Let the scanner report unreadable text and parser limits through its input-error path.
         return True
 
 
