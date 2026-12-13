@@ -16,27 +16,26 @@ scanner itself is offline.
 
 ## Install and verify
 
-Install the released LintLang 0.9.0 source pinned to its exact commit. The
-installation was verified with Gemini CLI 0.72.0. A local model fixture drove
-the host's real write and replace calls to verify the hook.
-[LintLang v0.9.0 release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.9.0)
+Install the released LintLang 0.9.1 source pinned to its exact commit.
+With Gemini CLI 0.73.0, a clean install and a direct hook fixture were verified.
+[LintLang v0.9.1 release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.9.1)
 
 ```bash
 gemini --version
-gemini extensions install https://github.com/hermes-labs-ai/lintlang --ref=8c624b1cc71d99b57efc92148ac8d3e05209e45c
+gemini extensions install https://github.com/hermes-labs-ai/lintlang --ref=b00b6070226fadfab5919a0646c022aeec787091
 gemini extensions list
 ```
 
 Review the installation consent prompt. The extension list should show
-`lintlang (0.9.0)` enabled with `Type: git` and the ref above. Restart Gemini CLI
+`lintlang (0.9.1)` enabled with `Type: git` and the ref above. Restart Gemini CLI
 to load the installed hook. Gemini copies the bundled scanner into its extensions
 directory, so this install provides the scanner as well as the hook.
 
 The [Gemini CLI gallery](https://geminicli.com/extensions/) copies
 `gemini extensions install https://github.com/hermes-labs-ai/lintlang`. In a fresh
-install with Gemini CLI 0.72.0, that command showed `Type: github-release` and
-`Release tag: v0.9.0`. Check the listed tag when using the gallery command. Use
-the explicit `--ref` above to repeat the verified setup.
+install with Gemini CLI 0.73.0, that command showed `Type: github-release` and
+`Release tag: v0.9.1`. Check the listed tag when using the gallery command. Use
+the explicit `--ref` above to select 0.9.1.
 
 ### Try a finding and repair
 
@@ -61,6 +60,11 @@ the explicit `--ref` above to repeat the verified setup.
    The corrected file produces no LintLang guidance for this edit.
 
 ### Earlier verified setup
+
+LintLang 0.9.0 was verified with Gemini CLI 0.72.0 using Git ref
+`8c624b1cc71d99b57efc92148ac8d3e05209e45c`. A local model fixture drove the
+host's real write and replace calls to verify the hook.
+[LintLang v0.9.0 release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.9.0)
 
 LintLang 0.5.3 was verified with Gemini CLI 0.32.1 using Git ref
 `f89c3b0b8986fad162859dca052a8d5fe227eede`.
