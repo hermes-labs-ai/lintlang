@@ -6,17 +6,12 @@ match the design. This module measures it against text nobody wrote for us, and
 freezes the result, so that a later lexicon edit cannot buy recall with silent
 precision loss.
 
-The corpus is NOT vendored. It is read from the locally installed Claude Code
-plugin marketplace when present, and the module skips otherwise. That keeps
-third-party description text out of this repository while keeping the
-measurement reproducible on any machine that has the marketplace.
-
-**Consequence worth stating plainly: these three tests do not run in CI.** No
-GitHub Actions runner has that marketplace installed, so the suite gates 266
-there and 269 on a maintainer machine. The one test measuring this detector
-against text nobody wrote for the project is therefore a local pre-merge check,
-not an automated gate. Quote 266 when quoting a CI number. Vendoring a small
-licence-safe corpus would close this and is the right fix; it is not done.
+The corpus is kept out of this repository. To run these three opt-in checks,
+extract the official marketplace snapshot at MARKETPLACE_REVISION and set
+LINTLANG_DIFFERENTIA_CORPUS to the extracted root. The fixture verifies the
+normalized descriptions before comparing the detector counts. Ordinary pytest
+runs never inspect a user's installed marketplace. The Python 3.12 CI job runs these
+checks separately against the pinned input.
 
 Baseline measured 2026-08-05 by this module's own loader: 76 descriptions from
 independent plugin authors, 2850 pairs.
@@ -72,7 +67,7 @@ Two further limits worth stating before anyone cites this:
     roles. That is evidence the threshold sits in a sane place, on an easy
     population.
 
-Zero findings is the expected result and the important one: these are curated,
+Zero unexpected findings is the important result: these are curated,
 well-differentiated descriptions and a linter that fires on them is noise. The
 near-miss counts are recorded alongside because they are what distinguishes
 "correctly quiet" from "inert" — the nearest pair, `agent-sdk-verifier-py` vs
@@ -86,17 +81,20 @@ red test green.
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import re
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
 from lintlang.patterns import AgentConfig, ToolDef, _differentia, detect_h1
 
-MARKETPLACE = Path(
-    os.path.expanduser("~/.claude/plugins/marketplaces/claude-plugins-official")
-)
+# https://github.com/anthropics/claude-plugins-official/tree/ef76a72849764334ca1b4c4c4f76d29a184bf52c
+MARKETPLACE_REVISION = "ef76a72849764334ca1b4c4c4f76d29a184bf52c"
+CORPUS_ENV = "LINTLANG_DIFFERENTIA_CORPUS"
+EXPECTED_CORPUS_SHA256 = "151b80d1f5e0b900c4618a224520e9eafa2962781be35b3a6ee10255809abad6"
 
 # Was 5. The fifth was H1.5 on `agent-sdk-verifier-py` vs `-ts`, which the note
 # above already calls a real distinction ("differ only by language"). H1.5 no
@@ -105,19 +103,21 @@ MARKETPLACE = Path(
 EXPECTED_PAIR_FINDINGS = 4
 EXPECTED_WITHIN_1 = 7
 EXPECTED_WITHIN_2 = 14
-MIN_CORPUS_SIZE = 60
+EXPECTED_CORPUS_SIZE = 76
 
 _FRONTMATTER = re.compile(r"^---\n(.*?)\n---", re.S)
 _NAME = re.compile(r"^name:\s*(.+)$", re.M)
 _DESCRIPTION = re.compile(r"^description:\s*(.+?)(?=\n[a-z_-]+:\s|\Z)", re.S | re.M)
 
 
-def _load_corpus() -> list[ToolDef]:
+def _load_corpus(marketplace: Path) -> list[tuple[str, str]]:
     """Real skill/agent/command descriptions from independent plugin authors."""
     seen: dict[str, str] = {}
-    for path in MARKETPLACE.rglob("*.md"):
+    for path in sorted(marketplace.rglob("*.md"), key=Path.as_posix):
+        if path.is_symlink() or not path.is_file():
+            continue
         try:
-            text = path.read_text(errors="replace")
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         matter = _FRONTMATTER.match(text)
@@ -134,20 +134,30 @@ def _load_corpus() -> list[ToolDef]:
         name = named.group(1).strip() if named else path.parent.name
         # Key on owning plugin + name: two plugins may each ship a skill called
         # "commands", and both are legitimate independent entries.
-        parts = path.relative_to(MARKETPLACE).parts
+        parts = path.relative_to(marketplace).parts
         plugin = parts[1] if len(parts) > 1 else parts[0]
         seen.setdefault(f"{plugin}\t{name}", description)
-    return [ToolDef(key.split("\t", 1)[1], desc) for key, desc in sorted(seen.items())]
+    return sorted(seen.items())
 
 
 @pytest.fixture(scope="module")
 def corpus() -> list[ToolDef]:
-    if not MARKETPLACE.is_dir():
-        pytest.skip(f"plugin marketplace not installed at {MARKETPLACE}")
-    tools = _load_corpus()
-    if len(tools) < MIN_CORPUS_SIZE:
-        pytest.skip(f"corpus too small to be meaningful ({len(tools)} descriptions)")
-    return tools
+    directory = os.environ.get(CORPUS_ENV)
+    if not directory:
+        pytest.skip(f"set {CORPUS_ENV} to the official marketplace snapshot {MARKETPLACE_REVISION}")
+
+    marketplace = Path(directory)
+    if not marketplace.is_dir():
+        pytest.fail(f"{CORPUS_ENV} must name the extracted marketplace directory")
+
+    descriptions = _load_corpus(marketplace)
+    encoded = json.dumps(descriptions, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    digest = sha256(encoded).hexdigest()
+    assert digest == EXPECTED_CORPUS_SHA256, (
+        f"expected marketplace snapshot {MARKETPLACE_REVISION} "
+        f"(corpus SHA-256 {EXPECTED_CORPUS_SHA256}), got {digest}"
+    )
+    return [ToolDef(key.split("\t", 1)[1], desc) for key, desc in descriptions]
 
 
 def test_no_false_positives_on_real_descriptions(corpus):
@@ -189,5 +199,5 @@ def test_detector_is_quiet_not_inert(corpus):
 
 def test_corpus_is_actually_diverse(corpus):
     """Guard the guard: a corpus of near-duplicates would prove nothing."""
-    assert len(corpus) >= MIN_CORPUS_SIZE
+    assert len(corpus) == EXPECTED_CORPUS_SIZE
     assert len({t.description for t in corpus}) == len(corpus), "duplicate descriptions"
