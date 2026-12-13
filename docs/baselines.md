@@ -113,7 +113,7 @@ prose is not checked. `tests/test_baseline_worked_example.py` runs these steps.
 Add the optional `baseline` input to your existing LintLang Action step:
 
 ```yaml
-- uses: hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c # v0.9.0
+- uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 # v0.9.1
   with:
     path: AGENTS.md
     baseline: .lintlang-baseline.json

@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTION_SHA = "8c624b1cc71d99b57efc92148ac8d3e05209e45c"
-PACKAGE_VERSION = "0.9.0"
+ACTION_SHA = "b00b6070226fadfab5919a0646c022aeec787091"
+FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
 
 
@@ -14,18 +14,32 @@ def test_release_integration_defaults_do_not_regress():
     installer = (FEATURE / "src/lintlang/install.sh").read_text()
     feature_readme = (FEATURE / "src/lintlang/README.md").read_text()
     feature_test = (FEATURE / "test/lintlang/test.sh").read_text()
-    initializer = (ROOT / "src/lintlang/github_init.py").read_text()
-    example = (ROOT / "examples/github-code-scanning.yml").read_text()
 
     assert feature["version"] == "1.1.0"
-    assert feature["options"]["version"]["default"] == PACKAGE_VERSION
-    assert f"VERSION:-{PACKAGE_VERSION}" in installer
-    assert f"The default package pin is LintLang `{PACKAGE_VERSION}`." in feature_readme
-    assert f"LINTLANG_EXPECTED_VERSION:-{PACKAGE_VERSION}" in feature_test
-    for workflow in (initializer, example):
-        assert f"hermes-labs-ai/lintlang@{ACTION_SHA} # v0.9.0" in workflow
-        assert "hermes-labs-ai/lintlang@175a9a19414aff9a1752d3b9850d6cf58d59fb32" not in workflow
-        assert "hermes-labs-ai/lintlang@58e66871531eb585869336189d07b4334e963a5f" not in workflow
+    assert feature["options"]["version"]["default"] == FEATURE_PACKAGE_VERSION
+    assert f"VERSION:-{FEATURE_PACKAGE_VERSION}" in installer
+    assert f"The default package pin is LintLang `{FEATURE_PACKAGE_VERSION}`." in feature_readme
+    assert f"LINTLANG_EXPECTED_VERSION:-{FEATURE_PACKAGE_VERSION}" in feature_test
+
+
+def test_every_copyable_action_pin_matches_the_maintained_release():
+    expected = f"uses: hermes-labs-ai/lintlang@{ACTION_SHA} # v0.9.1"
+    for path, count in {
+        "src/lintlang/github_init.py": 2,
+        ".github/workflows/lintlang.yml": 1,
+        ".github/workflows/lintlang-advisory.yml": 1,
+        ".github/workflows/shared/lintlang.md": 1,
+        "examples/github-code-scanning.yml": 1,
+        "docs/github.md": 1,
+        "docs/baselines.md": 1,
+    }.items():
+        lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+        pins = [
+            line.strip().removeprefix("- ")
+            for line in lines
+            if "uses: hermes-labs-ai/lintlang@" in line
+        ]
+        assert pins == [expected] * count, path
 
 
 def test_codespaces_configuration_uses_the_published_feature_example():

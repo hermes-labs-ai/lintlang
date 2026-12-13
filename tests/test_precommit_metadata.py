@@ -17,8 +17,8 @@ from lintlang.instructions import is_recognized_instruction_path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS = yaml.safe_load((REPO_ROOT / ".pre-commit-hooks.yaml").read_text(encoding="utf-8"))
 CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
-LINTLANG_ACTION_VERSION = "v0.9.0"
-LINTLANG_V090_SHA = "8c624b1cc71d99b57efc92148ac8d3e05209e45c"
+LINTLANG_ACTION_VERSION = "v0.9.1"
+LINTLANG_V091_SHA = "b00b6070226fadfab5919a0646c022aeec787091"
 PROJECT_VERSION_MATCH = re.search(
     r'(?m)^version\s*=\s*"([^"]+)"',
     (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"),
@@ -255,7 +255,7 @@ def test_reference_docs_show_exercised_install_and_hook_paths():
     assert "args: [AGENTS.md, --fail-on, fail]" in integration
     assert "pre-commit install" in integration
     assert "pre-commit run lintlang" in integration
-    assert f"hermes-labs-ai/lintlang@{LINTLANG_V090_SHA} # {LINTLANG_ACTION_VERSION}" in baseline
+    assert f"hermes-labs-ai/lintlang@{LINTLANG_V091_SHA} # {LINTLANG_ACTION_VERSION}" in baseline
 
     # Preserve the immutable-pin guarantee added on main in POL-065.
     assert f"actions/checkout@{CHECKOUT_V7_SHA} # v7.0.1" in example
@@ -264,6 +264,6 @@ def test_reference_docs_show_exercised_install_and_hook_paths():
         assert "hermes-labs-ai/lintlang@v0.4.0" not in text
         assert "uses: hermes-labs-ai/lintlang@v0.7.0" not in text
         assert f"uses: hermes-labs-ai/lintlang@{LINTLANG_ACTION_VERSION}" not in text
-    assert f"hermes-labs-ai/lintlang@{LINTLANG_V090_SHA} # {LINTLANG_ACTION_VERSION}" in example
+    assert f"hermes-labs-ai/lintlang@{LINTLANG_V091_SHA} # {LINTLANG_ACTION_VERSION}" in example
     assert "hermes-labs-ai/lintlang@v0.7.0" not in example
     assert f"hermes-labs-ai/lintlang@{LINTLANG_ACTION_VERSION}" not in example

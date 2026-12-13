@@ -20,13 +20,15 @@ numbers. The **Summarize the advisory scan** log contains the finding
 descriptions and suggestions. For workflows that report directly to the log,
 expand **Scan agent instructions** to read the verdict and findings. Fix a
 finding you can verify, then inspect the next run.
-The pinned v0.9.0 Action reports
+The pinned v0.9.1 Action reports
 findings without failing on their verdicts. Input and execution errors still
 fail the job. The workflow needs Actions enabled and read access to the
 repository.
 
-When `lintlang init --help` lists `--advisory`, you can generate a read-only
-advisory workflow for a tracked instruction file from the repository root.
+The published LintLang 0.9.1 CLI does not have `--advisory`. Use the builder
+or copy the workflow above. If you installed from the current source and
+`lintlang init --help` lists `--advisory`, you can generate a read-only
+advisory workflow from the repository root.
 
 ```bash
 lintlang init --github --advisory --path AGENTS.md
@@ -82,15 +84,22 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The maintained template pins the released LintLang v0.9.0 Action by its
+job. The maintained template pins the released LintLang v0.9.1 Action by its
 full commit SHA. The Action runs the scanner from that release.
 
-The installed LintLang v0.9.0 CLI still generates a workflow pinned to the
-v0.7.0 Action. For a new workflow with the v0.9.0 Action, copy the maintained
-[code-scanning example](../examples/github-code-scanning.yml) and set your
-scan path. To upgrade an existing workflow, review the example's LintLang
-commit pin and update your `uses:` line. Inspect the
-[Action inputs](../action.yml) when adapting a step.
+The published LintLang v0.9.1 CLI generates a workflow pinned to the v0.7.0
+Action. The current source initializer and the maintained
+[code-scanning example](../examples/github-code-scanning.yml) use v0.9.1.
+To upgrade the generated workflow, keep your input path and replace only the
+LintLang `uses:` line in the scan job.
+
+```yaml
+uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 # v0.9.1
+```
+
+Check the [released Action inputs](https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/action.yml)
+before adapting the step. The [development Action](../action.yml) can include
+inputs that are still unreleased.
 
 ### Automatic path detection
 
@@ -110,7 +119,7 @@ The Action's `path` input takes one literal path, including any spaces.
 ### Scan several roots together
 
 The `paths`, `min-severity` and `exclude` Action inputs are unreleased. Use a
-reviewed commit on `main` that includes the inputs you need. The v0.9.0
+reviewed commit on `main` that includes the inputs you need. The v0.9.1
 Action accepts a single `path`. With that release, the CLI can scan several
 roots in one pass.
 
@@ -145,7 +154,7 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 
 A repository may ship agent instructions alongside deliberately malformed test
 fixtures. To skip those fixtures in CI, use the unreleased `exclude` input
-on `main`. The v0.9.0 CLI equivalent is
+on `main`. The v0.9.1 CLI equivalent is
 `lintlang scan skills --exclude "**/scripts/tests/fixtures/**" --fail-on fail`.
 
 ```yaml
