@@ -20,9 +20,11 @@ timeout_seconds = 4.0
 blocking_threshold = "MEDIUM"
 
 [review]
-provider = "coderabbit"
-argv = ["coderabbit", "review", "--agent"]
-timeout_seconds = 180.0
+# Use the Claude Code JSONL reviewer packaged alongside Hermes Gate.
+# Allow its 540-second provider deadline to finish before Gate times out.
+provider = "jsonl"
+argv = ["python3", "-I", ".hermes/maintainer_review.py"]
+timeout_seconds = 600.0
 material_severities = ["critical", "major"]
 material_categories = ["correctness", "security", "data-loss", "concurrency", "api-contract"]
 fallback_argv = []
