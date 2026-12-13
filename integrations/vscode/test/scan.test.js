@@ -5,16 +5,58 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
-const { bridge, scan } = require("../scan");
+const { bridge, parseScan, scan, supportedRunnerVersions } = require("../scan");
 
 const python = process.env.LINTLANG_TEST_PYTHON;
-assert.ok(python && path.isAbsolute(python), "Set LINTLANG_TEST_PYTHON to an absolute interpreter with the released LintLang 0.9.0 installed.");
+assert.ok(python && path.isAbsolute(python), "Set LINTLANG_TEST_PYTHON to an absolute interpreter with a supported LintLang release installed.");
 
 async function workspace(t) {
   const directory = await fs.mkdtemp(path.join(process.env.LINTLANG_TEST_SCRATCH || os.tmpdir(), "lintlang-vscode-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   return directory;
 }
+
+test("only reviewed runner versions and exact runner/SARIF pairs are accepted", () => {
+  assert.deepEqual(supportedRunnerVersions, ["0.9.0", "0.9.1"]);
+  function sarif(version) {
+    return JSON.stringify({
+      version: "2.1.0",
+      runs: [{
+        tool: { driver: { name: "LintLang", semanticVersion: version } },
+        invocations: [{ executionSuccessful: true }],
+        results: [],
+      }],
+    });
+  }
+
+  assert.deepEqual(parseScan(0, sarif("0.9.0"), "LL_EDITOR_RUNNER_VERSION=0.9.0"), {
+    kind: "findings", findings: [],
+  });
+  assert.deepEqual(parseScan(0, sarif("0.9.1"), "LL_EDITOR_RUNNER_VERSION=0.9.1"), {
+    kind: "findings", findings: [],
+  });
+  assert.deepEqual(parseScan(0, sarif("0.9.0"), "LL_EDITOR_RUNNER_VERSION=0.9.1"), {
+    kind: "runner-error",
+  });
+  assert.deepEqual(parseScan(0, sarif("0.9.2"), "LL_EDITOR_RUNNER_VERSION=0.9.2"), {
+    kind: "runner-version",
+  });
+  assert.deepEqual(parseScan(
+    0,
+    sarif("0.9.1"),
+    "harmless startup warning\nLL_EDITOR_RUNNER_VERSION=0.9.1\nadditional diagnostic",
+  ), { kind: "findings", findings: [] });
+  assert.deepEqual(parseScan(
+    0,
+    sarif("0.9.1"),
+    "LL_EDITOR_RUNNER_VERSION=0.9.1\nLL_EDITOR_RUNNER_VERSION=0.9.1",
+  ), { kind: "runner-version" });
+  assert.deepEqual(parseScan(
+    0,
+    sarif("0.9.1"),
+    "LL_EDITOR_RUNNER_VERSION=0.9.0\nLL_EDITOR_RUNNER_VERSION=0.9.1",
+  ), { kind: "runner-version" });
+});
 
 test("released CLI regards virtual Cursor instruction content as the active file, including unsaved edits", async (t) => {
   const root = await workspace(t);

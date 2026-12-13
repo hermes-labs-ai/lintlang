@@ -2,12 +2,17 @@
 
 const { execFile } = require("node:child_process");
 
+const supportedRunnerVersions = Object.freeze(["0.9.0", "0.9.1"]);
+
 const bridge = `
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
+SUPPORTED_RUNNER_VERSIONS = ${JSON.stringify(supportedRunnerVersions)}
+
 try:
-    if version("lintlang") != "0.9.0":
+    runner_version = version("lintlang")
+    if runner_version not in SUPPORTED_RUNNER_VERSIONS:
         raise SystemExit(5)
 except PackageNotFoundError:
     raise SystemExit(5)
@@ -32,6 +37,10 @@ def install_subprocess_guard():
 if sys.implementation.name != "cpython" or not install_subprocess_guard():
     raise SystemExit(5)
 
+# Pass the installed distribution version to the host so it can require an
+# exact match with the version embedded in the CLI's SARIF output.
+print("LL_EDITOR_RUNNER_VERSION=" + runner_version, file=sys.stderr)
+
 from lintlang.cli import main
 from lintlang.instructions import is_recognized_instruction_path
 
@@ -41,19 +50,28 @@ if not is_recognized_instruction_path(relative):
 raise SystemExit(main(["scan", "-", "--stdin-filename", filename, "--format", "sarif"]))
 `;
 
-function parseScan(code, stdout) {
+function parseScan(code, stdout, stderr = "") {
   if (code === 4) return { kind: "unsupported" };
   if (code === 5) return { kind: "runner-version" };
   if (code !== 0 && code !== 1) return { kind: "runner-error" };
 
   try {
+    const markers = stderr
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("LL_EDITOR_RUNNER_VERSION="));
+    if (markers.length !== 1) return { kind: "runner-version" };
+    const markerMatch = /^LL_EDITOR_RUNNER_VERSION=(.+)$/.exec(markers[0]);
+    const runnerVersion = markerMatch?.[1] || "";
+    if (!supportedRunnerVersions.includes(runnerVersion)) {
+      return { kind: "runner-version" };
+    }
     const report = JSON.parse(stdout);
     const run = report.runs?.[0];
     if (
       report.version !== "2.1.0" ||
       report.runs.length !== 1 ||
       run.tool?.driver?.name !== "LintLang" ||
-      run.tool.driver.semanticVersion !== "0.9.0" ||
+      run.tool.driver.semanticVersion !== runnerVersion ||
       run.invocations?.length !== 1 ||
       run.invocations[0].executionSuccessful !== (code === 0) ||
       !Array.isArray(run.results)
@@ -116,12 +134,12 @@ function scan(pythonPath, cwd, filename, relative, text) {
         killSignal: "SIGKILL",
         maxBuffer: 2 * 1024 * 1024,
       },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         if (error?.killed) {
           resolve({ kind: "runner-error" });
           return;
         }
-        resolve(parseScan(error ? error.code : 0, stdout));
+        resolve(parseScan(error ? error.code : 0, stdout, stderr));
       },
     );
     // An unsupported document or missing CLI can terminate before stdin is read.
@@ -130,4 +148,4 @@ function scan(pythonPath, cwd, filename, relative, text) {
   });
 }
 
-module.exports = { bridge, scan };
+module.exports = { bridge, parseScan, scan, supportedRunnerVersions };

@@ -2,7 +2,7 @@
   "name": "lintlang",
   "displayName": "LintLang",
   "description": "Review agent instruction files with the local LintLang CLI.",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "publisher": "hermes-labs-ai",
   "license": "Apache-2.0",
   "engines": {
@@ -52,7 +52,7 @@
           "type": "string",
           "default": "",
           "scope": "application",
-          "description": "Absolute path to a local CPython 3.10+ interpreter with LintLang 0.9.0 installed."
+          "description": "Absolute path to a local CPython 3.10+ interpreter with LintLang 0.9.0 or 0.9.1 installed."
         }
       }
     }

@@ -11,8 +11,9 @@ needs a supported filename before it can be scanned.
 ## Setup
 
 Install [LintLang for VS Code](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
-in VS Code 1.96 or later. Extension 0.9.2 needs the separate
-[LintLang 0.9.0 CLI](https://pypi.org/project/lintlang/0.9.0/).
+in VS Code 1.96 or later. Extension 0.9.3 works with the separate
+LintLang 0.9.0 or 0.9.1 CLI. For a new installation, use
+[LintLang 0.9.1](https://pypi.org/project/lintlang/0.9.1/).
 
 In a new folder you control, create a dedicated environment with CPython
 3.10 or later. Keep this folder while the extension uses its Python.
@@ -21,7 +22,7 @@ In a new folder you control, create a dedicated environment with CPython
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install lintlang==0.9.0
+.venv/bin/python -m pip install lintlang==0.9.1
 .venv/bin/python -c "import sys; print(sys.executable)"
 ```
 
@@ -29,7 +30,7 @@ python3 -m venv .venv
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install lintlang==0.9.0
+.\.venv\Scripts\python.exe -m pip install lintlang==0.9.1
 .\.venv\Scripts\python.exe -c "import sys; print(sys.executable)"
 ```
 
