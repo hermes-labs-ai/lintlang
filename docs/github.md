@@ -121,10 +121,16 @@ branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
 job. The Action runs the scanner from the release it pins.
 
-The LintLang 0.10.0 release writes a v0.9.1 Action pin into the workflows it
-generates. To run the v0.10.0 Action, keep your input path and replace only the
-LintLang `uses:` line in the scan job. The maintained
-[code-scanning example](../examples/github-code-scanning.yml) already has this pin.
+The Action pin in a generated workflow depends on which LintLang you run.
+
+| Source | Action pin |
+| --- | --- |
+| Published 0.10.0 CLI | v0.9.1 |
+| Initializer in the current source on `main` | v0.10.0 |
+| Maintained [code-scanning example](../examples/github-code-scanning.yml) | v0.10.0 |
+
+If your generated workflow pins v0.9.1, keep your input path and replace only the
+LintLang `uses:` line in the scan job to run the v0.10.0 Action.
 
 ```yaml
 uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
@@ -158,7 +164,12 @@ Scan several roots in one pass with the released CLI. Replace the paths with
 your own.
 
 ```bash
-uvx --from lintlang==0.10.0 lintlang scan agents .claude/agents skills .claude/skills --min-severity high --fail-on fail
+uvx --from lintlang==0.10.0 \
+  lintlang scan \
+  agents .claude/agents \
+  skills .claude/skills \
+  --min-severity high \
+  --fail-on fail
 ```
 
 To apply the same gate in GitHub Actions and save a SARIF report, use this pinned
@@ -196,7 +207,10 @@ A repository may ship agent instructions alongside deliberately malformed test
 fixtures. Skip those fixtures on the command line with `--exclude`.
 
 ```bash
-uvx --from lintlang==0.10.0 lintlang scan skills --exclude "**/scripts/tests/fixtures/**" --fail-on fail
+uvx --from lintlang==0.10.0 \
+  lintlang scan skills \
+  --exclude "**/scripts/tests/fixtures/**" \
+  --fail-on fail
 ```
 
 In GitHub Actions, add an `exclude` input to the pinned step above. This `with`

@@ -262,10 +262,15 @@ output. [Review the generated workflow](https://github.com/hermes-labs-ai/lintla
 before committing it.
 
 Check several directories, skip test fixtures and filter findings by severity
-in one pinned command. Replace `agents` and `skills` with your own directories.
+with the published 0.10.0 CLI. Replace `agents` and `skills` with your own
+directories.
 
 ```bash
-uvx --from lintlang==0.10.0 lintlang scan agents skills --exclude "**/fixtures/**" --min-severity high --fail-on fail
+uvx --from lintlang==0.10.0 \
+  lintlang scan agents skills \
+  --exclude "**/fixtures/**" \
+  --min-severity high \
+  --fail-on fail
 ```
 
 To run these checks in GitHub Actions, copy the [pinned v0.10.0 step](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
