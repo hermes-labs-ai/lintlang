@@ -11,7 +11,7 @@ const severity = {
 };
 
 function diagnostic(document, finding) {
-  // LintLang 0.9.0 and 0.9.1 report one-based line regions without columns.
+  // Compatible scanners report one-based line regions without columns.
   const lastLine = document.lineCount - 1;
   const start = document.lineAt(Math.min(finding.startLine - 1, lastLine));
   const end = document.lineAt(Math.min(finding.endLine - 1, lastLine));
@@ -63,7 +63,7 @@ function activate(context) {
       !path.isAbsolute(pythonPath) ||
       (process.platform === "win32" && !/^[a-z]:[\\/]/i.test(pythonPath))
     ) {
-      vscode.window.showWarningMessage("Set lintlang.pythonPath in User Settings to the absolute path to CPython with LintLang 0.9.0 or 0.9.1.");
+      vscode.window.showWarningMessage("Set lintlang.pythonPath in User Settings to the absolute path to CPython with a compatible LintLang scanner.");
       return;
     }
 
@@ -83,12 +83,16 @@ function activate(context) {
     pending.delete(key);
     if (!vscode.workspace.isTrusted || document.isClosed || document.version !== version) return;
 
+    // Diagnostics belong to the scanned document, even in a background tab.
+    // Notifications about the active file must never describe a different tab.
+    const active = vscode.window.activeTextEditor?.document === document;
     switch (result.kind) {
       case "unsupported":
+        if (!active) return;
         vscode.window.showInformationMessage("LintLang does not recognize the active file as an agent instruction file.");
         return;
       case "runner-version":
-        vscode.window.showWarningMessage("Select a CPython environment with LintLang 0.9.0 or 0.9.1 in User Settings.");
+        vscode.window.showWarningMessage("Select CPython with LintLang editor protocol 1 or the legacy 0.9.0 or 0.9.1 CLI in User Settings.");
         return;
       case "runner-error":
         vscode.window.showWarningMessage("LintLang did not complete the scan. Check the configured Python path and try again.");
@@ -104,7 +108,7 @@ function activate(context) {
         return;
       case "findings":
         diagnostics.set(document.uri, result.findings.map((finding) => diagnostic(document, finding)));
-        if (!result.findings.length) {
+        if (active && !result.findings.length) {
           vscode.window.showInformationMessage("LintLang found no issues in the active instruction file.");
           return;
         }

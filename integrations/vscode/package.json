@@ -52,7 +52,7 @@
           "type": "string",
           "default": "",
           "scope": "application",
-          "description": "Absolute path to a local CPython 3.10+ interpreter with LintLang 0.9.0 or 0.9.1 installed."
+          "description": "Absolute path to a local CPython 3.10+ interpreter with a LintLang CLI supporting editor protocol 1 or legacy 0.9.0 or 0.9.1."
         }
       }
     }
