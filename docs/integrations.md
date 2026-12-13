@@ -22,6 +22,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
+| DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5 and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub skill 1.0.4, and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
