@@ -12,7 +12,7 @@ needs a supported filename before it can be scanned.
 
 Install [LintLang for VS Code](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
 in VS Code 1.96 or later. The extension and CLI have independent versions.
-This source tree supports LintLang 0.9.0, 0.9.1 and stable releases
+Extension 0.9.4 supports LintLang 0.9.0, 0.9.1 and stable releases
 that declare editor protocol 1. For a new installation, use
 [LintLang 0.9.1](https://pypi.org/project/lintlang/0.9.1/).
 
@@ -71,7 +71,6 @@ The extension does not install packages, write source files, or make network
 requests. File references are checked against the working tree without invoking Git.
 An invalid document reports an inspection error instead of a clean
 result. Remote and virtual workspaces are outside this adapter's scope.
-
 
 ## Compatibility checks for maintainers
 

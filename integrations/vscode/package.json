@@ -2,7 +2,7 @@
   "name": "lintlang",
   "displayName": "LintLang",
   "description": "Review agent instruction files with the local LintLang CLI.",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "publisher": "hermes-labs-ai",
   "license": "Apache-2.0",
   "engines": {
