@@ -1,0 +1,19 @@
+{
+  "name": "@hermes-labs-ai/dsh-lintlang",
+  "version": "0.1.0",
+  "description": "Audit DeepSeek Harness skills, agent instructions, and tool definitions with the offline LintLang scanner.",
+  "type": "module",
+  "main": "./index.js",
+  "license": "Apache-2.0",
+  "author": "Hermes Labs",
+  "keywords": ["dsh-plugin", "deepseek-harness", "agent-skills", "linting"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hermes-labs-ai/lintlang.git",
+    "directory": "integrations/deepseek-harness"
+  },
+  "homepage": "https://github.com/hermes-labs-ai/lintlang/tree/main/integrations/deepseek-harness",
+  "files": ["cordis.patch.yml", "index.js", "skills"],
+  "engines": {"dsh": "0.2.2-rc.5"},
+  "dsh": {"bundle": {"patch": "./cordis.patch.yml"}}
+}

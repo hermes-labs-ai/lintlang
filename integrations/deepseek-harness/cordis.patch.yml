@@ -1,0 +1,3 @@
+- insert:
+    - id: hermes-lintlang-skill
+      name: '@hermes-labs-ai/dsh-lintlang'
