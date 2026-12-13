@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import os
+import stat
 import sys
+import uuid
 from pathlib import Path
 
 _WORKFLOW_PATH = Path(".github/workflows/lintlang.yml")
@@ -12,10 +16,9 @@ _ADVISORY_WORKFLOW_PATH = Path(".github/workflows/lintlang-advisory.yml")
 
 #: Deterministic first-match order for automatic scan-target selection.
 #:
-#: The *membership* of this tuple is the shared recognized-instruction
-#: definition owned by :mod:`lintlang.instructions`; the *order* is this
-#: command's own stable preference and is asserted against the primitive by
-#: the test suite. An explicit ``--path`` always wins over every entry here.
+#: Keep automatic targets within the pinned Action's parser capabilities.
+#: The v0.9.0 Action can misread .windsurfrules as a YAML mapping. An
+#: explicit --path always takes precedence.
 DEFAULT_INPUT_ORDER = (
     Path("AGENTS.md"),
     Path("CLAUDE.md"),
@@ -177,20 +180,101 @@ def _workflow(scan_target: Path, template: str) -> str:
     return template.replace("__LINTLANG_INPUT__", yaml_path)
 
 
+def _check_workflow_path(root: Path, destination: Path) -> None:
+    from .scanner import _walk_symlink
+
+    for path in (root / ".github", destination.parent, destination):
+        if _walk_symlink(path, None):
+            raise ValueError(f"workflow path must not be a symlink or junction: {path.relative_to(root)}")
+
+
+def _write_new(path: Path, data: bytes, mode: int) -> None:
+    """Create with the caller's umask and remove only our file on a failed write."""
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), mode)
+    created = None
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            created = os.fstat(stream.fileno())
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        # Ctrl-C must also leave an exclusive-create destination retryable.
+        try:
+            if created is not None and os.path.samestat(created, path.lstat()):
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _install_workflow(root: Path, destination: Path, content: str, force: bool) -> str:
+    """Publish only complete workflows. Never upgrade a create to an overwrite."""
+    _check_workflow_path(root, destination)
+    try:
+        existing = destination.lstat()
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        relative = destination.relative_to(root)
+        if not stat.S_ISREG(existing.st_mode):
+            raise ValueError(f"workflow destination is not a file: {relative}")
+        original = destination.read_bytes()
+        if original.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") == content:
+            return "Up to date"
+        if not force:
+            raise ValueError(f"{relative} already exists and differs; review it or rerun with --force")
+        if not existing.st_mode & 0o222 or not os.access(destination, os.W_OK):
+            raise ValueError(f"workflow is not writable: {relative}")
+
+    data = content.replace("\n", os.linesep).encode("utf-8")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _check_workflow_path(root, destination)
+    temporary = destination.with_name(f".lintlang-{uuid.uuid4().hex}")
+    _write_new(temporary, data, 0o666 if existing is None else 0o600)
+    try:
+        _check_workflow_path(root, destination)
+        if existing is None:
+            # Windows rename and POSIX link both refuse a concurrent creator.
+            if os.name == "nt":
+                os.rename(temporary, destination)
+                temporary = None
+            else:
+                try:
+                    os.link(temporary, destination)
+                except OSError as error:
+                    if error.errno not in {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}:
+                        raise
+                    # Some shared volumes allow exclusive creation but not
+                    # hard links. Never substitute an overwriting rename.
+                    _write_new(destination, data, 0o666)
+            return "Created"
+
+        current = destination.lstat()
+        if (not os.path.samestat(existing, current) or existing.st_mode != current.st_mode
+                or destination.read_bytes() != original):
+            raise ValueError(f"workflow changed during update: {relative}")
+        temporary.chmod(existing.st_mode & 0o777)
+        os.replace(temporary, destination)
+        temporary = None
+        return "Updated"
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def run_init(args: argparse.Namespace) -> int:
     """Create an idempotent GitHub Actions integration without silent overwrite."""
     if not args.github:
         print("Error: select an initialization target", file=sys.stderr)
         return 2
 
-    root = _git_root(Path.cwd())
-    if root is None:
-        print("Error: lintlang init must run inside a Git repository", file=sys.stderr)
-        return 1
-
     try:
+        root = _git_root(Path.cwd())
+        if root is None:
+            raise ValueError("lintlang init must run inside a Git repository")
         scan_target = _scan_target(root, args.path)
-    except ValueError as error:
+    except (ValueError, OSError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
@@ -200,29 +284,18 @@ def run_init(args: argparse.Namespace) -> int:
         workflow_path, template = _WORKFLOW_PATH, _WORKFLOW
     destination = root / workflow_path
     content = _workflow(scan_target, template)
-    if destination.exists():
-        if not destination.is_file():
-            print(f"Error: workflow destination is not a file: {workflow_path}", file=sys.stderr)
-            return 1
-        if destination.read_text(encoding="utf-8") == content:
-            print(f"Up to date: {workflow_path} scans {scan_target.as_posix()}")
-            return 0
-        if not args.force:
-            print(
-                f"Error: {workflow_path} already exists and differs; review it or rerun with --force",
-                file=sys.stderr,
-            )
-            return 1
+    try:
+        action = _install_workflow(root, destination, content, args.force)
+    except (OSError, UnicodeError):
+        print(f"Error: could not read or write workflow: {workflow_path}", file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
-        destination.write_text(content, encoding="utf-8")
-        action = "Updated"
-    else:
-        with destination.open("x", encoding="utf-8") as handle:
-            handle.write(content)
-        action = "Created"
-
+    if action == "Up to date":
+        print(f"Up to date: {workflow_path} scans {scan_target.as_posix()}")
+        return 0
     print(f"{action}: {workflow_path}")
     print(f"Scans: {scan_target.as_posix()}")
     print(f"Review before committing: {workflow_path}")

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import unittest
+from unittest.mock import patch
 
 from lintlang.preflight import (
     ActionId,
@@ -113,6 +114,59 @@ class StatusAndRuleTests(unittest.TestCase):
                 self.assertIs(result.status, expected_status)
                 self.assertEqual(result.exit_code, expected_exit)
                 self.assertEqual(len(result.actions), 4)
+
+    def test_malformed_context_values_return_errors_without_crashing(self) -> None:
+        cyclic: list = []
+        cyclic.append(cyclic)
+        nested: list = []
+        for _ in range(1100):
+            nested = [nested]
+        for value in (cyclic, nested, 10**5000):
+            with self.subTest(value_type=type(value).__name__):
+                request = PreflightRequest(
+                    "Hello",
+                    context=ContextContract(
+                        bindings=(ContextBinding("key", value, ContextSource.USER, Delivery.SIDE_CHANNEL),),
+                    ),
+                )
+                result = preflight_text(request)
+                self.assertIs(result.status, Status.ERROR)
+                self.assertEqual(result.diagnostics[0].code, "INVALID_BINDING")
+                self.assertEqual(result.diagnostics[0].context_pointer, "/bindings/0")
+                self.assertEqual(result.to_json(), preflight_text(request).to_json())
+
+        valid = PreflightRequest(
+            "Hello",
+            context=ContextContract(
+                bindings=(ContextBinding("key", "value", ContextSource.USER, Delivery.SIDE_CHANNEL),),
+            ),
+        )
+        self.assertIs(preflight_text(valid).status, Status.ALLOW)
+
+    def test_context_serialization_recursion_error_is_reported(self) -> None:
+        from lintlang.preflight import engine
+
+        original = engine._canonical_bytes
+        calls = 0
+
+        def fail_once(value):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RecursionError("simulated encoder recursion limit")
+            return original(value)
+
+        request = PreflightRequest(
+            "Hello",
+            context=ContextContract(
+                bindings=(ContextBinding("key", [], ContextSource.USER, Delivery.SIDE_CHANNEL),),
+            ),
+        )
+        with patch.object(engine, "_canonical_bytes", side_effect=fail_once):
+            result = preflight_text(request)
+        self.assertIs(result.status, Status.ERROR)
+        self.assertEqual(result.diagnostics[0].code, "INVALID_BINDING")
+        self.assertGreater(calls, 1)
 
     def test_pf001_exact_original_unicode_span(self) -> None:
         prompt = "🐊 e\N{COMBINING ACUTE ACCENT} — Is it true that wetlands help?"

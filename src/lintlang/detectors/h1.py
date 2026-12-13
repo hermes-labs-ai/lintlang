@@ -281,6 +281,63 @@ def _is_analysable(tool: ToolDef) -> bool:
     return len(_meaning_terms(tool)) >= _MIN_ANALYSABLE_TERMS
 
 
+_EMPHASIS_OPEN = re.compile(r"(?<![A-Za-z0-9_])_{1,3}(?=[^\s_])")
+_EMPHASIS_CLOSE = {
+    "_" * width: re.compile(r"(?<=[^\s_])" + "_" * width + r"(?![A-Za-z0-9_])")
+    for width in (1, 2, 3)
+}
+
+
+def _unwrap_emphasis(text: str) -> str:
+    """Strip one layer of balanced underscore emphasis outside identifiers."""
+    parts = []
+    start = 0
+    exhausted = set()
+    for opener in _EMPHASIS_OPEN.finditer(text):
+        marker = opener.group()
+        if opener.start() < start or marker in exhausted:
+            continue
+        closer = _EMPHASIS_CLOSE[marker].search(text, opener.end())
+        if closer is None:
+            # No later opener of this width can close either. Search the
+            # remaining suffix at most once per width on unbalanced input.
+            exhausted.add(marker)
+            continue
+        parts.extend((text[start:opener.start()], text[opener.end():closer.start()]))
+        start = closer.end()
+    if not parts:
+        return text
+    parts.append(text[start:])
+    return "".join(parts)
+
+
+def _mentions_tool_name(text: str, name: str) -> bool:
+    """Match an entire tool identifier, not a prefix or suffix of another."""
+    # Most tool pairs do not mention one another. Avoid constructing and
+    # compiling name-specific regexes for those pairs. Limit this fast path to
+    # ASCII so Unicode case-insensitive regex equivalences remain unchanged.
+    if text.isascii() and name.isascii() and name.lower() not in text.lower():
+        return False
+    # ASCII boundaries allow unspaced CJK prose around a name. Dots and hyphens
+    # join identifiers only when another identifier character is adjacent.
+    left = r"(?<![A-Za-z0-9_])(?<![A-Za-z0-9_][.-])"
+    right = r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])"
+    escaped = re.escape(name)
+    if re.search(left + escaped + right, text, re.IGNORECASE):
+        return True
+    # Emphasis may wrap a name or a whole phrase. Only remove paired
+    # delimiters outside identifiers, preserving host prefixes and suffixes.
+    # Handle a name inside an emphasized phrase without unbounded rescans.
+    for _ in range(2):
+        unwrapped = _unwrap_emphasis(text)
+        if unwrapped == text:
+            return False
+        if re.search(left + escaped + right, unwrapped, re.IGNORECASE):
+            return True
+        text = unwrapped
+    return False
+
+
 def _declared_alias(a: ToolDef, b: ToolDef) -> tuple[ToolDef, ToolDef] | None:
     """Return ``(alias, canonical)`` when one description admits it duplicates the other.
 
@@ -303,7 +360,7 @@ def _declared_alias(a: ToolDef, b: ToolDef) -> tuple[ToolDef, ToolDef] | None:
                 r"\s+<\s*id\s*>", alias.description[notice.end() :], re.IGNORECASE
             ):
                 continue
-            if canonical.name.casefold() in alias.description.casefold():
+            if _mentions_tool_name(alias.description, canonical.name):
                 return alias, canonical
     return None
 
@@ -344,7 +401,7 @@ def _cross_references(a: ToolDef, b: ToolDef) -> bool:
         # contain "ticket", and the prose "Get user data from the database"
         # opens with the exact word sequence of a sibling named `get_user`.
         # A real cross-reference names the tool, and naming it means writing it.
-        return target.name.lower() in text.lower()
+        return _mentions_tool_name(text, target.name)
 
     return mentions(a.description, b) or mentions(b.description, a)
 

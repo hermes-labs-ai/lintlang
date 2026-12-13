@@ -125,6 +125,16 @@ brew install hermes-labs-ai/tap/lintlang
 lintlang scan --discover .
 ```
 
+The CLI writes redirected output and diagnostics in UTF-8, including on Windows with a legacy code page or a different `PYTHONIOENCODING` setting. Read captured output as UTF-8.
+
+Preview an exact single-file rewrite with `lintlang scan AGENTS.md --fix --dry-run`.
+To save the original bytes before applying the rewrite, use `--fix --backup`.
+The source must be writable. The backup goes to `AGENTS.md.lintlang.bak` and an
+existing backup is never overwritten. On macOS and Linux the filesystem must
+support hard links to publish a complete backup. A failed backup leaves the
+source untouched. If replacement fails after the backup succeeds, inspect both
+files before retrying.
+
 Findings are advisory by default.
 
 Block on HIGH or CRITICAL findings:
@@ -145,7 +155,10 @@ See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/d
 From a current source checkout, `lintlang scan --discover` also selects
 [Claude Code project subagents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#native-host-integrations)
 that have a name and description in YAML front matter, including nested
-files in `.claude/agents/`.
+files in `.claude/agents/`. It also selects legacy `.windsurfrules` files at any
+depth. Discovery uses exact, case-sensitive names. Explicit file and directory
+scans match supported extensions case-insensitively, so malformed `.JSON` and
+`.YAML` files report parsing errors.
 
 ### Install the Pi skill
 

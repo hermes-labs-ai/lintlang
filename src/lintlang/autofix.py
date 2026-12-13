@@ -135,6 +135,31 @@ def prepare_fix(path: str | Path, *, backup: bool = False) -> PreparedFix:
     )
 
 
+def _create_backup(prepared: PreparedFix) -> os.stat_result:
+    """Publish complete, private backup bytes without clobbering a competing file."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=prepared.path.parent, prefix=".lintlang-backup-", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(prepared.original)
+            stream.flush()
+            os.fsync(stream.fileno())
+        identity = temporary.lstat()
+        # Windows rename refuses an existing destination, including on
+        # volumes without hard links. POSIX rename would overwrite it.
+        if os.name == "nt":
+            os.rename(temporary, prepared.backup_path)
+            temporary = None
+        else:
+            os.link(temporary, prepared.backup_path)
+        return identity
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def write_fix(prepared: PreparedFix, *, backup: bool = False) -> None:
     """Persist a prepared rewrite atomically, optionally preserving exact bytes."""
     if prepared.updated == prepared.original:
@@ -152,33 +177,26 @@ def write_fix(prepared: PreparedFix, *, backup: bool = False) -> None:
             or prepared.path.read_bytes() != prepared.original
         ):
             raise AutoFixError("Input changed after the diff was prepared; refusing to overwrite it.")
+        # A writable directory can permit replacing even a read-only input.
+        if prepared.file_mode & 0o222 == 0 or not os.access(prepared.path, os.W_OK):
+            raise AutoFixError(f"Input is not writable; refusing to replace {prepared.path}.")
 
     try:
         ensure_unchanged()
     except OSError as error:
         raise AutoFixError(f"Cannot recheck {prepared.path} before writing: {error}") from error
 
+    backup_identity = None
     if backup:
-        backup_created = False
         try:
-            with prepared.backup_path.open("xb") as backup_file:
-                backup_created = True
-                backup_file.write(prepared.original)
-                backup_file.flush()
-                os.fsync(backup_file.fileno())
+            backup_identity = _create_backup(prepared)
         except OSError as error:
-            if backup_created:
-                with suppress(OSError):
-                    prepared.backup_path.unlink(missing_ok=True)
             raise AutoFixError(f"Cannot create backup {prepared.backup_path}: {error}") from error
-
-    try:
-        ensure_unchanged()
-    except OSError as error:
-        raise AutoFixError(f"Cannot recheck {prepared.path} before writing: {error}") from error
 
     temp_path: Path | None = None
     try:
+        if backup_identity is not None:
+            ensure_unchanged()
         descriptor, temp_name = tempfile.mkstemp(
             prefix=f".{prepared.path.name}.lintlang-",
             dir=prepared.path.parent,
@@ -189,8 +207,19 @@ def write_fix(prepared: PreparedFix, *, backup: bool = False) -> None:
             temp_file.flush()
             os.fsync(temp_file.fileno())
         os.chmod(temp_path, prepared.file_mode)
+        if backup_identity is not None:
+            current = prepared.backup_path.lstat()
+            if (
+                not os.path.samestat(backup_identity, current)
+                or not stat.S_ISREG(current.st_mode)
+                or current.st_nlink != 1
+                or current.st_mode != backup_identity.st_mode
+                or prepared.backup_path.read_bytes() != prepared.original
+            ):
+                raise AutoFixError("Backup changed before the rewrite; refusing to replace the input.")
         ensure_unchanged()
         os.replace(temp_path, prepared.path)
+        temp_path = None  # the name is available to other writers again
     except OSError as error:
         raise AutoFixError(f"Cannot write fixed file {prepared.path}: {error}") from error
     finally:

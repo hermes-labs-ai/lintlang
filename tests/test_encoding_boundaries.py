@@ -238,10 +238,15 @@ def test_text_stdin_unicode_errors_remain_input_errors(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("scan", [scan_file, scan_python_file])
-def test_python_file_keeps_existing_tolerant_extraction(tmp_path, scan):
+def test_python_file_rejects_invalid_comment_bytes(tmp_path, scan):
     path = tmp_path / "pipeline.py"
     path.write_bytes(b"# Legacy comment: \xff\nCONFIDENCE_THRESHOLD = 0.75\n")
 
+    result = scan(path)
+    assert "UTF-8" in result.input_error
+    assert not result.structural_findings
+
+    path.write_bytes("# Legacy comment: café\nCONFIDENCE_THRESHOLD = 0.75\n".encode())
     result = scan(path)
     assert result.input_error is None
     assert any(f.pattern_id == "P1" for f in result.structural_findings)

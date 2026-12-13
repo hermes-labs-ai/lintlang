@@ -320,7 +320,9 @@ def _context_bytes(context: Any) -> bytes:
     }
     try:
         return _canonical_bytes(payload)
-    except (TypeError, UnicodeEncodeError):
+    except (TypeError, ValueError, RecursionError, UnicodeEncodeError):
+        # Invalid typed fields can contain cycles, deeply nested values, or
+        # integers beyond the JSON encoder limit. Validation reports the field.
         return _canonical_bytes({"invalid_context_encoding": True})
 
 

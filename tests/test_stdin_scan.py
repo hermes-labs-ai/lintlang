@@ -61,7 +61,7 @@ class TestStdinIdentity:
         assert exit_code == 0
         data = json.loads(capsys.readouterr().out)
         assert len(data) == 1
-        assert data[0]["file"] == "config/agent.json"
+        assert data[0]["file"] == str(Path("config/agent.json"))
         assert data[0]["input_error"] is None
 
     def test_virtual_path_is_used_for_locations(self, stdin_text, capsys):
@@ -72,7 +72,7 @@ class TestStdinIdentity:
 
         assert exit_code == 0
         data = json.loads(capsys.readouterr().out)
-        assert data[0]["file"] == "virtual/tools.yaml"
+        assert data[0]["file"] == str(Path("virtual/tools.yaml"))
         assert data[0]["structural_findings"]
 
     @pytest.mark.parametrize(
@@ -181,7 +181,7 @@ class TestStdinIdentity:
         data = json.loads(capsys.readouterr().out)
         assert [item["file"] for item in data] == [
             str(SAMPLES_DIR / "clean_config.yaml"),
-            "virtual/agent.yaml",
+            str(Path("virtual/agent.yaml")),
         ]
 
     def test_baseline_matches_on_the_virtual_path(self, tmp_path, monkeypatch, stdin_text, capsys):

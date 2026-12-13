@@ -1,0 +1,5 @@
+# These fixtures are verified against recorded byte-level hashes.
+/tests/schemas/sarif-schema-2.1.0.json -text
+/examples/real-world/okta-tool-manifest/input.json -text
+/examples/real-world/baseline-tool-manifest/input.json -text
+/examples/real-world/ci-gate-exit-codes/input-unrecognized-shape.json -text

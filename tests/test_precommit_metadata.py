@@ -67,6 +67,8 @@ RECOGNIZED_PATHS = [
     ".mcp.json",
     "mcp.json",
     "packages/worker/mcp.json",
+    ".windsurfrules",
+    "sub/.windsurfrules",
 ]
 
 # Paths that must NOT be selected by the hook's `files:` regex.
@@ -96,6 +98,8 @@ UNRECOGNIZED_PATHS = [
     ".cursor/rules/.mdc",
     "docs/page.MDC",
     ".mcp.json.bak",
+    ".windsurfrules.old",
+    "nested/.WindsurfRules",
     "pyproject.toml",
 ]
 
@@ -175,6 +179,7 @@ class TestHookInvokedAsPreCommitWouldInvokeIt:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
             env={**os.environ, "NO_COLOR": "1", "PYTHONPATH": str(REPO_ROOT / "src")},
         )
@@ -226,7 +231,7 @@ class TestHookInvokedAsPreCommitWouldInvokeIt:
 
         assert completed.returncode == 0, completed.stderr
         # The configured path AND every selected filename were scanned.
-        assert "docs/notes.md" in completed.stdout
+        assert os.fspath(Path("docs/notes.md")) in completed.stdout
         assert "CLAUDE.md" in completed.stdout
         assert "AGENTS.md" in completed.stdout
 

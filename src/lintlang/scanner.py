@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,13 +16,8 @@ from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, is_localizat
 # Pipeline detectors (P-series) — registered lazily to avoid circular imports
 _PIPELINE_DETECTORS_LOADED = False
 
-# H1 (Tool Description Ambiguity), H3 (Schema-Intent Mismatch), and H7 all
-# reason over an agent config's declared schema/tool surface, which Python
-# AST extraction does not produce — scan_python_file() below skips them for
-# every extracted prompt. Exposed here (rather than inlined as a literal in
-# scan_python_file) so callers, such as the CLI, can warn when a user's
-# --patterns selection is entirely made up of patterns that never run on
-# .py inputs instead of silently reporting zero findings.
+# H1, H3 and H7 do not run against extracted Python prompts. Tool
+# literals get their own H1 and H3 pass in _scan_python_extraction.
 PYTHON_EXTRACTION_EXCLUDED_PATTERNS = frozenset({"H1", "H3", "H7"})
 
 # Files that are never agent configs — skip during directory scans
@@ -160,23 +156,6 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
         return None
 
 
-def _load_ignore_patterns(directory: Path) -> list[re.Pattern]:
-    """Load .lintlangignore from directory (gitignore-style globs)."""
-    ignore_file = directory / ".lintlangignore"
-    if not ignore_file.exists():
-        return []
-
-    patterns = []
-    for line in ignore_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        compiled = _glob_to_regex(line)
-        if compiled is not None:
-            patterns.append(compiled)
-    return patterns
-
-
 def _matches(filepath: Path, base_dir: Path, patterns: list[re.Pattern]) -> bool:
     """Check if filepath, relative to base_dir, matches any compiled pattern."""
     if not patterns:
@@ -188,27 +167,62 @@ def _matches(filepath: Path, base_dir: Path, patterns: list[re.Pattern]) -> bool
     return any(p.search(relative) for p in patterns)
 
 
-def _is_ignored(filepath: Path, base_dir: Path, patterns: list[re.Pattern]) -> bool:
-    """Check if filepath matches any .lintlangignore pattern."""
-    return _matches(filepath, base_dir, patterns)
+@dataclass
+class _InputFilter:
+    root: Path
+    files: list[re.Pattern]
+    subtrees: list[re.Pattern]
+
+    def __call__(self, path: Path) -> bool:
+        return _matches(path, self.root, self.files)
+
+    def excludes_directory(self, path: Path) -> bool:
+        # Only an explicit subtree glob can prove that *every* descendant
+        # is excluded. A match for a file or for one extension cannot.
+        relative = path.relative_to(self.root).as_posix() + "/"
+        return any(pattern.search(relative) for pattern in self.subtrees)
 
 
-def build_input_filter(base_dir: Path, exclude: list[str] | None = None) -> Callable[[Path], bool]:
-    """Return a predicate answering "should this input be filtered out?".
+def build_input_filter(base_dir: Path, exclude: list[str] | None = None) -> _InputFilter:
+    """Compile the same file and subtree exclusions for scans and discovery."""
+    ignore_file = base_dir / ".lintlangignore"
+    try:
+        text = read_file_text(ignore_file)
+    except FileNotFoundError:
+        # A missing shared ignore target is a broken selection policy.
+        if ignore_file.is_symlink():
+            raise
+        text = ""
 
-    ``--exclude`` globs and a repository's ``.lintlangignore`` describe which
-    files a user does not want inspected. That is a property of the input, not
-    of how the input was found, so generic directory scanning and opt-in
-    repository discovery (``--discover``) share this one filter instead of each
-    converting globs for themselves.
-    """
-    ignore_patterns = _load_ignore_patterns(base_dir)
-    exclude_patterns = [compiled for pattern in (exclude or []) if (compiled := _glob_to_regex(pattern)) is not None]
+    rules = [line.strip() for line in text.removeprefix("\ufeff").splitlines()]
+    patterns = [line for line in rules if line and not line.startswith("#")]
+    patterns.extend(exclude or [])
+    result = _InputFilter(base_dir, [], [])
+    for pattern in patterns:
+        compiled = _glob_to_regex(pattern)
+        if compiled is not None:
+            result.files.append(compiled)
+            if pattern.endswith(("/", "/**", "/**/*")):
+                result.subtrees.append(compiled)
+    return result
 
-    def filtered(filepath: Path) -> bool:
-        return _matches(filepath, base_dir, ignore_patterns) or _matches(filepath, base_dir, exclude_patterns)
 
-    return filtered
+def _walk_symlink(path: Path, onerror: Callable[[OSError], None] | None) -> bool | None:
+    """Return None when a listed entry cannot be inspected, even on Python 3.14."""
+    try:
+        metadata = path.lstat()
+        # Windows junctions redirect directory walks but do not have
+        # symlink mode. Other reparse tags can be ordinary local entries.
+        mount_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+        return stat.S_ISLNK(metadata.st_mode) or (
+            mount_tag is not None and getattr(metadata, "st_reparse_tag", None) == mount_tag
+        )
+    except OSError as error:
+        if onerror is not None:
+            onerror(error)
+        elif not isinstance(error, FileNotFoundError):
+            raise
+        return None
 
 
 @dataclass
@@ -638,7 +652,7 @@ def scan_file(
         return input_error_result(path, f"File scan requires a file: {path}")
 
     try:
-        if path.suffix == ".py":
+        if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
         text = read_file_text(path)
         config = parse_source(text, path, selection_path=selection_path)
@@ -663,7 +677,7 @@ def scan_source(
     """
     path = Path(path)
     try:
-        if path.suffix == ".py":
+        if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_source(text, path, patterns=patterns), explicit)
         config = parse_source(text, path)
         result = scan_config(config, patterns=patterns)
@@ -677,7 +691,7 @@ def _is_test_code(filepath: Path, base_dir: Path) -> bool:
         parts = filepath.relative_to(base_dir).parts
     except ValueError:
         parts = filepath.parts
-    name = filepath.name
+    name = filepath.stem + filepath.suffix.lower()
     return (
         any(part in ("tests", "test", "testing", "integration_tests", "__tests__") for part in parts[:-1])
         or name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
@@ -695,7 +709,7 @@ def scan_directory(
     Args:
         directory: Path to scan recursively.
         patterns: Optional list of structural pattern IDs (H1-H7).
-        extensions: File extensions to include.
+        extensions: File extensions to include, compared case-insensitively.
         exclude: Glob patterns to exclude (e.g., ["CHANGELOG.md", "docs/**"]).
 
     Automatically skips:
@@ -718,9 +732,12 @@ def scan_directory(
     results: dict[str, ScanResult] = {}
 
     # .lintlangignore plus --exclude, compiled once and shared with --discover
-    is_filtered = build_input_filter(directory, exclude)
+    try:
+        is_filtered = build_input_filter(directory, exclude)
+    except (OSError, UnicodeError) as error:
+        return {str(directory): input_error_result(directory, f"Failed to read .lintlangignore: {error}")}
 
-    extension_set = set(extensions)
+    extension_set = {suffix.lower() for suffix in extensions}
     candidates: list[Path] = []
     traversal_errors: list[OSError] = []
 
@@ -735,21 +752,27 @@ def scan_directory(
             for name in dirnames
             if name.lower() not in NON_PROMPT_DIRS
             and not name.lower().endswith(".egg-info")
-            and not (Path(root) / name).is_symlink()
+            and not is_filtered.excludes_directory(Path(root) / name)
+            and _walk_symlink(Path(root) / name, record_traversal_error) is False
         )
         for filename in sorted(filenames):
             filepath = Path(root) / filename
-            if filepath.suffix in extension_set and not filepath.is_symlink():
+            if (
+                filepath.suffix.lower() in extension_set
+                and not is_filtered(filepath)
+                and _walk_symlink(filepath, record_traversal_error) is False
+            ):
                 candidates.append(filepath)
 
     for filepath in sorted(candidates, key=str):
-        # Skip non-prompt files (CHANGELOG, README, etc.)
-        if _is_non_prompt_file(filepath):
+        # A checkout may itself live under build/ or dist/ in CI. Only
+        # exclude paths within the scan root, just as the walk above does.
+        if _is_non_prompt_file(filepath.relative_to(directory)):
             continue
         # Test code holds fixtures ("tool1", no description), not what an agent
         # is given. Keep the exclusion visible: a directory result that silently
         # omits the file would overstate coverage. Name it explicitly to scan it.
-        if filepath.suffix == ".py" and _is_test_code(filepath, directory):
+        if filepath.suffix.lower() == ".py" and _is_test_code(filepath, directory):
             herm = score_text("", source_path=str(filepath))
             results[str(filepath)] = ScanResult(
                 file=str(filepath),
@@ -759,12 +782,8 @@ def scan_directory(
             )
             continue
 
-        # Skip .lintlangignore and --exclude matches
-        if is_filtered(filepath):
-            continue
-
         try:
-            if filepath.suffix == ".py":
+            if filepath.suffix.lower() == ".py":
                 result = scan_python_file(filepath, patterns=patterns)
             else:
                 result = _scan_walked_file(filepath, patterns)
@@ -781,7 +800,7 @@ def scan_directory(
 
 def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
     """Scan a file the walk met. A loose .txt is a prompt only if it reads like one."""
-    if filepath.suffix == ".txt":
+    if filepath.suffix.lower() == ".txt":
         from .extractors import PROMPT_SIGNALS
 
         try:
@@ -892,23 +911,27 @@ def _scan_python_extraction(
     if extraction.tools:
         from .patterns import ToolDef
 
-        tool_config = AgentConfig(
-            tools=[
-                ToolDef(name=t.name, description=t.description, parameters=t.parameters,
-                        group=t.group, has_schema=t.has_schema)
-                for t in extraction.tools
-            ],
-            source_file=str(path),
-            kind="python",
-        )
-        lines = {t.name: t.line for t in extraction.tools}
-        for pid in ("H1", "H3"):
-            if pid in pattern_ids:
-                for f in PATTERNS[pid]["detect"](tool_config):
-                    first = f.location.removeprefix("tool:").split(" vs ")[0].split(".")[0]
-                    if first in lines:
-                        f.source_region = SourceRegion(lines[first], lines[first])
-                    all_findings.append(f)
+        tool_config = AgentConfig(source_file=str(path), kind="python")
+        for literal in extraction.tools:
+            tool = ToolDef(
+                name=literal.name, description=literal.description, parameters=literal.parameters,
+                group=literal.group, has_schema=literal.has_schema,
+            )
+            # A display location cannot identify an occurrence. Names may
+            # repeat or themselves contain dots and pair separators.
+            tool.source_region = SourceRegion(literal.line, literal.line)
+            tool_config.tools.append(tool)
+
+        if "H1" in pattern_ids:
+            all_findings.extend(PATTERNS["H1"]["detect"](tool_config))
+        if "H3" in pattern_ids:
+            # H3 is local to a schema. Python has a line for the literal,
+            # but no key-level source map like the JSON and YAML parsers.
+            for tool in tool_config.tools:
+                config = AgentConfig(tools=[tool], source_file=str(path), kind="python")
+                for finding in PATTERNS["H3"]["detect"](config):
+                    finding.source_region = tool.source_region
+                    all_findings.append(finding)
 
     # HERM scoring on concatenated extracted prompts
     combined_text = "\n\n".join(prompt_texts) if prompt_texts else ""

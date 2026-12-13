@@ -82,7 +82,7 @@ def repo(tmp_path, monkeypatch):
 def test_guide_example_runs_as_published(repo, capsys):
     assert main(["scan", ".", "--fail-on", "review", "--format", "json"]) == 1
     before = json.loads(capsys.readouterr().out)
-    codes = {r["file"]: [f["code"] for f in r["structural_findings"]] for r in before}
+    codes = {Path(r["file"]).as_posix(): [f["code"] for f in r["structural_findings"]] for r in before}
     assert codes["prompts/triage.txt"] == ["H6"]
     assert "H4.5" not in codes["AGENTS.md"]
 

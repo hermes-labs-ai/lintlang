@@ -347,6 +347,16 @@ def _fake_lintlang(directory: Path, body: str) -> None:
 
     python_script.write_text(body + "\n", encoding="utf-8")
 
+    if os.name == "nt":
+        from pip._vendor.distlib.scripts import ScriptMaker
+
+        python_script.write_text("#!python\n" + body + "\n", encoding="utf-8")
+        maker = ScriptMaker(str(directory), str(directory))
+        maker.executable = subprocess.list2cmdline([sys.executable])
+        maker.force = True
+        maker.make("lintlang.py")
+        return
+
     script.write_text(
         "#!/bin/sh\n"
         f"exec {shlex.quote(sys.executable)} "
@@ -359,13 +369,19 @@ def _fake_lintlang(directory: Path, body: str) -> None:
 def test_fake_lintlang_handles_python_and_script_paths_with_spaces(tmp_path, monkeypatch) -> None:
     directory = tmp_path / "path with spaces"
     directory.mkdir()
-    interpreter = directory / "python"
-    interpreter.symlink_to(Path(sys.executable).resolve())
+    if os.name == "nt":
+        import venv
+
+        venv.create(directory)
+        interpreter = directory / "Scripts" / "python.exe"
+    else:
+        interpreter = directory / "python"
+        interpreter.symlink_to(Path(sys.executable).resolve())
     monkeypatch.setattr(sys, "executable", str(interpreter))
     _fake_lintlang(directory, "import sys; print(sys.argv[1])")
 
     result = subprocess.run(
-        [str(directory / "lintlang"), "argument with spaces"],
+        [str(directory / ("lintlang.exe" if os.name == "nt" else "lintlang")), "argument with spaces"],
         capture_output=True,
         check=True,
         text=True,

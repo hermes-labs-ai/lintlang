@@ -24,7 +24,7 @@ def test_rewrites_only_an_exact_direct_standalone_instruction(tmp_path):
         "Priority 1: Don't be verbose.\n"
         "Don't reveal secrets.\n"
     )
-    path.write_text(original, encoding="utf-8")
+    path.write_bytes(original.encode("utf-8"))
 
     prepared = prepare_fix(path)
 
@@ -47,7 +47,7 @@ def test_unclosed_code_scope_fails_closed(tmp_path):
 def test_does_not_rewrite_an_instruction_under_a_priority_heading(tmp_path):
     path = tmp_path / "AGENTS.md"
     original = "# Instructions\n\n## Priority 1\nDon't be verbose.\n"
-    path.write_text(original, encoding="utf-8")
+    path.write_bytes(original.encode("utf-8"))
 
     prepared = prepare_fix(path)
 
@@ -58,7 +58,7 @@ def test_does_not_rewrite_an_instruction_under_a_priority_heading(tmp_path):
 def test_commented_heading_cannot_authorize_a_rewrite(tmp_path):
     path = tmp_path / "AGENTS.md"
     original = "<!--\n# Instructions\n-->\nDon't be verbose.\n"
-    path.write_text(original, encoding="utf-8")
+    path.write_bytes(original.encode("utf-8"))
 
     prepared = prepare_fix(path)
 
@@ -70,7 +70,7 @@ def test_commented_heading_cannot_authorize_a_rewrite(tmp_path):
 def test_does_not_rewrite_a_bare_instruction_introduced_as_an_example(tmp_path, introduction):
     path = tmp_path / "AGENTS.md"
     original = _instruction_document(f"{introduction}\n\nDon't be verbose.\n")
-    path.write_text(original, encoding="utf-8")
+    path.write_bytes(original.encode("utf-8"))
 
     prepared = prepare_fix(path)
 
@@ -81,7 +81,7 @@ def test_does_not_rewrite_a_bare_instruction_introduced_as_an_example(tmp_path, 
 def test_does_not_rewrite_after_preceding_instruction_prose(tmp_path):
     path = tmp_path / "AGENTS.md"
     original = _instruction_document("Include examples in the response.\nDon't be verbose.\n")
-    path.write_text(original, encoding="utf-8")
+    path.write_bytes(original.encode("utf-8"))
 
     prepared = prepare_fix(path)
 
@@ -99,7 +99,7 @@ def test_does_not_rewrite_after_preceding_instruction_prose(tmp_path):
 def test_supports_exact_standalone_variants(tmp_path, original, updated):
     path = tmp_path / "AGENTS.md"
     document = _instruction_document(original)
-    path.write_text(document, encoding="utf-8")
+    path.write_bytes(document.encode("utf-8"))
 
     prepared = prepare_fix(path)
 
@@ -237,11 +237,14 @@ def test_auto_fix_preserves_file_mode(tmp_path):
     path = tmp_path / "AGENTS.md"
     path.write_text(_instruction_document("Don't be verbose.\n"), encoding="utf-8")
     os.chmod(path, 0o640)
+    expected_mode = path.stat().st_mode & 0o777
+    if os.name != "nt":
+        assert expected_mode == 0o640
     prepared = prepare_fix(path)
 
     write_fix(prepared)
 
-    assert path.stat().st_mode & 0o777 == 0o640
+    assert path.stat().st_mode & 0o777 == expected_mode
 
 
 @pytest.mark.parametrize("backup", [False, True])

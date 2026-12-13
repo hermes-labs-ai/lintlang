@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.shell_helpers import bash
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 CI_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
@@ -28,19 +30,19 @@ def test_release_tag_verifier_accepts_only_matching_v_prefixed_version(tmp_path)
 
     matching = subprocess.run(
         [sys.executable, str(VERIFY_SCRIPT), "--tag", "v0.4.0", "--pyproject", str(pyproject)],
-        text=True,
+        text=True, encoding="utf-8",
         capture_output=True,
         check=False,
     )
     unprefixed = subprocess.run(
         [sys.executable, str(VERIFY_SCRIPT), "--tag", "0.4.0", "--pyproject", str(pyproject)],
-        text=True,
+        text=True, encoding="utf-8",
         capture_output=True,
         check=False,
     )
     mismatched = subprocess.run(
         [sys.executable, str(VERIFY_SCRIPT), "--tag", "v0.3.8", "--pyproject", str(pyproject)],
-        text=True,
+        text=True, encoding="utf-8",
         capture_output=True,
         check=False,
     )
@@ -175,27 +177,24 @@ def test_release_checks_existing_asset_digests_before_writing(
     assets = [{"name": wheel.name, "digest": f"sha256:{wheel_digest}"}]
     if sdist_present:
         assets.append({"name": sdist.name, "digest": f"sha256:{hashlib.sha256(sdist.read_bytes()).hexdigest()}"})
-    gh = tmp_path / "gh"
-    gh.write_text(
-        "#!/bin/bash\n"
-        'printf "%s\\n" "$2" >> "$GH_COMMANDS"\n'
-        'if [[ "$2" == view ]]; then printf "%s\\n" "$GH_RESPONSE"; fi\n'
+    # Intercept every gh invocation in the shell, regardless of PATH or platform.
+    fake_gh = (
+        'gh() { printf "%s\\n" "$2" >> "$GH_COMMANDS"; '
+        'if [[ "$2" == view ]]; then printf "%s\\n" "$GH_RESPONSE"; fi; }\n'
     )
-    gh.chmod(0o700)
     commands = tmp_path / "commands"
     completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", run],
+        [bash(), "-e", "-o", "pipefail", "-c", fake_gh + run],
         cwd=tmp_path,
         env={
             **os.environ,
-            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
-            "GH_COMMANDS": str(commands),
+            "GH_COMMANDS": commands.as_posix(),
             "GH_RESPONSE": json.dumps({"assets": assets, "isDraft": draft}),
             "RELEASE_TAG": "v0.4.0",
             "GITHUB_REPOSITORY": "example/example",
         },
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         check=False,
     )
     assert completed.returncode == expected_exit, completed.stderr

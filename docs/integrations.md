@@ -97,7 +97,7 @@ pre-commit run lintlang --all-files
 
 The hook natively selects pre-commit's own changed-file list, filtered to a
 conservative `files:` regex that matches only recognized agent-instruction
-paths: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or `SKILL.md` at any depth;
+paths: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, or `.windsurfrules` at any depth;
 `agent.yaml`/`.yml`/`.json`; `.mcp.json` or `mcp.json`;
 `.github/copilot-instructions.md`;
 `*.instructions.md` under `.github/instructions/`; and `*.mdc` (Cursor

@@ -209,7 +209,7 @@ class TestScanDirectory:
     def test_scan_nonexistent_directory(self):
         results = scan_directory("/nonexistent/path/12345")
         [result] = results.values()
-        assert result.input_error == "Directory not found: /nonexistent/path/12345"
+        assert result.input_error == f"Directory not found: {Path('/nonexistent/path/12345')}"
 
     def test_scan_file_through_directory_api_is_error(self, tmp_path):
         file_path = tmp_path / "config.yaml"

@@ -111,9 +111,15 @@ resolved. A finding about a whole prompt, tool, schema, or message points to the
 start of that construct. Multiline values that transform whitespace or escapes
 may also point to the enclosing value.
 
+When several paths resolve to one file, the report includes findings from
+each interpretation. Equivalent findings appear only as many times as they
+occur in a single scan of that file.
+
 Baselines and severity filters work as they do with other output formats. If an
 input cannot be scanned or a finding cannot be assigned a valid source location,
-the command fails with a diagnostic on standard error. The full JSON artifact
+the command fails with a diagnostic on standard error. This applies even to
+unreadable files found by directory scans without a severity gate, since the
+Code Quality array cannot represent an input error. The full JSON artifact
 retains the scan details for troubleshooting.
 
 The output follows [GitLab's Code Quality report format](https://docs.gitlab.com/ci/testing/code_quality/#code-quality-report-format).

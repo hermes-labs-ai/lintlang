@@ -11,6 +11,7 @@ All parsers normalize to AgentConfig.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -115,16 +116,21 @@ def parse_source(text: str, path: str | Path, *, selection_path: Path | None = N
     """
     path = Path(path)
 
-    if path.suffix in (".yaml", ".yml"):
+    suffix = path.suffix.lower()
+    if suffix in (".yaml", ".yml"):
         return parse_yaml(text, source_file=str(path))
-    elif path.suffix == ".json":
+    elif suffix == ".json":
         return parse_json(text, source_file=str(path))
-    elif path.suffix in (".txt", ".md", ".prompt"):
+    elif suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name == ".windsurfrules":
         return parse_text(text, source_file=str(path), selection_path=selection_path)
     else:
         # Try JSON, then YAML, then plain text
         try:
             return parse_json(text, source_file=str(path))
+        except UnpairedSurrogateError:
+            # The document was recognized as JSON. Do not silently reclassify
+            # its invalid text as a prompt when the suffix is unknown.
+            raise
         except (json.JSONDecodeError, ValueError):
             pass
         try:
@@ -141,7 +147,31 @@ class YamlIntegerLimitError(ValueError):
     """The YAML document contains a base-60 integer above the parser limit."""
 
 
+class UnpairedSurrogateError(ValueError):
+    """A structured input contains a Unicode escape without its matching half."""
+
+
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_SURROGATE_ERROR = "Invalid text: unpaired Unicode surrogate in structured input."
+
+
 class _BoundedSafeLoader(yaml.SafeLoader):
+    def compose_scalar_node(self, anchor: str | None) -> yaml.ScalarNode:
+        node = super().compose_scalar_node(anchor)
+        # PyYAML leaves escaped UTF-16 pairs as separate code points. Normalize
+        # at composition so the source map and parsed keys and values agree.
+        if _SURROGATE.search(node.value):
+            node.value = node.value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
+        return node
+
+    def construct_scalar(self, node: yaml.Node) -> str:
+        # Composition also runs on tentative YAML and optional JSON location
+        # metadata. Enforce text validity only when constructing actual values.
+        value = super().construct_scalar(node)
+        if _SURROGATE.search(value):
+            raise UnpairedSurrogateError(_SURROGATE_ERROR)
+        return value
+
     def construct_yaml_int(self, node: yaml.Node) -> int:
         value = self.construct_scalar(node)
         # The upstream base-60 constructor uses increasingly large powers of 60.
@@ -172,20 +202,40 @@ def _construct_unknown(loader: yaml.SafeLoader, tag_suffix: str, node: yaml.Node
 _TolerantLoader.add_multi_constructor("!", _construct_unknown)
 _TolerantLoader.add_multi_constructor("tag:yaml.org,2002:python/", _construct_unknown)
 
-_JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
-
-
-def _strip_jsonc(text: str) -> str:
-    without_comments = _JSONC_TOKEN.sub(lambda m: m.group() if m.group().startswith('"') else "", text)
-    return re.sub(r",(\s*[}\]])", r"\1", without_comments)
+_JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/|\S', re.DOTALL)
 
 
 def _mask_jsonc(text: str) -> str:
-    """Keep positions stable for syntax marks while preserving parse semantics."""
-    without_comments = _JSONC_TOKEN.sub(
-        lambda m: m.group() if m.group().startswith('"') else re.sub(r"[^\n]", " ", m.group()), text
-    )
-    return re.sub(r",(?=\s*[}\]])", " ", without_comments)
+    """Replace comments and trailing commas with spaces, never changing strings."""
+    masked = list(text)
+    previous = ""
+    pending_comma = None
+    for token in _JSONC_TOKEN.finditer(text):
+        value = token.group()
+        if value.startswith(("//", "/*")):
+            # Keep newlines and token boundaries (1/*...*/2 is not 12).
+            masked[token.start():token.end()] = re.sub(r"[^\r\n]", " ", value)
+            continue
+        if pending_comma is not None and value in ("}", "]"):
+            masked[pending_comma] = " "
+        # Do not turn an empty element such as [,] into an empty list.
+        pending_comma = token.start() if value == "," and previous not in ("", "[", "{", ":", ",") else None
+        previous = value
+    return "".join(masked)
+
+
+def _validate_json_unicode(data: object) -> None:
+    """json.loads pairs valid UTF-16 escapes but also accepts isolated halves."""
+    pending = [data]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value)
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str) and _SURROGATE.search(value):
+            raise UnpairedSurrogateError(_SURROGATE_ERROR)
 
 
 def _source_map(text: str, data: object) -> SourceMap | None:
@@ -215,10 +265,11 @@ def parse_json(text: str, source_file: str = "") -> AgentConfig:
     except json.JSONDecodeError as strict_error:
         # JSON with comments / trailing commas (.vscode/*.json, tsconfig.json).
         try:
-            data = json.loads(_strip_jsonc(text))
             marked_text = _mask_jsonc(text)
+            data = json.loads(marked_text)
         except json.JSONDecodeError:
             raise strict_error from None
+    _validate_json_unicode(data)
     if isinstance(data, list):
         return _normalize({}, source_file, document=data, source_map=_source_map(marked_text, data))
     if not isinstance(data, dict):
@@ -298,7 +349,7 @@ def has_claude_agent_front_matter(text: str) -> bool:
         return False
     try:
         meta = yaml.load(match.group(1), Loader=_BoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
-    except YamlIntegerLimitError:
+    except (YamlIntegerLimitError, UnpairedSurrogateError):
         # Discovery surfaces this input error through the scanner.
         raise
     except (yaml.YAMLError, ValueError, RecursionError):
@@ -373,7 +424,9 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 skill = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
-    if suffix in _MARKDOWN_SUFFIXES:
+    if path.name == ".windsurfrules":
+        kind = "instructions"
+    elif suffix in _MARKDOWN_SUFFIXES:
         kind = "instructions"
         if (
             skill is None
@@ -417,7 +470,9 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
         has_description="description" in meta,
         name_line=line_of("name"),
         description_line=line_of("description"),
-        dir_name=path.parent.name if path.name == "SKILL.md" else "",
+        # A bare SKILL.md still has a parent. Resolve its lexical directory
+        # without following symlinks or opening a virtual stdin path.
+        dir_name=Path(os.path.abspath(path)).parent.name if path.name == "SKILL.md" else "",
     )
 
 
@@ -590,8 +645,10 @@ def _root_message_sequence(document: object) -> list[dict] | None:
     if not all(
         isinstance(member, dict)
         and member.get("role") in _MESSAGE_ROLES
-        and "content" in member
-        and isinstance(member["content"], (str, list))
+        and (
+            isinstance(member.get("content"), (str, list))
+            or (member.get("role") == "assistant" and member.get("content") is None and "tool_calls" in member)
+        )
         for member in document
     ):
         return None
