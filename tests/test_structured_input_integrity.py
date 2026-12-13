@@ -87,9 +87,9 @@ def test_surrogate_error_in_commented_json_cannot_fall_back_to_plain_text(path):
 
 
 def test_discovery_reports_invalid_agent_surrogate_beside_readable_input(tmp_path, capsys):
-    agent = tmp_path / ".claude" / "agents" / "example.md"
+    agent = tmp_path / "private" / ".claude" / "agents" / "example.md"
     agent.parent.mkdir(parents=True)
-    agent.write_text('---\nname: example\ndescription: "private\\ud83c"\n---\nReview.\n', encoding="utf-8")
+    agent.write_text('---\nname: example\ndescription: "sensitive_fixture_token\\ud83c"\n---\nReview.\n', encoding="utf-8")
     sibling = tmp_path / "AGENTS.md"
     sibling.write_text("Review the code. Return JSON.\n", encoding="utf-8")
     assert main(["scan", "--discover", str(tmp_path), "--fail-on", "fail", "--format", "json"]) == 1
@@ -98,7 +98,7 @@ def test_discovery_reports_invalid_agent_surrogate_beside_readable_input(tmp_pat
     assert reports[str(sibling)]["verdict"] == "PASS"
     assert reports[str(agent)]["verdict"] == "ERROR"
     assert "unpaired Unicode surrogate" in reports[str(agent)]["input_error"]
-    assert "private" not in logs.out + logs.err
+    assert "sensitive_fixture_token" not in logs.out + logs.err
 
 
 @pytest.mark.parametrize("path", ["agent.yaml", "agent.json"])
