@@ -1,6 +1,19 @@
 # Changelog
 
-## [0.9.0] - Unreleased
+## [0.9.1] - Unreleased
+
+### Fixed
+
+- Limit work on unusually long YAML numbers in configurations and Markdown
+  front matter. Inputs above the parser limit generate an input error.
+
+### Release integrity
+
+- Record GitHub build attestations for the wheel and source distribution.
+- Verify release build dependencies by hash and preserve published GitHub
+  artifact digests on retries.
+
+## [0.9.0] - 2026-12-04
 
 ### Added
 
@@ -32,10 +45,6 @@
   loader owns its merge semantics.
 
 ### Fixed
-
-- Bound work on unusually long YAML base-60 integers in configurations and
-  Markdown front matter. LintLang reports an input error for a value above
-  the parser limit.
 
 - H4.5 judges whether a referenced path exists against the repository's
   tracked tree when git can list it, not only against the files a partial
