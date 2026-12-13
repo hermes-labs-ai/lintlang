@@ -48,8 +48,8 @@ Key success condition:
 
 ## Pi project skill for team instruction reviews
 
-- From the target repository root, review the package source and project settings, then run `pi install git:github.com/hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c -l --approve`. Review and commit the resulting `.pi/settings.json` declaration. Teammates start Pi at the repository root and grant trust after reviewing project configuration.
-- In Pi 1.8.0, the trusted root loaded `skill:lintlang` from the project package in a fresh clone. Invoke `/skill:lintlang` for a named instruction file and confirm the scanner result. The skill uses an installed scanner or the pinned LintLang 0.9.0 `uvx` fallback for advisory checks.
+- From the target repository root, review the package source and project settings, then run `pi install git:github.com/hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 -l --approve`. Review and commit the resulting `.pi/settings.json` declaration. Teammates start Pi at the repository root and grant trust after reviewing project configuration.
+- In the Pi 1.8.0 check on v0.9.0, the trusted root loaded `skill:lintlang` from the project package in a fresh clone. Invoke `/skill:lintlang` for a named instruction file and confirm the scanner result. The skill uses an installed scanner or the pinned LintLang 0.9.1 `uvx` fallback for advisory checks.
 - Check the loaded skill source if you used the old manual setup. In Pi 1.8.0, a manual personal or project copy took precedence. Back up only the hand-copied LintLang directory outside skill discovery and restart Pi.
 - [Pi package setup, upgrade, and removal](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#pi). The [LintLang Pi guide](https://lintlang.ai/integrations/pi) also explains the named-file workflow.
 
