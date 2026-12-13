@@ -1,0 +1,96 @@
+name: LintLang skill advisory
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        description: One SKILL.md file or skill folder in the caller's checkout.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  skill-advisory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the skill path
+        shell: python3 -I -X utf8 {0}
+        env:
+          SKILL_PATH: ${{ inputs.path }}
+        run: |
+          import os
+          from pathlib import Path
+
+          try:
+              raw = os.environ["SKILL_PATH"]
+              skill = Path(raw)
+              if not raw.strip() or skill.is_absolute() or ".." in skill.parts:
+                  raise ValueError
+              if skill.is_dir():
+                  skill /= "SKILL.md"
+              if skill.name != "SKILL.md" or not skill.is_file():
+                  raise ValueError
+              if skill.resolve(strict=True) != Path.cwd() / skill:
+                  raise ValueError
+          except (OSError, RuntimeError, ValueError):
+              raise SystemExit("::error title=LintLang::Set path to one SKILL.md file or skill folder in this checkout.") from None
+      - name: Scan the skill
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        with:
+          path: ${{ inputs.path }}
+          sarif-file: ${{ runner.temp }}/lintlang-skill-advisory.sarif
+      - name: Report the findings
+        shell: python3 -I -X utf8 {0}
+        env:
+          SCAN_REPORT: ${{ runner.temp }}/lintlang-skill-advisory.sarif
+        run: |
+          import json
+          import os
+          import re
+          from pathlib import Path
+          from urllib.parse import unquote
+
+          rules = "https://lintlang.ai/rules"
+          try:
+              run, = json.loads(Path(os.environ["SCAN_REPORT"]).read_text(encoding="utf-8"))["runs"]
+              invocation, = run["invocations"]
+              findings = run["results"]
+              # The scan can exit 0 after skipping an unreadable file in a folder.
+              if invocation["executionSuccessful"] is not True or not isinstance(findings, list):
+                  raise ValueError
+              root = Path.cwd().resolve()
+              notices = []
+              for finding in findings:
+                  code = finding["ruleId"]
+                  location, = finding["locations"]
+                  place = location["physicalLocation"]
+                  path = unquote(place["artifactLocation"]["uri"], errors="strict")
+                  # Reject absolute, traversing, aliased, and missing paths.
+                  if (root / path).resolve(strict=True).relative_to(root).as_posix() != path:
+                      raise ValueError
+                  if not re.fullmatch(r"[A-Z][0-9]+(\.[0-9]+)?", code):
+                      raise ValueError
+                  if "region" not in place:
+                      continue
+                  line = place["region"]["startLine"]
+                  if type(line) is not int or line < 1:
+                      raise ValueError
+                  for raw, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), (":", "%3A"), (",", "%2C")):
+                      path = path.replace(raw, escaped)
+                  notices.append(f"::notice file={path},line={line},title=LintLang {code}::{code}: {rules}")
+          except Exception:
+              raise SystemExit("::error title=LintLang::The scan report is incomplete or unsafe.") from None
+
+          shown = notices[:5]
+          summary = f"### LintLang skill advisory\n\nFindings: **{len(findings)}**. Line notices: **{len(shown)}** (limit 5).\n"
+          if invocation.get("toolExecutionNotifications"):
+              summary += "\nSome content could not be inspected.\n"
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
+              output.write(f"{summary}\n[LintLang rule reference]({rules})\n")
+          print(*shown, sep="\n")
