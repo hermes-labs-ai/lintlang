@@ -10,8 +10,8 @@ The corpus is kept out of this repository. To run these three opt-in checks,
 extract the official marketplace snapshot at MARKETPLACE_REVISION and set
 LINTLANG_DIFFERENTIA_CORPUS to the extracted root. The fixture verifies the
 normalized descriptions before comparing the detector counts. Ordinary pytest
-runs never inspect a user's installed marketplace. CI skips these checks
-unless it explicitly supplies the pinned input.
+runs never inspect a user's installed marketplace. The Python 3.12 CI job runs these
+checks separately against the pinned input.
 
 Baseline measured 2026-08-05 by this module's own loader: 76 descriptions from
 independent plugin authors, 2850 pairs.
@@ -114,6 +114,8 @@ def _load_corpus(marketplace: Path) -> list[tuple[str, str]]:
     """Real skill/agent/command descriptions from independent plugin authors."""
     seen: dict[str, str] = {}
     for path in sorted(marketplace.rglob("*.md"), key=Path.as_posix):
+        if path.is_symlink() or not path.is_file():
+            continue
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
