@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from lintlang import parsers
 from lintlang.parsers import parse_file, parse_json, parse_text, parse_yaml
+from lintlang.scanner import scan_source
 
 SAMPLES_DIR = Path(__file__).parent.parent / "samples"
 
@@ -82,6 +84,30 @@ tools:
   - name: {raw_name}
     description: "Look up status"
 """)
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("agent.yaml", "timeout: 1:23\n"),
+        ("SKILL.md", "---\nname: example\ntimeout: 1:23\n---\nUse when testing.\n"),
+        ("example.mdc", "---\ndescription: Example rule\ntimeout: 1:23\n---\nUse when testing.\n"),
+    ],
+)
+def test_yaml_integer_limit_surfaces_a_sanitized_input_error(monkeypatch, path, text):
+    # Lower the production limit so the behavior can be tested with an ordinary timeout.
+    monkeypatch.setattr(parsers, "_MAX_YAML_BASE60_INTEGER_LENGTH", 3, raising=False)
+    result = scan_source(text, path, explicit=True)
+    assert result.input_error == "Failed to parse: YAML base-60 integer exceeds the 3-character limit."
+    assert "1:23" not in result.input_error
+
+
+def test_yaml_integer_limit_preserves_standard_values_and_strings(monkeypatch):
+    monkeypatch.setattr(parsers, "_MAX_YAML_BASE60_INTEGER_LENGTH", 4, raising=False)
+    config = parse_yaml('decimal: 1234\nshort: 1:23\nquoted: "1:23:45"\n')
+    assert config.raw["decimal"] == 1234
+    assert config.raw["short"] == 83
+    assert config.raw["quoted"] == "1:23:45"
 
 
 class TestParseJson:

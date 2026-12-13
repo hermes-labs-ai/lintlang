@@ -133,7 +133,29 @@ def parse_source(text: str, path: str | Path) -> AgentConfig:
         return parse_text(text, source_file=str(path))
 
 
-class _TolerantLoader(yaml.SafeLoader):
+_MAX_YAML_BASE60_INTEGER_LENGTH = 256
+
+
+class YamlIntegerLimitError(ValueError):
+    """The YAML document contains a base-60 integer above the parser limit."""
+
+
+class _BoundedSafeLoader(yaml.SafeLoader):
+    def construct_yaml_int(self, node: yaml.Node) -> int:
+        value = self.construct_scalar(node)
+        # The upstream base-60 constructor uses increasingly large powers of 60.
+        # Bound that work before construction, leaving other integer formats alone.
+        if len(value) > _MAX_YAML_BASE60_INTEGER_LENGTH and ":" in value:
+            raise YamlIntegerLimitError(
+                f"YAML base-60 integer exceeds the {_MAX_YAML_BASE60_INTEGER_LENGTH}-character limit."
+            )
+        return super().construct_yaml_int(node)
+
+
+_BoundedSafeLoader.add_constructor("tag:yaml.org,2002:int", _BoundedSafeLoader.construct_yaml_int)
+
+
+class _TolerantLoader(_BoundedSafeLoader):
     """SafeLoader that reads application tags (`!!python/name:...`, `!Ref`, `!ENV`)
     as plain data instead of failing. Nothing is constructed or executed."""
 
@@ -291,7 +313,7 @@ def parse_text(text: str, source_file: str = "") -> AgentConfig:
     match = _FRONT_MATTER.match(text)
     if match:
         try:
-            meta = yaml.safe_load(match.group(1))
+            meta = yaml.load(match.group(1), Loader=_BoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
         except yaml.YAMLError:
             meta = None
         if isinstance(meta, dict):
