@@ -2,28 +2,10 @@
 
 ## Check one skill
 
-To review changes to a single skill, save this as
+Save the [15-line caller](../examples/github-skill-advisory.yml) as
 `.github/workflows/lintlang-advisory.yml`. Replace both occurrences of
 `skills/release-notes-drafter/SKILL.md` with the path in your repository.
 The pull request adding the workflow runs it too.
-
-```yaml
-name: LintLang advisory
-
-on:
-  pull_request:
-    paths:
-      - '.github/workflows/lintlang-advisory.yml'
-      - 'skills/release-notes-drafter/SKILL.md'
-
-permissions:
-  contents: read
-jobs:
-  inspect-instructions:
-    uses: hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@714d5adefc2d83f8ae8bfba66faa7d9ac20d1463
-    with:
-      path: 'skills/release-notes-drafter/SKILL.md'
-```
 
 The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/.github/workflows/skill-advisory.yml)
 uses LintLang 0.10.0. Check the job summary for the count and **Annotations**
