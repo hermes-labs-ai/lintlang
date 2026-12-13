@@ -229,18 +229,24 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 The Action's `orchestration` input runs the same cross-file check as
 `lintlang scan --orchestration`. It is not in any released tag yet, including
 v0.10.0. An Action without the input warns about an unexpected input and skips
-the check. Until a release includes it, set your LintLang step's `uses:` line to
-the full SHA of a commit on `main` whose [action.yml](../action.yml) lists
-`orchestration`, then give the step these inputs:
+the check. Until a release includes it, you can preview it with this step, placed
+after your checkout step. List only paths that exist in your repository.
 
 ```yaml
-with:
-  paths: |
-    AGENTS.md
-    CLAUDE.md
-  orchestration: "true"
-  fail-on: review
+- name: Check instructions across files
+  uses: hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe # unreleased main preview
+  with:
+    paths: |
+      AGENTS.md
+      CLAUDE.md
+    orchestration: "true"
+    fail-on: review
 ```
+
+The pin is an unreleased commit on `main`, so the step runs the scanner source at
+that commit, although it still reports version 0.10.0. Its
+[action.yml](https://github.com/hermes-labs-ai/lintlang/blob/bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe/action.yml)
+lists the input.
 
 The check reports exact opposite directives, such as "Always ask before sending
 email" in one file and "Never ask before sending email" in another, as `O1`.
@@ -248,6 +254,7 @@ It compares Markdown and plain-text instruction files; it does not compare YAML
 or JSON configs, or infer that differently worded actions mean the same thing.
 `O1` is a MEDIUM finding, so `fail-on: fail` reports it without failing the step,
 and `min-severity: high` or `critical` removes it.
+`fail-on: review` also fails on any other MEDIUM or higher finding.
 
 ### Exclude test fixtures from directory scans
 
@@ -261,8 +268,9 @@ uvx --from lintlang==0.10.0 \
   --fail-on fail
 ```
 
-In GitHub Actions, insert this fragment under the existing `with:` in the pinned
-step above, at the same indentation as `paths`.
+In GitHub Actions, insert this fragment under the existing `with:` in the v0.10.0
+step under [Scan several roots together](#scan-several-roots-together), at the
+same indentation as `paths`.
 
 ```yaml
     exclude: |

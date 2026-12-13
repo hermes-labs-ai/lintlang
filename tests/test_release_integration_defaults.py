@@ -9,6 +9,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
+# The one unreleased pin users may copy: the orchestration preview in docs/github.md.
+# Remove it once a release ships the input.
+ORCHESTRATION_PREVIEW_PIN = (
+    "uses: hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe # unreleased main preview"
+)
 FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
 
@@ -44,6 +49,8 @@ def test_every_copyable_action_pin_matches_the_maintained_release():
             for line in lines
             if "uses: hermes-labs-ai/lintlang@" in line
         ]
+        if path == "docs/github.md":
+            pins.remove(ORCHESTRATION_PREVIEW_PIN)
         assert pins == [expected] * count, path
 
 
