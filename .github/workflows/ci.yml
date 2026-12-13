@@ -146,6 +146,37 @@ jobs:
           assert {"H1.1", "H2"} == {result["ruleId"] for result in scan["results"]}
           PY
 
+      - name: Stage two instruction files that contradict each other
+        run: |
+          # SARIF output accepts only sources inside the checkout.
+          root=action-orchestration
+          mkdir -p "$root"
+          printf '# Instructions\n\nAlways ask before sending email.\n' > "$root/first.md"
+          printf '# Instructions\n\nNever ask before sending email.\n' > "$root/second.md"
+
+      - name: Action opt-in gates a cross-file contradiction
+        id: orchestration-scan
+        continue-on-error: true
+        uses: ./
+        with:
+          path: action-orchestration
+          orchestration: "true"
+          fail-on: review
+          sarif-file: lintlang-orchestration.sarif
+
+      - name: Assert the opt-in blocked on O1
+        env:
+          ACTION_OUTCOME: ${{ steps.orchestration-scan.outcome }}
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("lintlang-orchestration.sarif").read_text(encoding="utf-8"))
+          assert {"O1"} == {result["ruleId"] for result in report["runs"][0]["results"]}
+          PY
+
       - name: Released Action writes clean SARIF
         uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
         with:
