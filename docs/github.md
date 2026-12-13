@@ -36,6 +36,42 @@ lintlang init --github --advisory --path AGENTS.md
 Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
 runs on pull requests and reports findings in its log.
 
+## Upgrade a skills-only check
+
+If CI already checks `skills/`, keep that scope. From the same project root
+and commit, compare the existing command with the proposed one. This example
+uses [uv](https://docs.astral.sh/uv/) and Python 3.10+.
+
+```bash
+uvx lintlang@0.8.2 scan skills --fail-on fail
+uvx --isolated lintlang@0.10.0 scan skills --fail-on fail
+```
+
+Run them separately so a nonzero exit from the first cannot hide the second.
+`--isolated` keeps the new run independent of an installed uv tool during
+an upgrade. If your job uses `--min-severity`, exclusions or a reviewed
+[baseline](baselines.md), pass the same options to both. Compare paths,
+skips, rule locations and exit codes. Identical totals can hide a change
+in individual findings. Check input errors separately. In 0.10.0, a malformed
+Python file can fail the job even alongside successfully scanned files.
+
+Prove the threshold with the [empty description pair](../examples/real-world/skill-empty-description)
+from a LintLang checkout. Run each from the checkout root.
+
+```bash
+uvx --isolated lintlang@0.10.0 scan examples/real-world/skill-empty-description/fixtures/broken --fail-on fail
+uvx --isolated lintlang@0.10.0 scan examples/real-world/skill-empty-description/fixtures/fixed --fail-on fail
+```
+
+Expect HIGH `H1.1` on line 3 and exit 1, then PASS and exit 0. MEDIUM findings
+remain reviewable without blocking at this threshold. A static pass cannot
+predict whether an agent will select the skill.
+
+Replace only the scanner invocation in your existing CI job or package script.
+Rerun it on the pull request. To undo the change, restore the previous command
+and rerun on the same revision. Leave the baseline intact and avoid adding a
+second hook or scanning unrelated documentation.
+
 ## Generate a workflow with a finding threshold
 
 ```bash

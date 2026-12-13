@@ -17,13 +17,25 @@
 
 </div>
 
-LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs. Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files, and over tool, input-schema, output-schema, and skill descriptions, each screened as its own segment; tool definitions are also checked structurally.
+LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs.
 
-**Start with the files your agent reads.** Discovery selects supported instruction files such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, and common MCP configs. Name a file directly to check other supported inputs, including tool definitions in JSON or YAML and prompt code in Python.
+| What you want to check | What to give LintLang |
+| --- | --- |
+| Instructions and prompts | Discover agent files such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `SKILL.md`. Name other prompt files directly. Add `--orchestration` for direct opposites across files. |
+| Tools and schemas | Name JSON or YAML tool definitions, or discover supported MCP configs. Compare sibling descriptions and check required parameters against input schemas. Instruction patterns also run separately on tool, input-schema, output-schema and skill descriptions. |
+| Embedded agent logic | Name a Python file for supported prompt and tool literals and selected threshold checks. |
+| Diagnostics and CI | Check inspected inputs and finding locations, then [choose a gate](https://github.com/hermes-labs-ai/lintlang#put-it-in-ci). Use JSON, SARIF or GitLab Code Quality for automation. |
+
+**Start with the files your agent reads.** From the project root, use [uv](https://docs.astral.sh/uv/) with Python 3.10+ or [install the CLI](https://github.com/hermes-labs-ai/lintlang#quickstart).
 
 ```bash
 uvx lintlang scan --discover .
 ```
+
+Look for the paths inspected, a verdict and any rule codes. An empty discovery
+or input error gives you no clean result. For a known finding, try the
+[empty skill description and its fix](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/skill-empty-description)
+with the [skills-only CI check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#upgrade-a-skills-only-check).
 
 **Adding a CI check?** Read the [scan and upgrade contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
 for exit codes, inspection gaps, baselines and machine-readable reports.
@@ -38,6 +50,12 @@ actions, add `--orchestration`:
 ```bash
 uvx lintlang scan --discover . --orchestration
 ```
+
+For two named files, run `uvx lintlang scan --orchestration AGENTS.md CLAUDE.md`.
+`O1` (MEDIUM) names both lines. Check that they apply in the same context.
+No `O1` means no direct opposite was detected. Paraphrases can slip through.
+See [Codex](https://github.com/hermes-labs-ai/lintlang#install-the-codex-skill) or [Claude Code](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#install-in-claude-code-from-the-marketplace)
+for an on-demand audit.
 
 <div align="center">
 
@@ -200,8 +218,19 @@ that version with `uvx` on first use.
 
 ### Install the Codex skill
 
-From your Git project, use GitHub CLI 2.97.0 or later to add the pinned LintLang
-skill to Codex:
+From your Git project, use GitHub CLI 2.97.0 or later. Choose one pin.
+For cross-file checks, install the [skill revision with the O1 instructions](https://github.com/hermes-labs-ai/lintlang/blob/a4ac3721149496aa3cd0fdde9e2a25b0f4083ab5/skills/lintlang/SKILL.md#check-for-conflicting-instructions-across-files).
+It uses CLI 0.10.0 on PATH or fetches that release with `uvx`.
+
+```bash
+gh skill install hermes-labs-ai/lintlang lintlang --pin a4ac3721149496aa3cd0fdde9e2a25b0f4083ab5 --agent codex --scope project
+```
+
+Start a fresh Codex session and ask **Use $lintlang to check whether AGENTS.md
+and CLAUDE.md contradict each other.** Verify that one scan included both paths
+and `--orchestration`. The default scan checks each file independently.
+
+For individual scans, the release-tagged skill is also available:
 
 ```bash
 gh skill install hermes-labs-ai/lintlang lintlang --pin v0.10.0 --agent codex --scope project
@@ -211,6 +240,8 @@ The skill gives Codex project-local instructions for running LintLang and
 reviewing findings. Use one of the commands above to run the scanner.
 
 ## Put it in CI
+
+Already linting a skills directory? [Upgrade that check and test its rollback](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#upgrade-a-skills-only-check).
 
 [Build an advisory GitHub Actions workflow](https://lintlang.ai/playground#advisory-check)
 for one instruction file your agent already reads. Enter its path once, then
