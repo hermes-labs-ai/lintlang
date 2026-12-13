@@ -19,7 +19,7 @@ LINTLANG_ADVISORY_WORKFLOW = yaml.safe_load(
 )
 
 CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-LINTLANG_ACTION = "hermes-labs-ai/lintlang@8c624b1cc71d99b57efc92148ac8d3e05209e45c"
+LINTLANG_ACTION = "hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091"
 UPLOAD_SARIF_ACTION = "github/codeql-action/upload-sarif@cdf488f595d80d6e07e03d4674febd5ab45fa938"
 
 
