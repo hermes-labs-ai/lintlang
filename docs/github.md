@@ -25,10 +25,9 @@ findings without failing on their verdicts. Input and execution errors still
 fail the job. The workflow needs Actions enabled and read access to the
 repository.
 
-The published LintLang 0.9.1 CLI does not have `--advisory`. Use the builder
-or copy the workflow above. If you installed from the current source and
-`lintlang init --help` lists `--advisory`, you can generate a read-only
-advisory workflow from the repository root.
+With the 0.9.1 CLI, use the builder or copy the workflow above.
+Starting with 0.10.0, you can generate a read-only advisory workflow
+from the repository root.
 
 ```bash
 lintlang init --github --advisory --path AGENTS.md
@@ -98,8 +97,11 @@ uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091 # v0.9.1
 ```
 
 Check the [released Action inputs](https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/action.yml)
-before adapting the step. The [development Action](../action.yml) can include
-inputs that are still unreleased.
+before adapting the step. The 0.10.0 CLI also generates the v0.9.1 pin.
+To use [the v0.10.0 inputs](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/action.yml),
+replace the SHA with the full commit ID for the reviewed v0.10.0 tag.
+In a checkout with the tag, run `git rev-parse 'v0.10.0^{commit}'` to get it.
+When testing local changes, compare the pinned inputs with [this checkout's Action](../action.yml).
 
 ### Automatic path detection
 
@@ -120,8 +122,8 @@ The Action's `path` input takes one literal path, including any spaces.
 
 ### Scan several roots together
 
-The `paths`, `min-severity` and `exclude` Action inputs are unreleased. Use a
-reviewed commit on `main` that includes the inputs you need. The v0.9.1
+The `paths`, `min-severity` and `exclude` Action inputs require v0.10.0 or later.
+Update the workflow pin before adding them. The v0.9.1
 Action accepts a single `path`. With that release, the CLI can scan several
 roots in one pass.
 
@@ -155,8 +157,8 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 ### Exclude test fixtures from directory scans
 
 A repository may ship agent instructions alongside deliberately malformed test
-fixtures. To skip those fixtures in CI, use the unreleased `exclude` input
-on `main`. The v0.9.1 CLI equivalent is
+fixtures. To skip those fixtures in CI, use the `exclude` input
+with the v0.10.0 Action or later. The v0.9.1 CLI equivalent is
 `lintlang scan skills --exclude "**/scripts/tests/fixtures/**" --fail-on fail`.
 
 ```yaml

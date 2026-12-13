@@ -82,7 +82,7 @@ other hooks:
 ```yaml
 repos:
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v0.9.1
+    rev: v0.10.0
     hooks:
       - id: lintlang
 ```
@@ -249,7 +249,7 @@ Review a proposed change for missing test coverage.
 From the project root, scan that exact file with the released CLI:
 
 ```bash
-uvx --from lintlang==0.9.1 lintlang scan --format json -- .cursor/rules/reviewer.mdc
+uvx --from lintlang==0.10.0 lintlang scan --format json -- .cursor/rules/reviewer.mdc
 ```
 
 Expect `FAIL` with `H1.1` for the missing description. Add
@@ -260,7 +260,7 @@ report. To make a `FAIL` verdict exit 1 in CI, add `--fail-on fail` before `--`.
 
 If you use Agentic Awesome Skills, its
 [v22.0.0 audit skill](https://github.com/sickn33/agentic-awesome-skills/tree/v22.0.0/skills/lintlang-audit)
-uses the same scanner pin for named Cursor rule files. The standalone command
+has its own scanner pin for named Cursor rule files. The standalone command
 above works without an editor integration or model call.
 
 ## Agent Package Manager
@@ -396,7 +396,7 @@ lintlang --version
 ```
 
 The ClawHub skill currently pins LintLang 0.9.0. For a scan with the
-maintenance release, run `uvx --from lintlang==0.9.1 lintlang scan -- path/to/tools.yaml`.
+current release, run `uvx --from lintlang==0.10.0 lintlang scan -- path/to/tools.yaml`.
 In the selected workspace, send this prompt using
 your YAML tool definition's path.
 

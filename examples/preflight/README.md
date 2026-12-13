@@ -1,6 +1,6 @@
 # Preflight examples
 
-Run these only against the unreleased Track B candidate:
+Use `lintlang preflight` for a single instruction before sending it to a host.
 
 ```bash
 printf '%s' 'Is it true that remote work always reduces productivity?' \

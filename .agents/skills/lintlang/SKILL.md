@@ -3,7 +3,7 @@ name: lintlang
 description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime. Zero-LLM static analysis; no model calls and no network calls during a scan.
 version: 1.0.0
 license: Apache-2.0
-compatibility: Requires Python 3.10+ and lintlang 0.9.1 on PATH or uvx to fetch that release. Scans run fully offline once the release is present.
+compatibility: Requires Python 3.10+ and lintlang 0.10.0 on PATH or uvx to fetch that release. Scans run fully offline once the release is present.
 metadata:
   openclaw:
     emoji: 🔍
@@ -31,15 +31,15 @@ Python — before they reach a runtime agent.
 ## Resolve a runner, in this order
 
 1. Run `lintlang --version`. Use the PATH runner only if the command succeeds
-   and prints exactly `lintlang 0.9.1`. In every example below, replace
-   `uvx --from lintlang==0.9.1 lintlang` with `lintlang`, keeping all arguments.
+   and prints exactly `lintlang 0.10.0`. In every example below, replace
+   `uvx --from lintlang==0.10.0 lintlang` with `lintlang`, keeping all arguments.
 2. If the PATH check fails, verify the pinned fallback with
-   `uvx --from lintlang==0.9.1 lintlang --version`.
-   If the command succeeds and prints `lintlang 0.9.1`, use the examples
+   `uvx --from lintlang==0.10.0 lintlang --version`.
+   If the command succeeds and prints `lintlang 0.10.0`, use the examples
    as written. The fetch uses uv's cache and leaves PATH as it was. The
    scanner itself makes no network calls.
 3. If neither runner works, stop, summarize any setup error from stderr, and
-   offer `python -m pip install lintlang==0.9.1` (Python 3.10+). Do not install
+   offer `python -m pip install lintlang==0.10.0` (Python 3.10+). Do not install
    anything persistently on the user's machine yourself.
 
 ## Scan
@@ -56,7 +56,7 @@ use shell-safe escaping if your tool requires a shell command.
 Scan the named files once with JSON output:
 
 ```bash
-uvx --from lintlang==0.9.1 lintlang scan --format json -- 'path/to/AGENTS.md'
+uvx --from lintlang==0.10.0 lintlang scan --format json -- 'path/to/AGENTS.md'
 ```
 
 The `--` keeps a path that begins with `-` from being read as a flag. Pass a
@@ -66,19 +66,22 @@ standard input.
 For a requested repo-wide check, resolve the selected root to its authorized,
 readable directory. Check that any root `.lintlangignore` resolves to a
 readable regular file in that scope. Use an inventory that reports traversal
-errors to list the expected files. Discovery prunes symlinks and built-in
+errors to list the expected files. Discovery prunes symlinks, Windows junctions and built-in
 directory names such as `.git`, `node_modules`, `.venv`, and `build`, plus
-`*.egg-info` directories. Use the [v0.9.1 directory rules](https://github.com/hermes-labs-ai/lintlang/blob/b00b6070226fadfab5919a0646c022aeec787091/src/lintlang/scanner.py#L72-L90)
+`*.egg-info` directories. Use the [directory rules](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/src/lintlang/scanner.py) in `NON_PROMPT_DIRS`
 along with `.lintlangignore` and any `--exclude` rules. Report unreadable
 subtrees and symlinked paths as outside verified coverage.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
 `agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
-`.github/instructions/`, and `*.mdc` (Cursor rules) anywhere. Pass the selected
-root as one literal argument:
+`.github/instructions/`, `*.mdc` (Cursor rules), `.windsurfrules` and Markdown
+files ending in `.md` under `.kiro/steering/`. Include `.md` files recursively
+under `.claude/agents/` when their opening YAML front matter declares a
+subagent name and a nonempty description. Pass the selected root as one
+literal argument:
 
 ```bash
-uvx --from lintlang==0.9.1 lintlang scan --format json --discover='path/to/repo'
+uvx --from lintlang==0.10.0 lintlang scan --format json --discover='path/to/repo'
 ```
 
 Discovery applies the root's `.lintlangignore` automatically. If you used
@@ -86,7 +89,7 @@ additional exclusions for the expected file list, put the root first and
 pass `--exclude` once, followed by all literal glob arguments:
 
 ```bash
-uvx --from lintlang==0.9.1 lintlang scan --format json --discover='path/to/repo' \
+uvx --from lintlang==0.10.0 lintlang scan --format json --discover='path/to/repo' \
   --exclude 'fixtures/**' 'notes/**' '/-drafts/**'
 ```
 
@@ -100,7 +103,7 @@ For prompt text with no file, pipe it in instead of writing it to disk:
 
 ```bash
 printf '%s\n' 'You are a support agent.' |
-  uvx --from lintlang==0.9.1 lintlang scan --format json --stdin-filename prompt.md -
+  uvx --from lintlang==0.10.0 lintlang scan --format json --stdin-filename prompt.md -
 ```
 
 Keep private prompt text out of command arguments, shell history, and
@@ -165,7 +168,7 @@ With the selected runner, run this synthetic check from standard input. This
 needs no clone of the LintLang repository or credential:
 
 ```bash
-uvx --from lintlang==0.9.1 lintlang scan --format json --stdin-filename lintlang-check.yaml --fail-on fail - <<'YAML'
+uvx --from lintlang==0.10.0 lintlang scan --format json --stdin-filename lintlang-check.yaml --fail-on fail - <<'YAML'
 system_prompt: |
   You are a support agent. Use the tools to help the user.
 tools:
@@ -179,7 +182,7 @@ tools:
 YAML
 ```
 
-On `lintlang 0.9.1` this reports `FAIL` and exits `1` with `H1.1` at
+On `lintlang 0.10.0` this reports `FAIL` and exits `1` with `H1.1` at
 `tool:process_ticket` ("Tool 'process_ticket' has no description"). The
 seeded finding confirms the detector fired.
 

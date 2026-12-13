@@ -15,25 +15,34 @@ responses produce a diagnostic. The example pins one release for
 reproducibility. Install with Python 3.10+ on the host's `PATH`:
 
 ```bash
-pipx install lintlang==0.9.1
+pipx install lintlang==0.10.0
 lintlang --version
 ```
 
 ## OpenCode V2.4.5
 
-Earlier copies of the adapter may require an exact scanner version. Check
-the version stated by the [pinned installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin).
-It preserves any existing plugin file or symlink. To use the compatibility
-range above, copy [this checkout's V2 adapter](v2/index.js) to
-`.opencode/plugins/lintlang/index.js` in a scratch project.
+For LintLang 0.10.0, use [the V2 adapter in this checkout](v2/index.js).
+From the repository root, start with an empty scratch project and copy the
+adapter into it. These commands stop if the plugin directory already exists.
 
-Restart OpenCode with `lintlang 0.9.1` on the server's `PATH`. If you are
+```sh
+project=$(mktemp -d) &&
+  mkdir -p "$project/.opencode/plugins" &&
+  mkdir "$project/.opencode/plugins/lintlang" &&
+  cp integrations/opencode/v2/index.js "$project/.opencode/plugins/lintlang/index.js" &&
+  cd "$project"
+```
+
+Restart OpenCode with `lintlang 0.10.0` on the server's `PATH`. If you are
 migrating from V1, remove its copied `lintlang.js` from the active plugin
 directories. OpenCode V2.4.5 logs a load warning when it encounters the legacy
 adapter, and the edit completes without LintLang guidance.
 
 Use the [published walkthrough](https://lintlang.ai/integrations/opencode#verify-a-finding-and-correction-in-opencode-v2)
 to check the adapter installed from the site.
+
+Earlier copies of the adapter may require an exact scanner version. If you
+use the site installer, follow its own version instructions.
 
 To verify creation with the adapter from this checkout, use direct `write`
 with the absolute path to a new `ticket-lookup/SKILL.md` in a scratch project.
@@ -114,7 +123,7 @@ python -m pytest -q tests/test_opencode_plugin.py
 ```
 
 The adapter contract tests use Node.js. Set `LINTLANG_OPENCODE_TEST_SCANNER` to the
-absolute path of a released `lintlang 0.9.1` executable to exercise that scanner
+absolute path of a released `lintlang 0.10.0` executable to exercise that scanner
 in the same tests.
 
 Related: [integrations](../../docs/integrations.md),
