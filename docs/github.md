@@ -173,7 +173,8 @@ uvx --from lintlang==0.10.0 \
 ```
 
 To apply the same gate in GitHub Actions and save a SARIF report, use this pinned
-step. In a generated workflow, replace the whole LintLang step with it.
+step. In a generated workflow, replace the whole LintLang step with it. List only
+paths that exist in your repository.
 
 ```yaml
 - name: Scan agent instructions
@@ -213,16 +214,15 @@ uvx --from lintlang==0.10.0 \
   --fail-on fail
 ```
 
-In GitHub Actions, add an `exclude` input to the pinned step above. This `with`
-block scans only `skills`.
+In GitHub Actions, insert this fragment under the existing `with:` in the pinned
+step above, at the same indentation as `paths`.
 
 ```yaml
-with:
-  path: skills
-  exclude: |
-    **/scripts/tests/fixtures/**
-  fail-on: fail
+    exclude: |
+      **/scripts/tests/fixtures/**
 ```
+
+Keep `sarif-file` and the other inputs. Use exactly one of `path` or `paths`.
 
 Each nonblank line is one CLI glob. Patterns apply relative to each directory
 in `path` or `paths` alongside that directory's `.lintlangignore` rules.
