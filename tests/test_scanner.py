@@ -555,3 +555,9 @@ class TestHealthScore:
         findings = [Finding(f"H{i}", "Test", Severity.CRITICAL, "loc", "desc", "fix") for i in range(20)]
         score = compute_health_score(findings)
         assert score >= 0
+
+
+def test_editor_bridge_declares_its_own_protocol():
+    from lintlang.scanner import EDITOR_SCAN_PROTOCOL
+
+    assert type(EDITOR_SCAN_PROTOCOL) is int and EDITOR_SCAN_PROTOCOL == 1

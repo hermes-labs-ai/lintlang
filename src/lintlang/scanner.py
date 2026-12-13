@@ -13,6 +13,11 @@ from .herm import HermResult, score_text
 from .parsers import parse_source, read_file_text
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, is_localization_reference
 
+# The VS Code bridge calls scan_file and consumes SARIF from this package.
+# Keep the protocol independent of package releases. Incompatible bridge
+# changes need a new number and a corresponding extension update.
+EDITOR_SCAN_PROTOCOL = 1
+
 # Pipeline detectors (P-series) — registered lazily to avoid circular imports
 _PIPELINE_DETECTORS_LOADED = False
 
