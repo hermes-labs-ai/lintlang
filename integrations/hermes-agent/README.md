@@ -4,14 +4,16 @@ LintLang adds a bounded `pre_verify` check for changed agent instructions and co
 
 ## Install
 
-Use Hermes Agent's [plugin installation guide](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/features/plugins.md) to install the plugin from this repository:
+Run these commands in a terminal. See [how Hermes Agent enables plugins](https://hermesagent.com/docs/user-guide/features/plugins#plugins-are-opt-in-with-a-few-exceptions).
 
 ```bash
 hermes plugins install hermes-labs-ai/lintlang/integrations/hermes-agent --enable
 hermes plugins list
 ```
 
-The plugin manifest pins LintLang 0.9.1 from PyPI. The plugin manager installs it into Hermes Agent's environment.
+The plugin requests LintLang 0.9.1 from PyPI. When Hermes asks whether to prepare that dependency, review the request and answer `y` if you approve.
+
+Check the `lintlang` row in `hermes plugins list`. In a noninteractive shell, Hermes Agent 1.0.3 can report `Installed` and leave the plugin disabled. If the row says `not enabled`, run `hermes plugins enable lintlang` in a terminal and check the list again. Start a fresh Hermes session once the plugin is enabled.
 
 ## Checks and local access
 
@@ -25,4 +27,11 @@ The hook uses the changed paths supplied by Hermes Agent. The adapter does not i
 
 The hook and scan make no model or network calls. They request no credentials, send no telemetry, and start no background jobs. Installing the plugin downloads its source and the pinned LintLang package from GitHub and PyPI.
 
-For a reported issue, run `lintlang scan <path> --fail-on fail` on the named file and review the findings. A clean scan reports the result of the static checks that ran.
+To reproduce a finding outside Hermes with [uv](https://docs.astral.sh/uv/), run the same scanner version on the reported file. Replace `path/to/AGENTS.md` with its path.
+
+```bash
+uvx --from lintlang==0.9.1 lintlang scan path/to/AGENTS.md --fail-on fail
+```
+
+
+A clean scan reports the result of the static checks that ran.
