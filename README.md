@@ -134,7 +134,7 @@ Preview an exact single-file rewrite with `lintlang scan AGENTS.md --fix --dry-r
 To save the original bytes before applying the rewrite, use `--fix --backup`.
 The source must be writable. The backup goes to `AGENTS.md.lintlang.bak` and an
 existing backup is never overwritten. On macOS and Linux the filesystem must
-support hard links to publish a complete backup. A failed backup leaves the
+support private files and either hard links or an exclusive rename that refuses an existing destination. A failed backup leaves the
 source untouched. If replacement fails after the backup succeeds, inspect both
 files before retrying.
 

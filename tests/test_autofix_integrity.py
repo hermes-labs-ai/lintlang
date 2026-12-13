@@ -1,7 +1,9 @@
 """Failure and recovery checks for the single-file automatic rewrite."""
 
+import errno
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -146,3 +148,83 @@ def test_successful_replace_does_not_unlink_reused_temporary_name(source, monkey
     write_fix(prepared)
     assert source.read_bytes() == prepared.updated
     assert reused[0].read_bytes() == b"other writer"
+
+
+@pytest.mark.skipif(sys.platform not in {"linux", "darwin"}, reason="exclusive rename platforms")
+@pytest.mark.parametrize("code", [errno.EPERM, errno.ENOTSUP])
+def test_linkless_backup_publishes_private_complete_file(source, monkeypatch, code):
+    prepared = prepare_fix(source, backup=True)
+
+    def unsupported(src, dest):
+        assert not dest.exists()
+        assert Path(src).read_bytes() == ORIGINAL
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(os, "link", unsupported)
+    write_fix(prepared, backup=True)
+    assert prepared.backup_path.read_bytes() == ORIGINAL
+    assert stat.S_IMODE(prepared.backup_path.stat().st_mode) == 0o600
+    assert source.read_bytes() == prepared.updated
+    assert sorted(source.parent.iterdir()) == [source, prepared.backup_path]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX link fallback")
+def test_linkless_backup_never_replaces_racing_writer(source, monkeypatch):
+    prepared = prepare_fix(source, backup=True)
+
+    def competing_writer(src, dest):
+        dest.write_bytes(b"competing writer")
+        raise OSError(errno.ENOTSUP, "links unsupported")
+
+    monkeypatch.setattr(os, "link", competing_writer)
+    with pytest.raises(AutoFixError, match="Cannot create backup"):
+        write_fix(prepared, backup=True)
+    assert source.read_bytes() == ORIGINAL
+    assert prepared.backup_path.read_bytes() == b"competing writer"
+    assert sorted(source.parent.iterdir()) == [source, prepared.backup_path]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX link fallback")
+def test_no_exclusive_publication_method_refuses_rewrite(source, monkeypatch):
+    prepared = prepare_fix(source, backup=True)
+
+    def unavailable(src, dest):
+        raise OSError(errno.ENOTSUP, "unsupported")
+
+    monkeypatch.setattr(os, "link", unavailable)
+    monkeypatch.setattr("lintlang.autofix._rename_exclusive", unavailable)
+    with pytest.raises(AutoFixError, match="Cannot create backup"):
+        write_fix(prepared, backup=True)
+    assert source.read_bytes() == ORIGINAL
+    assert list(source.parent.iterdir()) == [source]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX access modes")
+def test_backup_refuses_nonprivate_mode_before_writing(source, monkeypatch):
+    prepared = prepare_fix(source, backup=True)
+    fstat = os.fstat
+
+    def shared_mode(fd):
+        result = fstat(fd)
+        assert result.st_size == 0
+        return os.stat_result((result.st_mode | 0o044, *result[1:]))
+
+    monkeypatch.setattr(os, "fstat", shared_mode)
+    with pytest.raises(AutoFixError, match="private backup"):
+        write_fix(prepared, backup=True)
+    assert source.read_bytes() == ORIGINAL
+    assert list(source.parent.iterdir()) == [source]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX link fallback")
+def test_no_link_fallback_for_unrelated_io_errors(source, monkeypatch):
+    prepared = prepare_fix(source, backup=True)
+
+    def io_error(src, dest):
+        raise OSError(errno.EIO, "disk error")
+
+    monkeypatch.setattr(os, "link", io_error)
+    with pytest.raises(AutoFixError, match="disk error"):
+        write_fix(prepared, backup=True)
+    assert source.read_bytes() == ORIGINAL
+    assert list(source.parent.iterdir()) == [source]

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import difflib
+import errno
 import os
 import re
 import stat
+import sys
 import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
@@ -135,6 +137,36 @@ def prepare_fix(path: str | Path, *, backup: bool = False) -> PreparedFix:
     )
 
 
+def _rename_exclusive(source: Path, destination: Path) -> None:
+    """Publish on linkless volumes only with a native no-replace primitive."""
+    # A pre-check followed by ordinary POSIX rename would lose a racing
+    # writer's file. The stdlib exposes neither platform's exclusive flag.
+    if "\0" in str(source) or "\0" in str(destination):
+        raise OSError(errno.EINVAL, "Invalid backup path")
+    if sys.platform not in {"darwin", "linux"}:
+        raise OSError(errno.ENOTSUP, "Exclusive rename unavailable")
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        string, integer = ctypes.c_char_p, ctypes.c_int
+        if sys.platform == "darwin":
+            rename = libc.renamex_np
+            rename.argtypes = [string, string, ctypes.c_uint]
+            args = (os.fsencode(source), os.fsencode(destination), 0x00000004)  # RENAME_EXCL
+        else:
+            rename = libc.renameat2
+            rename.argtypes = [integer, string, integer, string, ctypes.c_uint]
+            # AT_FDCWD = -100, RENAME_NOREPLACE = 1.
+            args = (-100, os.fsencode(source), -100, os.fsencode(destination), 1)
+        rename.restype = integer
+    except (ImportError, AttributeError) as error:
+        raise OSError(errno.ENOTSUP, "Exclusive rename unavailable") from error
+    if rename(*args) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), destination)
+
+
 def _create_backup(prepared: PreparedFix) -> os.stat_result:
     """Publish complete, private backup bytes without clobbering a competing file."""
     temporary = None
@@ -143,17 +175,28 @@ def _create_backup(prepared: PreparedFix) -> os.stat_result:
             dir=prepared.path.parent, prefix=".lintlang-backup-", delete=False
         ) as stream:
             temporary = Path(stream.name)
+            identity = os.fstat(stream.fileno())
+            if os.name == "posix" and identity.st_mode & 0o077:
+                raise OSError(errno.EACCES, "Filesystem cannot create a private backup")
             stream.write(prepared.original)
             stream.flush()
             os.fsync(stream.fileno())
-        identity = temporary.lstat()
+        if not os.path.samestat(identity, temporary.lstat()):
+            temporary = None  # the name now belongs to another writer
+            raise AutoFixError("Backup staging file changed before publication.")
         # Windows rename refuses an existing destination, including on
         # volumes without hard links. POSIX rename would overwrite it.
         if os.name == "nt":
             os.rename(temporary, prepared.backup_path)
             temporary = None
         else:
-            os.link(temporary, prepared.backup_path)
+            try:
+                os.link(temporary, prepared.backup_path)
+            except OSError as error:
+                if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+                    raise
+                _rename_exclusive(temporary, prepared.backup_path)
+                temporary = None
         return identity
     finally:
         if temporary is not None:
