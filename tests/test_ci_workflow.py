@@ -35,7 +35,7 @@ def test_ci_checkout_credentials_are_not_available_to_repository_code():
         if step.get("uses", "").startswith("actions/checkout@")
     ]
 
-    assert len(checkout_steps) == 2
+    assert len(checkout_steps) == 3
     assert all(step.get("with", {}).get("persist-credentials") is False for step in checkout_steps)
 
 
@@ -136,3 +136,21 @@ def test_advisory_summary_distinguishes_clean_output_from_a_failed_scan(tmp_path
     assert result.returncode == 0, result.stderr
     assert "Structural findings: **0**" in summary
     assert result.stdout.strip() == "::notice title=LintLang advisory scan::Structural findings: 0."
+
+
+def test_precision_input_is_pinned_and_read_only_after_repository_tests():
+    from tests.test_differentia_corpus import CORPUS_ENV, MARKETPLACE_REVISION
+
+    steps = CI_WORKFLOW["jobs"]["test"]["steps"]
+    checkout, check = steps[-2:]
+    assert checkout["uses"] == CHECKOUT_ACTION
+    assert checkout["with"] == {
+        "repository": "anthropics/claude-plugins-official",
+        "ref": MARKETPLACE_REVISION,
+        "path": ".precision-input",
+        "persist-credentials": False,
+    }
+    assert checkout["if"] == check["if"] == "matrix.python-version == '3.12'"
+    assert "3.12" in CI_WORKFLOW["jobs"]["test"]["strategy"]["matrix"]["python-version"]
+    assert check["env"] == {CORPUS_ENV: checkout["with"]["path"]}
+    assert check["run"] == "python -m pytest -q tests/test_differentia_corpus.py"
