@@ -202,6 +202,31 @@ the same baseline and gate across all inputs and produces one report.
 lower-severity findings while still failing only on HIGH or CRITICAL with
 `fail-on: fail`. A missing input fails even in advisory mode.
 
+### Check instructions across files
+
+The Action's `orchestration` input runs the same cross-file check as
+`lintlang scan --orchestration`. It is not in any released tag yet, including
+v0.10.0. An Action without the input warns about an unexpected input and skips
+the check. Until a release includes it, set your LintLang step's `uses:` line to
+the full SHA of a commit on `main` whose [action.yml](../action.yml) lists
+`orchestration`, then give the step these inputs:
+
+```yaml
+with:
+  paths: |
+    AGENTS.md
+    CLAUDE.md
+  orchestration: "true"
+  fail-on: review
+```
+
+The check reports exact opposite directives, such as "Always ask before sending
+email" in one file and "Never ask before sending email" in another, as `O1`.
+It compares Markdown and plain-text instruction files; it does not compare YAML
+or JSON configs, or infer that differently worded actions mean the same thing.
+`O1` is a MEDIUM finding, so `fail-on: fail` reports it without failing the step,
+and `min-severity: high` or `critical` removes it.
+
 ### Exclude test fixtures from directory scans
 
 A repository may ship agent instructions alongside deliberately malformed test

@@ -43,6 +43,7 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "LINTLANG_MIN_SEVERITY": "",
         "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
         "LINTLANG_FAIL_ON": "fail",
+        "LINTLANG_ORCHESTRATION": "false",
         "LINTLANG_BASELINE": str(baseline) if baseline is not None else "",
         **extra,
     }
@@ -83,11 +84,13 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert ACTION.get("outputs") is None
 
     inputs = ACTION["inputs"]
-    assert set(inputs) == {"path", "paths", "exclude", "min-severity", "fail-on", "baseline", "python-version", "sarif-file"}
+    assert set(inputs) == {"path", "paths", "exclude", "min-severity", "fail-on", "orchestration", "baseline", "python-version", "sarif-file"}
     for name in ("path", "paths", "exclude", "min-severity"):
         assert inputs[name]["required"] is False
         assert inputs[name]["default"] == ""
     assert inputs["fail-on"]["default"] == ""
+    assert inputs["orchestration"]["required"] is False
+    assert inputs["orchestration"]["default"] == "false"
     assert inputs["baseline"]["required"] is False
     assert inputs["baseline"]["default"] == ""
     assert inputs["python-version"]["default"] == "3.12"
@@ -120,6 +123,7 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
         "LINTLANG_EXCLUDE": "${{ inputs.exclude }}",
         "LINTLANG_MIN_SEVERITY": "${{ inputs.min-severity }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
+        "LINTLANG_ORCHESTRATION": "${{ inputs.orchestration }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
         "LINTLANG_SARIF_FILE": "${{ inputs.sarif-file }}",
     }
@@ -616,3 +620,150 @@ def test_exclude_cannot_turn_an_empty_scan_into_a_pass_or_hide_an_explicit_file(
         assert report["runs"][0]["results"]
     else:
         assert "Verdict: FAIL" in blocked.stderr
+
+
+def _write_pair(folder: Path, second: str = "Never ask before sending email.", names=("AGENTS.md", "CLAUDE.md")) -> str:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, rule in zip(names, ("Always ask before sending email.", second), strict=True):
+        (folder / name).write_text(f"# Rules\n\n- {rule}\n", encoding="utf-8")
+    return "\n".join(str(folder / name) for name in names)
+
+
+def _orchestration_env(tmp_path: Path, paths: str, value: str = "true", **extra: str) -> dict[str, str]:
+    return _multi_env(tmp_path, paths, LINTLANG_ORCHESTRATION=value, LINTLANG_FAIL_ON="review", **extra)
+
+
+def _o1_count(output_format: str, tmp_path: Path, completed: subprocess.CompletedProcess[str]) -> int:
+    if output_format == "terminal":
+        return int("O1" in completed.stdout)
+    document = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+    return sum(result["ruleId"].startswith("O1") for result in document["runs"][0]["results"])
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(
+    ("value", "second", "expected_status", "expected_findings"),
+    [
+        ("true", "Never ask before sending email.", 1, 1),
+        ("true", "Always ask before sending email.", 0, 0),
+        ("false", "Never ask before sending email.", 0, 0),
+    ],
+    ids=["contradiction", "clean", "off"],
+)
+def test_action_orchestration_is_opt_in(tmp_path, output_format, value, second, expected_status, expected_findings):
+    env = _orchestration_env(tmp_path, _write_pair(tmp_path / "rules", second), value)
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == expected_status, completed.stdout + completed.stderr
+    assert _o1_count(output_format, tmp_path, completed) == expected_findings
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_orchestration_applies_to_a_single_directory_path(tmp_path, output_format):
+    _write_pair(tmp_path / "rules")
+    env = _action_env(tmp_path, "rules", LINTLANG_ORCHESTRATION="true", LINTLANG_FAIL_ON="review")
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert _o1_count(output_format, tmp_path, completed) == 1
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(
+    "value",
+    ["", "True", "yes", "1", " true", "true\n", "--fix", "true; touch PWNED", "$(touch PWNED)", "`touch PWNED`"],
+)
+def test_action_rejects_non_boolean_orchestration_before_scanning(tmp_path, output_format, value):
+    env = _orchestration_env(tmp_path, _write_pair(tmp_path / "rules"), value)
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == 1
+    assert completed.stderr.strip() == "Error: orchestration must be 'true' or 'false'."
+    assert completed.stdout == ""
+    assert not (tmp_path / "report.sarif").exists()
+    assert not (tmp_path / "PWNED").exists()
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_orchestration_keeps_spaced_and_dash_leading_paths_literal(tmp_path, output_format):
+    names = ("--allow-empty.md", "-team rules; $(touch PWNED).md")
+    _write_pair(tmp_path, names=names)
+    env = _orchestration_env(tmp_path, "\n".join(names))
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert _o1_count(output_format, tmp_path, completed) == 1
+    assert not (tmp_path / "PWNED").exists()
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize("problem", ["missing", "undecodable", "uninspected"])
+def test_action_orchestration_preserves_input_and_coverage_errors(tmp_path, output_format, problem):
+    paths = _write_pair(tmp_path / "rules", "Always ask before sending email.")
+    other = tmp_path / "other.json"
+    if problem == "undecodable":
+        other = tmp_path / "other.md"
+        other.write_bytes(b"\xff\xfe\xff")
+    elif problem == "uninspected":
+        other.write_text('{"unrelated": 1}', encoding="utf-8")
+    env = _multi_env(tmp_path, f"{paths}\n{other}", LINTLANG_ORCHESTRATION="true", LINTLANG_FAIL_ON="")
+    if problem == "uninspected":
+        env["LINTLANG_PATHS"] = str(other)
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    if output_format == "sarif" and problem != "uninspected":
+        # SARIF mode records per-file input errors in the report, not on stderr.
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        invocation = report["runs"][0]["invocations"][0]
+        assert invocation["executionSuccessful"] is False
+        assert [note["descriptor"]["id"] for note in invocation["toolExecutionNotifications"]] == ["LL_INPUT_ERROR"]
+    else:
+        assert "other." in completed.stderr
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_orchestration_scanner_error_fails_the_step(tmp_path, output_format):
+    # Simulate an unexpected failure inside the cross-file check itself.
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "sitecustomize.py").write_text(
+        "import lintlang.orchestration as module\n"
+        "def fail(*args, **kwargs):\n"
+        "    raise RuntimeError('cross-file check broke')\n"
+        "module.detect_cross_file_conflicts = fail\n",
+        encoding="utf-8",
+    )
+    env = _orchestration_env(tmp_path, _write_pair(tmp_path / "rules"))
+    env["PYTHONPATH"] = os.pathsep.join((str(broken), env["PYTHONPATH"]))
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode != 0
+    assert "cross-file check broke" in completed.stderr
+    assert not (tmp_path / "report.sarif").exists()
+
+
+def test_github_guide_orchestration_example_blocks_a_cross_file_contradiction(tmp_path):
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
+    section = guide.split("### Check instructions across files", 1)[1]
+    step = yaml.safe_load(re.search(r"```yaml\n(.*?)\n```", section, flags=re.DOTALL).group(1))
+    assert set(step["with"]) <= set(ACTION["inputs"])
+    assert "not in any released tag" in section
+    _write_pair(tmp_path)
+    env = _multi_env(
+        tmp_path,
+        step["with"]["paths"],
+        LINTLANG_ORCHESTRATION=step["with"]["orchestration"],
+        LINTLANG_FAIL_ON=step["with"]["fail-on"],
+    )
+
+    completed = _run_action("terminal", tmp_path, env)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "O1" in completed.stdout
