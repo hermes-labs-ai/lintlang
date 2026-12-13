@@ -25,6 +25,9 @@ LintLang is a local, deterministic static linter for the instructions and tool i
 uvx lintlang scan --discover .
 ```
 
+**Adding a CI check?** Read the [scan and upgrade contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
+for exit codes, inspection gaps, baselines and machine-readable reports.
+
 **Using VS Code?** [Install LintLang from the Marketplace](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
 and [connect the local CLI](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/vscode/README.md#setup)
 to check unsaved edits in a named instruction file. Run **LintLang: Scan Active Instruction File** from the Command Palette.
@@ -166,7 +169,7 @@ scans match supported extensions case-insensitively, so malformed `.JSON` and
 or [review this SKILL.md in your browser](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/ab8f631a4857836cd64589f19cac65d468114b6a/skills/lintlang/SKILL.md)
 before installing. Choose one scope.
 
-Once npm lists version 0.9.1, install the [Pi package](https://www.npmjs.com/package/@hermes-labs/lintlang-pi).
+Install the [Pi package](https://www.npmjs.com/package/@hermes-labs/lintlang-pi).
 The [v0.9.1 GitHub release](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.9.1)
 also contains the updated Git-backed skill.
 
