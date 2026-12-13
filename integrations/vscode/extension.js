@@ -11,7 +11,7 @@ const severity = {
 };
 
 function diagnostic(document, finding) {
-  // LintLang 0.9.0 reports one-based line regions without columns.
+  // LintLang 0.9.0 and 0.9.1 report one-based line regions without columns.
   const lastLine = document.lineCount - 1;
   const start = document.lineAt(Math.min(finding.startLine - 1, lastLine));
   const end = document.lineAt(Math.min(finding.endLine - 1, lastLine));
@@ -63,7 +63,7 @@ function activate(context) {
       !path.isAbsolute(pythonPath) ||
       (process.platform === "win32" && !/^[a-z]:[\\/]/i.test(pythonPath))
     ) {
-      vscode.window.showWarningMessage("Set lintlang.pythonPath in User Settings to the absolute path to CPython with LintLang 0.9.0.");
+      vscode.window.showWarningMessage("Set lintlang.pythonPath in User Settings to the absolute path to CPython with LintLang 0.9.0 or 0.9.1.");
       return;
     }
 
@@ -88,7 +88,7 @@ function activate(context) {
         vscode.window.showInformationMessage("LintLang does not recognize the active file as an agent instruction file.");
         return;
       case "runner-version":
-        vscode.window.showWarningMessage("Select a CPython environment with LintLang 0.9.0 in User Settings.");
+        vscode.window.showWarningMessage("Select a CPython environment with LintLang 0.9.0 or 0.9.1 in User Settings.");
         return;
       case "runner-error":
         vscode.window.showWarningMessage("LintLang did not complete the scan. Check the configured Python path and try again.");
