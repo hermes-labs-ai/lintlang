@@ -241,6 +241,11 @@ reviewing findings. Use one of the commands above to run the scanner.
 
 ## Put it in CI
 
+For one `SKILL.md`, [try a read-only pull request check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-one-skill).
+Compare the [original](https://github.com/hermes-labs-ai/lintlang/actions/runs/49167349610/job/151249867695)
+and [fixed](https://github.com/hermes-labs-ai/lintlang/actions/runs/49167349610/job/151249868070) runs.
+Both jobs passed. Only the original flagged the empty description on line 3.
+
 Already linting a skills directory? [Upgrade that check and test its rollback](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#upgrade-a-skills-only-check).
 
 [Build an advisory GitHub Actions workflow](https://lintlang.ai/playground#advisory-check)

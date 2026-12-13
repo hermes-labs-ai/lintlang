@@ -1,5 +1,45 @@
 # GitHub CI and Code Scanning
 
+## Check one skill
+
+To review changes to a single skill, save this as
+`.github/workflows/lintlang-advisory.yml`. Replace both occurrences of
+`skills/release-notes-drafter/SKILL.md` with the path in your repository.
+The pull request adding the workflow runs it too.
+
+```yaml
+name: LintLang advisory
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lintlang-advisory.yml'
+      - 'skills/release-notes-drafter/SKILL.md'
+
+permissions:
+  contents: read
+jobs:
+  inspect-instructions:
+    uses: hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@714d5adefc2d83f8ae8bfba66faa7d9ac20d1463
+    with:
+      path: 'skills/release-notes-drafter/SKILL.md'
+```
+
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/.github/workflows/skill-advisory.yml)
+uses LintLang 0.10.0. Check the job summary for the count and **Annotations**
+for up to five notices with line numbers. A finding leaves the job green.
+A missing input or failed scan fails the job. No Code Scanning upload is needed.
+
+[Try the original skill](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md)
+and [the revision](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md).
+Choose **Load file**, then **Run scan**. The original has an empty description
+on line 3. The revision describes when to draft release notes.
+
+Check each notice against the surrounding text. For example, H4.5 can flag
+a path in a list of supported filenames when its parent directory exists.
+Check whether the skill actually asks the agent to open that file before
+adding or renaming anything.
+
 ## Try one advisory check
 
 Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).

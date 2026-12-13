@@ -71,9 +71,11 @@ directory names such as `.git`, `node_modules`, `.venv`, and `build`, plus
 `*.egg-info` directories. Use the [directory rules](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/src/lintlang/scanner.py) in `NON_PROMPT_DIRS`
 along with `.lintlangignore` and any `--exclude` rules. Report unreadable
 subtrees and symlinked paths as outside verified coverage.
+Check which files exist in this checkout. These are possible discovery
+targets. A repository can omit any of them.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
-`agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
-`.github/copilot-instructions.md`, `*.instructions.md` under
+`agent.yaml` / `.yml` / `.json` and `.mcp.json` / `mcp.json`.
+Other examples include `.github/copilot-instructions.md`, `*.instructions.md` under
 `.github/instructions/`, `*.mdc` (Cursor rules), `.windsurfrules` and Markdown
 files ending in `.md` under `.kiro/steering/`. Include `.md` files recursively
 under `.claude/agents/` when their opening YAML front matter declares a
