@@ -156,3 +156,18 @@ def test_path_check_accepts_only_a_skill_inside_the_checkout(checkout):
         result = _run(CHECK, checkout, SKILL_PATH=path)
         assert (result.returncode, result.stdout) == (1, ""), path
         assert result.stderr.startswith("::error title=LintLang::Set path") and result.stderr.count("\n") == 1, path
+
+
+def test_published_caller_scopes_the_trigger_to_the_scanned_file():
+    example = ROOT / "examples/github-skill-advisory.yml"
+    caller = yaml.safe_load(example.read_text(encoding="utf-8"))
+    job = caller["jobs"]["inspect-instructions"]
+    assert job == {
+        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@714d5adefc2d83f8ae8bfba66faa7d9ac20d1463",
+        "with": {"path": "skills/release-notes-drafter/SKILL.md"},
+    }
+    assert caller["permissions"] == {"contents": "read"}
+    assert caller[True] == {"pull_request": {"paths": [
+        ".github/workflows/lintlang-advisory.yml", job["with"]["path"],
+    ]}}
+    assert "(../examples/github-skill-advisory.yml)" in (ROOT / "docs/github.md").read_text(encoding="utf-8")
