@@ -232,6 +232,7 @@ It compares Markdown and plain-text instruction files; it does not compare YAML
 or JSON configs, or infer that differently worded actions mean the same thing.
 `O1` is a MEDIUM finding, so `fail-on: fail` reports it without failing the step,
 and `min-severity: high` or `critical` removes it.
+`fail-on: review` also fails on any other MEDIUM or higher finding.
 
 ### Exclude test fixtures from directory scans
 
@@ -245,8 +246,9 @@ uvx --from lintlang==0.10.0 \
   --fail-on fail
 ```
 
-In GitHub Actions, insert this fragment under the existing `with:` in the pinned
-step above, at the same indentation as `paths`.
+In GitHub Actions, insert this fragment under the existing `with:` in the v0.10.0
+step under [Scan several roots together](#scan-several-roots-together), at the
+same indentation as `paths`.
 
 ```yaml
     exclude: |
