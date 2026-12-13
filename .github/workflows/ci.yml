@@ -43,6 +43,23 @@ jobs:
       - name: Self-scan samples
         run: lintlang scan samples/clean_config.yaml --format json
 
+      # Run after the repository suite so the external fixtures cannot
+      # become test modules or participate in the repository's own scan.
+      - name: Check out the precision corpus as data
+        if: matrix.python-version == '3.12'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/claude-plugins-official
+          ref: ef76a72849764334ca1b4c4c4f76d29a184bf52c
+          path: .precision-input
+          persist-credentials: false
+
+      - name: Check H1 sensitivity against the pinned corpus
+        if: matrix.python-version == '3.12'
+        env:
+          LINTLANG_DIFFERENTIA_CORPUS: .precision-input
+        run: python -m pytest -q tests/test_differentia_corpus.py
+
   action-smoke:
     runs-on: ubuntu-latest
 
