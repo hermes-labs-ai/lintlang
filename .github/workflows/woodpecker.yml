@@ -51,7 +51,7 @@ jobs:
           docker build --tag lintlang-woodpecker:ci integrations/woodpecker
           docker run --rm --read-only --network none --entrypoint lintlang lintlang-woodpecker:ci --version |
             grep --fixed-strings --line-regexp 'lintlang 0.10.0'
-          sed 's|ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.1@sha256:5097ffef3f0bd94c2b8b8207cbec73c12db24f0d379496d4fa0bd71bdc201887|lintlang-woodpecker:ci|' \
+          sed 's|ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153|lintlang-woodpecker:ci|' \
             "$temp/catalog-example.yml" > "$temp/pipeline.yml"
 
           mkdir -p "$temp"/{pass,review/docs,fail,empty}

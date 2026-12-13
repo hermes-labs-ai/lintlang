@@ -611,7 +611,7 @@ workflow, artifact handoff, least-privilege permissions, and fork restrictions.
 
 The [Woodpecker plugin catalog](https://woodpecker-ci.org/plugins/lintlang)
 lists LintLang. Run the released
-`ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.0` image with Woodpecker's
+`ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153` image with Woodpecker's
 Docker backend on Linux amd64 or arm64. The step discovers supported files
 in the checkout, reports findings in the job log, and exits nonzero on
 `REVIEW`, `FAIL`, or a scan error. See the

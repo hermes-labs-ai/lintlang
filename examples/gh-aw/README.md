@@ -3,7 +3,7 @@
 Import the shared LintLang component into a
 [GitHub Agentic Workflow](https://github.github.com/gh-aw/reference/imports/)
 to scan the checked-out repository before the agent starts. The component
-uses the released LintLang 0.9.1 Action at an exact commit. The scan is
+uses the released LintLang 0.10.0 Action at an exact commit. The scan is
 local and deterministic; it makes no model calls. Installing the Action's
 Python dependencies requires package-network access.
 
@@ -11,7 +11,7 @@ Add this to your workflow's existing frontmatter:
 
 ```yaml
 imports:
-  - uses: hermes-labs-ai/lintlang/.github/workflows/shared/lintlang.md@100b2e17eec170b7f117da789d3486bca292e66e
+  - uses: hermes-labs-ai/lintlang/.github/workflows/shared/lintlang.md@4001a68993564612e7a45c1687d27c571ec5ac94
     with:
       path: AGENTS.md
       fail-on: fail
@@ -19,7 +19,7 @@ imports:
 
 Run `gh aw compile <your-workflow>`. If safe update mode flags the new
 Action, review the generated `uses:` line against the
-[pinned component](https://github.com/hermes-labs-ai/lintlang/blob/100b2e17eec170b7f117da789d3486bca292e66e/.github/workflows/shared/lintlang.md)
+[pinned component](https://github.com/hermes-labs-ai/lintlang/blob/4001a68993564612e7a45c1687d27c571ec5ac94/.github/workflows/shared/lintlang.md)
 and follow your repository's approval process.
 Commit the generated `.lock.yml` and
 `.github/aw/imports/` cache together with the workflow. gh-aw records the
@@ -45,7 +45,7 @@ an agent:
 
 ```sh
 python3 -m venv .venv-lintlang
-.venv-lintlang/bin/python -m pip install 'lintlang==0.9.1'
+.venv-lintlang/bin/python -m pip install 'lintlang==0.10.0'
 .venv-lintlang/bin/lintlang scan AGENTS.md --fail-on fail
 ```
 

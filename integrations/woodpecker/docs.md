@@ -17,7 +17,7 @@ locally without model calls and does not edit the checkout.
 ```yaml
 steps:
   - name: lint-agent-instructions
-    image: ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.1@sha256:5097ffef3f0bd94c2b8b8207cbec73c12db24f0d379496d4fa0bd71bdc201887
+    image: ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153
     when:
       - event: [push, pull_request]
 ```

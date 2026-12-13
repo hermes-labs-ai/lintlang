@@ -50,3 +50,16 @@ def test_codespaces_configuration_uses_the_published_feature_example():
 
     for key in ("features", "image", "remoteUser"):
         assert codespaces[key] == example[key]
+
+
+def test_woodpecker_instructions_match_the_verified_catalog_image():
+    import re
+
+    image = re.compile(r"ghcr\.io/hermes-labs-ai/lintlang-woodpecker:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}\b")
+    catalog = (ROOT / "integrations/woodpecker/docs.md").read_text(encoding="utf-8")
+    published, = image.findall(catalog)
+    # The publishing workflow tests this exact example by substituting the
+    # newly built image. The catalog can lag a newer core or image build.
+    for path in (".github/workflows/woodpecker.yml", "llms.txt", "llms-full.txt"):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        assert image.findall(text) == [published], path

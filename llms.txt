@@ -71,7 +71,7 @@ Key success condition:
 
 ## Woodpecker CI plugin catalog
 
-- [LintLang in the Woodpecker plugin catalog](https://woodpecker-ci.org/plugins/lintlang). Run `ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.9.0` with the Docker backend on Linux amd64 or arm64. See the [pipeline step](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/woodpecker/docs.md).
+- [LintLang in the Woodpecker plugin catalog](https://woodpecker-ci.org/plugins/lintlang). Run `ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153` with the Docker backend on Linux amd64 or arm64. See the [pipeline step](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/woodpecker/docs.md).
 
 ## MegaLinter native beta and SARIF
 
