@@ -2,10 +2,14 @@
 
 import json
 import os
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
+
+from tests.shell_helpers import bash
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CI_WORKFLOW = yaml.safe_load(
@@ -87,11 +91,11 @@ def _run_advisory_summary(tmp_path, outcome, results=None):
         report.write_text(json.dumps({"runs": [run]}), encoding="utf-8")
     script = LINTLANG_ADVISORY_WORKFLOW["jobs"]["inspect-instructions"]["steps"][-1]["run"]
     result = subprocess.run(
-        ["bash", "-c", script],
-        env=dict(os.environ, SCAN_OUTCOME=outcome, SCAN_REPORT=str(report), GITHUB_STEP_SUMMARY=str(summary)),
+        [bash(), "-c", f"python3() {{ {shlex.quote(Path(sys.executable).as_posix())} \"$@\"; }}\n" + script],
+        env=dict(os.environ, PYTHONUTF8="1", SCAN_OUTCOME=outcome, SCAN_REPORT=str(report), GITHUB_STEP_SUMMARY=str(summary)),
         check=False,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         timeout=10,
     )
     return result, summary.read_text(encoding="utf-8") if summary.is_file() else ""

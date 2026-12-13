@@ -1,0 +1,14 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "old_lookup",
+        "description": "Compatibility alias for search_records_v2."
+      },
+      {
+        "name": "search_records",
+        "description": "Search records by identifier."
+      }
+    ]
+  }
+}

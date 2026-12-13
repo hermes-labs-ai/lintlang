@@ -518,13 +518,7 @@ class TestCLI:
         assert "Error:" not in capsys.readouterr().err
 
     def test_python_scan_with_only_python_excluded_patterns_warns(self, tmp_path, capsys):
-        """scan_python_file() never runs H1/H3/H7 against extracted prompts —
-        they reason over a declared config schema that AST extraction from
-        .py source does not produce. Requesting --patterns H1 against a .py
-        file therefore always scores zero structural findings, which would
-        otherwise look identical to a genuinely clean PASS to a CI gate using
-        --fail-on. The CLI must warn instead of staying silent.
-        """
+        """A file with only a threshold gives H1 no tool definition to check."""
         python_file = tmp_path / "pipeline.py"
         python_file.write_text("CONFIDENCE_THRESHOLD = 0.75\n")
 
@@ -831,7 +825,7 @@ class TestRepositoryDiscovery:
 
         assert main(["scan", "--discover", ".", "--format", "json"]) == 0
         discovered = json.loads(capsys.readouterr().out)
-        assert [row["file"] for row in discovered] == steering
+        assert [row["file"] for row in discovered] == [str(Path(name)) for name in steering]
 
         assert main(["scan", *steering, "--format", "json"]) == 0
         assert json.loads(capsys.readouterr().out) == discovered
@@ -878,7 +872,7 @@ class TestRepositoryDiscovery:
         ]) == 0
         captured = capsys.readouterr()
         discovered = json.loads(captured.out)
-        assert [row["file"] for row in discovered] == selected
+        assert [row["file"] for row in discovered] == [str(Path(name)) for name in selected]
         assert read_paths == selected
         assert "symlink.md: it is a symlink" in captured.err
         assert "excluded-link.md" not in captured.err
@@ -893,7 +887,7 @@ class TestRepositoryDiscovery:
         monkeypatch.chdir(fixture)
 
         assert main(["scan", "--discover", root, "--format", "json"]) == 0
-        assert [row["file"] for row in json.loads(capsys.readouterr().out)] == ["team/reviewer.md"]
+        assert [row["file"] for row in json.loads(capsys.readouterr().out)] == [str(Path("team/reviewer.md"))]
 
     @pytest.mark.parametrize("direct_name", ["reviewer.md", "AGENTS.md"])
     def test_claude_agent_discovery_preserves_direct_child_metadata_across_cwd(
@@ -922,7 +916,7 @@ class TestRepositoryDiscovery:
         monkeypatch.chdir(agents)
         assert main(["scan", "--discover", ".", "--format", "json"]) == 0
         from_agents = json.loads(capsys.readouterr().out)
-        assert [row["file"] for row in from_agents] == [direct_name, "team/reviewer.md"]
+        assert [row["file"] for row in from_agents] == [direct_name, str(Path("team/reviewer.md"))]
         for original, relative in zip(from_root, from_agents, strict=True):
             assert relative == {**original, "file": relative["file"]}
 

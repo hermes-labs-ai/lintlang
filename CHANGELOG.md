@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Baseline scans reject conflicting interpretations of one file through
+  different aliases. Explicit aliases no longer suppress discovery of a
+  distinct interpretation. Bare `SKILL.md` paths receive directory-name checks.
+- Directory walks skip nested Windows junctions while preserving explicitly
+  named junction roots.
+- Automatic rewrites respect read-only inputs and publish complete backups
+  without overwriting an existing backup. On POSIX, backup creation uses
+  owner-only permissions and requires hard links or a supported exclusive rename.
+
+- H4 recognizes additional instructions to carry state between requests. H6
+  recognizes qualified output requests such as “Produce a single JSON object.”
+  Both distinguish common example and prohibition lists from direct instructions.
+- H7 matches parallel function and custom calls to their responses. The scanner
+  no longer interprets those calls as tool definitions.
+- Repository scans report traversal failures and reject ambiguous virtual
+  filenames. Structured input parsing preserves quoted text in commented JSON
+  and reports invalid Unicode escapes. Scans of Markdown rule files preserve
+  colon-delimited prose.
+- Legacy `.windsurfrules` files participate in local discovery. File and
+  directory scans accept mixed-case extensions.
+
 ## [0.9.1] - 2026-12-13
 
 ### Fixed

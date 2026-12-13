@@ -1,0 +1,9 @@
+[
+  {"role": "user", "content": "Check today's local weather and time."},
+  {"role": "assistant", "content": null, "tool_calls": [
+    {"id": "weather", "type": "function", "function": {"name": "get_weather", "arguments": "{}"}},
+    {"id": "time", "type": "custom", "custom": {"name": "get_time", "input": "local"}}
+  ]},
+  {"role": "tool", "tool_call_id": "time", "content": "10 am"},
+  {"role": "tool", "tool_call_id": "weather", "content": "Sunny"}
+]

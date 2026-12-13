@@ -87,19 +87,28 @@ def repository_artifact_uri(
             str(source_base) if source_base is not None else None,
         )
     else:
-        root_path = Path(repository_root).resolve(strict=False)
-        base_path = Path(source_base).resolve(strict=False) if source_base is not None else root_path
-        source_path = Path(source)
-        if not source_path.is_absolute():
-            source_path = base_path / source_path
-        source_path = source_path.resolve(strict=False)
+        try:
+            root_path = Path(repository_root).resolve(strict=False)
+            base_path = Path(source_base).resolve(strict=False) if source_base is not None else root_path
+            source_path = Path(source)
+            if not source_path.is_absolute():
+                source_path = base_path / source_path
+            source_path = source_path.resolve(strict=False)
+        except (OSError, RuntimeError, ValueError) as error:
+            # Path.resolve can raise RuntimeError on a symlink loop before
+            # Python 3.13. Keep private paths out of execution notifications.
+            raise SarifLocationError("SARIF sources must have resolvable paths") from error
         try:
             relative = source_path.relative_to(root_path).as_posix()
         except ValueError as error:
             raise SarifLocationError("SARIF sources must be inside the repository root") from error
     if not relative or relative == ".":
         raise SarifLocationError("SARIF sources must identify a file inside the repository root")
-    return quote(relative, safe="/-._~")
+    try:
+        return quote(relative, safe="/-._~")
+    except UnicodeEncodeError as error:
+        # A replacement character would identify a different source file.
+        raise SarifLocationError("SARIF sources must have UTF-8 encodable paths") from error
 
 
 def _message(finding: Finding, show_suggestions: bool) -> str:
@@ -197,6 +206,7 @@ def format_sarif(
     rules: dict[str, dict[str, object]] = {}
     sarif_results: list[tuple[tuple[object, ...], dict[str, object]]] = []
     errors: list[str] = []
+    partial_inspection = False
 
     for path, scan_result in results.items():
         if scan_result.input_error is not None:
@@ -211,6 +221,10 @@ def format_sarif(
         except SarifLocationError as error:
             errors.append(str(error))
             continue
+        # Notes cover unread content, even in an otherwise skipped manifest.
+        # A routine skip (for example test code) does not itself imply a gap.
+        if scan_result.notes:
+            partial_inspection = True
         for finding in scan_result.structural_findings:
             candidate_rule = _rule(finding)
             existing_rule = rules.get(finding.code)
@@ -234,15 +248,24 @@ def format_sarif(
         errors.append("No files were successfully scanned")
 
     invocation: dict[str, object] = {"executionSuccessful": not errors}
-    if errors:
-        invocation["toolExecutionNotifications"] = [
-            {
-                "descriptor": {"id": "LL_INPUT_ERROR"},
-                "level": "error",
-                "message": {"text": error},
-            }
-            for error in sorted(errors)
-        ]
+    notifications = [
+        {
+            "descriptor": {"id": "LL_INPUT_ERROR"},
+            "level": "error",
+            "message": {"text": error},
+        }
+        for error in sorted(errors)
+    ]
+    if partial_inspection:
+        # Notes can include source-derived names and paths. Emit one fixed
+        # warning for the run, separate from failures and lint findings.
+        notifications.append({
+            "descriptor": {"id": "LL_PARTIAL_INSPECTION"},
+            "level": "warning",
+            "message": {"text": "Some content could not be inspected. See not_inspected in the JSON report for details."},
+        })
+    if notifications:
+        invocation["toolExecutionNotifications"] = notifications
 
     document = {
         "$schema": SARIF_SCHEMA_URI,

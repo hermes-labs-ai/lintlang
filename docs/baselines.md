@@ -38,6 +38,12 @@ files cannot. The destination's parent directory must already exist. Omit
 `--fail-on` and `--fail-under` for the initial inventory: those gates can make a
 completed inventory return nonzero because of findings or quality scores.
 
+When scanning standard input, choose a `--stdin-filename` distinct from the
+baseline and every disk input in that invocation. A collision stops the scan.
+If a temporary file cannot be removed after creation, the command exits
+nonzero and reports that the baseline was written. Inspect that file before
+retrying.
+
 ## Apply it locally
 
 After review, commit the baseline with the gate configuration:
@@ -148,7 +154,11 @@ in diagnostic locations are normalized to the repository-relative path; line
 information encoded in the location remains part of the identity.
 
 Additional occurrences beyond the recorded count remain visible. Repeating the
-same file through multiple CLI paths does not enlarge its allowance. HERM
+same file through multiple CLI paths does not enlarge its allowance. A filename
+can change how the scanner interprets the file. If aliases produce different
+coverage, scores or findings, the CLI reports a baseline error and writes no
+baseline. Scan each interpretation separately or use one consistent filename.
+HERM
 scores, quality thresholds, and source input errors are unchanged. Terminal and
 Markdown reports state that their verdict covers remaining findings; JSON adds
 `baseline.suppressed` to each scanned result.

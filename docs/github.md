@@ -107,6 +107,8 @@ Without `--path`, the initializer chooses the first existing candidate in this
 order: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
 `.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`,
 `SKILL.md`, `.mcp.json`, `mcp.json`.
+Use local discovery for `.windsurfrules`. The generated workflow pins an older
+Action that can mistake colon-delimited rule text for a YAML mapping.
 It selects one target; it does not combine all detected instruction surfaces.
 
 Use `--path` when more than one candidate exists or when your repository uses a
@@ -183,7 +185,11 @@ lintlang init --github --path AGENTS.md --force
 
 `--force` replaces that workflow's content; it does not merge custom jobs or
 preserve edits. Other workflow files are not changed. Keep the old version in Git
-so a deliberate replacement remains reviewable.
+so a deliberate replacement remains reviewable. Initialization refuses symlinks
+and Windows junctions in the workflow path. A forced update requires a writable
+file and replaces it after staging the new content. It preserves ordinary
+permission bits. The new file may have different ownership, ACLs or extended
+attributes. Avoid editing the workflow concurrently.
 
 ## Findings, thresholds, and input errors
 
@@ -204,6 +210,10 @@ see [exit behavior](../llms-full.txt#verdicts-and-exit-behavior).
 Missing, unreadable, malformed, or otherwise uninspectable requested inputs stay
 on the fatal `ERROR` channel, regardless of the verdict threshold. Another valid
 input cannot mask such an error. Invalid command arguments are also nonzero.
+When the same path is selected more than once, an input error takes priority
+over a successful read, and an inspection takes priority over a directory
+skip. For example, naming a Python test file explicitly still scans it when
+its parent directory is also selected.
 
 A file swept in by scanning a directory (or by `--discover`) that cannot be
 parsed is reported as an `ERROR` result on that file only; the rest of the scan

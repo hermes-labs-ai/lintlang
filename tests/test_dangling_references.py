@@ -190,13 +190,27 @@ def test_a_very_long_reference_is_not_resolved_component_by_component(tmp_path):
 
 def test_a_reference_through_a_symlink_loop_does_not_crash_the_scan(tmp_path):
     repo = escape_repo(tmp_path.resolve())
-    (repo / "src" / "loop").symlink_to(repo / "src" / "loop")
+    (repo / "src" / "loop").symlink_to(repo / "src" / "loop", target_is_directory=True)
     doc = write(repo / "AGENTS.md", "See `src/loop/x.ts`.\n")
     # Path.exists() returns False on a loop, and Path.resolve() may suppress
     # it. The scan must still skip the unresolvable reference.
     result = scan_file(doc)
     assert result.input_error is None
     assert [f for f in result.structural_findings if f.code == "H4.5"] == []
+
+
+def test_strict_resolution_failure_does_not_report_a_reference(tmp_path, monkeypatch):
+    repo = escape_repo(tmp_path.resolve())
+    doc = write(repo / "AGENTS.md", "See `src/loop/x.ts`.\n")
+    original_resolve = Path.resolve
+
+    def resolve(self, *args, **kwargs):
+        if self.name == "x.ts" and kwargs.get("strict"):
+            raise OSError("unresolvable symbolic link")
+        return original_resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    assert h45(doc) == []
 
 
 # ---------------------------------------------------------------------------

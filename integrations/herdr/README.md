@@ -6,11 +6,14 @@ point to instruction changes you can review before an agent reads the file.
 ## Install
 
 Requires Herdr 0.9.5 or later on macOS or Linux, Git, and Python 3.10 or later.
-Install LintLang 0.9.0 on the Herdr server's `PATH` first. The example uses
+Install the scanner on the Herdr server's `PATH` first. The popup accepts stable
+three-part versions from `0.9.0` through `1.x`. It rejects prereleases, local
+build identifiers and other major versions before sending the document.
+The install example pins one release for reproducibility and uses
 [`uv`](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install 'lintlang==0.9.0'
+uv tool install 'lintlang==0.9.1'
 herdr plugin install hermes-labs-ai/lintlang/integrations/herdr
 ```
 

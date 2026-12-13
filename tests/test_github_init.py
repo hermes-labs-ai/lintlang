@@ -87,9 +87,9 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert sarif_upload["with"]["sarif_file"] == preserve["with"]["path"]
     assert f"lintlang@{LINTLANG_V091_SHA} # v0.9.1" in text
     out = capsys.readouterr().out
-    assert "Created: .github/workflows/lintlang.yml" in out
-    assert "Review before committing: .github/workflows/lintlang.yml" in out
-    assert "Next: git status --short -- .github/workflows/lintlang.yml" in out
+    assert f"Created: {Path('.github/workflows/lintlang.yml')}" in out
+    assert f"Review before committing: {Path('.github/workflows/lintlang.yml')}" in out
+    assert f"Next: git status --short -- {Path('.github/workflows/lintlang.yml')}" in out
 
 
 def test_init_github_advisory_creates_a_read_only_pr_workflow(tmp_path, monkeypatch, capsys):
@@ -280,7 +280,7 @@ def test_init_github_candidate_order_covers_the_recognized_primitive():
         "mcp.json",
     ]
     assert {candidate.as_posix() for candidate in DEFAULT_INPUT_ORDER} == (
-        set(RECOGNIZED_INSTRUCTION_BASENAMES)
+        (set(RECOGNIZED_INSTRUCTION_BASENAMES) - {".windsurfrules"})
         | set(RECOGNIZED_INSTRUCTION_RELATIVE_PATHS)
         | set(RECOGNIZED_INSTRUCTION_DIRECTORIES)
     )
@@ -337,3 +337,11 @@ def test_init_github_explicit_path_still_overrides_recognized_defaults(tmp_path,
 
     text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
     assert 'path: "config/agent.yaml"' in text
+
+
+def test_legacy_rule_is_not_automatically_sent_to_older_action(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".windsurfrules").write_text("Policy: Always run tests.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "--github"]) == 1
+    assert not (tmp_path / ".github/workflows/lintlang.yml").exists()

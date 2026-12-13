@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import venv
@@ -12,6 +13,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.shell_helpers import bash
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ACTION = yaml.safe_load((REPO_ROOT / "action.yml").read_text(encoding="utf-8"))
@@ -22,8 +25,8 @@ def _scan_python(tmp_path: Path) -> Path:
     # pytest was launched without an installed package. CI smoke tests install it.
     command = tmp_path / "action python"
     command.write_text(
-        f'#!/usr/bin/env bash\n[ "$1" = "-I" ] || exit 2\nshift\nexec "{sys.executable}" "$@"\n',
-        encoding="utf-8",
+        f'#!/usr/bin/env bash\n[ "$1" = "-I" ] || exit 2\nshift\nexec {shlex.quote(Path(sys.executable).as_posix())} "$@"\n',
+        encoding="utf-8", newline="\n",
     )
     command.chmod(0o755)
     return command
@@ -32,7 +35,7 @@ def _scan_python(tmp_path: Path) -> Path:
 def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None, **extra: str) -> dict[str, str]:
     return {
         **os.environ,
-        "LINTLANG_PYTHON": str(_scan_python(tmp_path)),
+        "LINTLANG_PYTHON": _scan_python(tmp_path).as_posix(),
         "PYTHONPATH": str(REPO_ROOT / "src"),
         "LINTLANG_PATH": str(source),
         "LINTLANG_PATHS": "",
@@ -50,10 +53,10 @@ def _run_action(output_format: str, tmp_path: Path, env: dict[str, str], cwd: Pa
     if output_format == "terminal":
         env = {**env, "LINTLANG_SARIF_FILE": ""}
     return subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", scan["run"]],
+        [bash(), "-e", "-o", "pipefail", "-c", scan["run"]],
         cwd=tmp_path if cwd is None else cwd,
         env=env,
-        text=True,
+        text=True, encoding="utf-8",
         capture_output=True,
         check=False,
     )
@@ -64,7 +67,7 @@ def _create_baseline(source: Path, baseline: Path, tmp_path: Path) -> bytes:
         [sys.executable, "-m", "lintlang", "scan", str(source), "--write-baseline", str(baseline)],
         cwd=tmp_path,
         env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
-        text=True,
+        text=True, encoding="utf-8",
         capture_output=True,
         check=False,
     )
@@ -158,8 +161,8 @@ def test_install_reports_site_package_settings_before_creating_a_venv(tmp_path, 
     })
 
     completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", ACTION["runs"]["steps"][1]["run"]],
-        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+        [bash(), "-e", "-o", "pipefail", "-c", ACTION["runs"]["steps"][1]["run"]],
+        cwd=tmp_path, env=env, text=True, encoding="utf-8", capture_output=True, check=False,
     )
 
     assert completed.returncode == 1

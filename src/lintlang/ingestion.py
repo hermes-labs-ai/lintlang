@@ -210,7 +210,11 @@ class _Walker:
             for index, member in enumerate(value):
                 member_path = f"{path}[{index}]"
                 if not isinstance(member, dict):
-                    continue  # a list of tool NAMES (allowlist) carries no language
+                    # A list of names is an allowlist. Other entries are
+                    # unreadable, even when a sibling prompt was inspected.
+                    if not isinstance(member, str) or not member.strip():
+                        self.found.dropped.append(member_path)
+                    continue
                 if any(isinstance(member.get(k), list) for k in ("functionDeclarations", "function_declarations")):
                     self.walk(member, member_path, owner)
                     continue
@@ -221,18 +225,32 @@ class _Walker:
                         self.container(member["tools"], f"{member_path}.tools", member.get("name", owner), at_root=True)
                 elif named:
                     self.found.unclaimed.append(member_path)
-                elif "type" in member and len(member) <= 3:
+                elif (
+                    isinstance(member.get("type"), str)
+                    and member["type"].strip() not in {"", "function", "custom"}
+                    and len(member) <= 3
+                ):
                     continue  # built-in tool reference such as {"type": "web_search"}
                 else:
                     self.found.dropped.append(member_path)
         elif isinstance(value, dict):
-            qualifying = {k: v for k, v in value.items() if _qualifies_as_keyed_tool(v)}
-            if not qualifying:
+            qualifying = {k for k, v in value.items() if _qualifies_as_keyed_tool(v)}
+            leaves = {
+                k for k, v in value.items()
+                if isinstance(v, dict) and len(v) == 1 and _description_of(v)
+            }
+            if not qualifying and len(leaves) != len(value):
+                # This may be a grouping map. Never switch off generic
+                # traversal, or mask unread siblings by claiming a lone
+                # description in an otherwise ambiguous registry.
                 self.walk(value, path, owner)
+                for key in value:
+                    if key in leaves:
+                        self.found.dropped.append(f"{path}.{key}")
                 return
             for key, member in value.items():
                 member_path = f"{path}.{key}"
-                if key in qualifying:
+                if key in qualifying or key in leaves:
                     self.claim(member, member_path, path, owner, fallback_name=str(key))
                 elif isinstance(member, dict):
                     self.found.dropped.append(member_path)
@@ -273,6 +291,10 @@ class _Walker:
 
         for key, value in node.items():
             child = f"{path}.{key}" if path else str(key)
+            # Assistant calls wrap a name and arguments in the same envelope
+            # as a declaration. Their missing descriptions are not H1 defects.
+            if key == "tool_calls" and node.get("role") == "assistant" and isinstance(value, list):
+                continue
             if key in _NEVER_CLAIMED_KEYS:
                 continue
             if key in _TOOL_CONTAINER_KEYS:

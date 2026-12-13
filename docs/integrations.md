@@ -25,7 +25,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub, and LintLang 0.9.0 on the agent's command PATH | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
-| Herdr | Open an audit popup in a Git checkout | Herdr 0.9.5 and LintLang 0.9.0 on the server's PATH | Advisory findings for root `AGENTS.md` | [Herdr plugin](../integrations/herdr/README.md) |
+| Herdr | Open an audit popup in a Git checkout | Herdr 0.9.5 and a [compatible scanner](../integrations/herdr/README.md) on the server's PATH | Advisory findings for root `AGENTS.md` | [Herdr plugin](../integrations/herdr/README.md) |
 | Hermes Agent | First coding-turn `pre_verify` attempt | Hermes Agent 0.23.6 or a compatible later host | One continuation for eligible FAIL/ERROR inputs | [Hermes Agent setup](#hermes-agent) |
 | MegaLinter | Existing MegaLinter run | External descriptor and `AI_LINTLANG` enabled | FAIL blocks; REVIEW is advisory | [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) |
 
@@ -97,7 +97,7 @@ pre-commit run lintlang --all-files
 
 The hook natively selects pre-commit's own changed-file list, filtered to a
 conservative `files:` regex that matches only recognized agent-instruction
-paths: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or `SKILL.md` at any depth;
+paths: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, or `.windsurfrules` at any depth;
 `agent.yaml`/`.yml`/`.json`; `.mcp.json` or `mcp.json`;
 `.github/copilot-instructions.md`;
 `*.instructions.md` under `.github/instructions/`; and `*.mdc` (Cursor
@@ -191,7 +191,7 @@ verification, and removal; scanning a host's Markdown instruction file requires
 none of these plugins.
 
 - Install the VS Code extension from the Marketplace or run
-  `code --install-extension hermes-labs-ai.lintlang`. Install LintLang 0.9.0
+  `code --install-extension hermes-labs-ai.lintlang`. Use extension 0.9.4 for editor protocol 1. Install the CLI
   in a CPython 3.10+ environment and set `lintlang.pythonPath` in User Settings.
   In a trusted local workspace, run **LintLang: Scan Active Instruction File**.
   [Marketplace listing](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang) · [VS Code setup](../integrations/vscode/README.md#setup)
@@ -221,13 +221,13 @@ exposes that portable audit skill on request. The
 [GitHub Copilot CLI plugin](../integrations/copilot-cli/README.md) provides an
 on-demand `lintlang-audit` skill for a named file. The
 [Pi skill](#pi) installs from this repository as a Git package. The
-[Gemini extension](gemini-cli-extension.md) runs the bundled LintLang 0.9.0
+[Gemini extension](gemini-cli-extension.md) runs its bundled LintLang
 scanner in an isolated uv environment. The verified Gemini CLI 0.72.0 setup
 [shows a skill-name mismatch and clears it after correction](gemini-cli-extension.md#try-a-finding-and-repair).
 
 The [OpenCode guide](../integrations/opencode/README.md) covers both the V2.4.5
-server plugin and the V1.18.27 legacy adapter. Use the [pinned V2 installer](https://lintlang.ai/integrations/opencode#install-the-opencode-v2-lintlang-plugin)
-with LintLang 0.9.0 on the server's PATH. In a scratch project, use direct
+server plugin and the V1.18.27 legacy adapter. Follow the scanner requirements for your installed adapter. Older pinned
+installers may require exactly LintLang 0.9.0 on the server's PATH. In a scratch project, use direct
 `write` with an absolute path to create `ticket-lookup/SKILL.md` with a different
 frontmatter name. The tool result shows `H1.9`. Use direct `edit` at the same
 path to match the name to `ticket-lookup` and confirm the guidance clears.

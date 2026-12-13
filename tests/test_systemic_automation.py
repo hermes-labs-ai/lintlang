@@ -294,3 +294,16 @@ def test_version_sync_updates_versions_of_record_without_touching_other_fields()
     assert 'version = "1.2.3"' in pyproject
     assert '"version": "0.8.4"' in metadata
     assert "/lintlang/0.8.4/" in metadata
+
+
+def test_core_sync_preserves_other_packages_and_host_contracts():
+    sync = load_sync_script()
+    text = "Install lintlang==0.9.1 with PyYAML==6.0.3. Keep the `==0.9.1` pin."
+    assert sync.synchronized_release_surface(Path("integrations/herdr/README.md"), text, "0.10.0") == (
+        "Install lintlang==0.10.0 with PyYAML==6.0.3. Keep the `==0.10.0` pin."
+    )
+    for path in ("package.json", "integrations/vscode/package.json", "integrations/opencode/v2/index.js"):
+        assert Path(path) not in sync.CURRENT_PIN_FILES | sync.JSON_VERSION_FILES
+    assert sync.synchronized_release_surface(
+        Path("integrations/opencode/README.md"), "Stable from `0.9.0` through `1.x`.", "0.10.0"
+    ) == "Stable from `0.9.0` through `1.x`."

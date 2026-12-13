@@ -344,7 +344,7 @@ def _sync_gitlab_pins(root: Path, version: str) -> tuple[list[str], str, str]:
 def test_release_sync_moves_component_and_example_pins_together_for_a_stable_release(tmp_path):
     changed, default, example = _sync_gitlab_pins(tmp_path, "1.2.3")
 
-    assert changed == [relative.as_posix() for relative in GITLAB_PIN_FILES]
+    assert changed == [str(relative) for relative in GITLAB_PIN_FILES]
     assert default == "1.2.3"
     assert "python -m pip install lintlang==1.2.3" in example
 

@@ -11,7 +11,7 @@ Only exact, documented instruction surfaces:
 
 * root-or-nested basenames: ``AGENTS.md``, ``CLAUDE.md``, ``GEMINI.md``,
   ``SKILL.md``, ``agent.yaml``, ``agent.yml``, ``agent.json``,
-  ``.mcp.json``, ``mcp.json``
+  ``.mcp.json``, ``mcp.json``, ``.windsurfrules``
 * the two-segment layout ``.github/copilot-instructions.md``
 * ``*.instructions.md`` files directly or indirectly under a
   ``.github/instructions`` directory — the spelling the vendor documents for
@@ -48,7 +48,7 @@ extension, wherever in the tree they are kept. Other editor and host
 layouts may require content inspection. Repository discovery checks Claude
 Code Markdown under ``.claude/agents`` for subagent front matter. The path-only
 predicate and other consumers keep their existing recognized set.
-``.windsurfrules`` remains outside discovery.
+The legacy ``.windsurfrules`` filename matches exactly at any depth.
 """
 
 from __future__ import annotations
@@ -57,8 +57,8 @@ import os
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
-from .parsers import YamlIntegerLimitError, has_claude_agent_front_matter, read_file_text
-from .scanner import NON_PROMPT_DIRS
+from .parsers import UnpairedSurrogateError, YamlIntegerLimitError, has_claude_agent_front_matter, read_file_text
+from .scanner import NON_PROMPT_DIRS, _walk_symlink
 
 __all__ = [
     "RECOGNIZED_INSTRUCTION_BASENAMES",
@@ -83,6 +83,7 @@ RECOGNIZED_INSTRUCTION_BASENAMES = frozenset(
         "agent.json",
         ".mcp.json",
         "mcp.json",
+        ".windsurfrules",
     }
 )
 
@@ -183,8 +184,8 @@ def _should_scan_claude_agent_candidate(path: Path) -> bool:
         return False
     try:
         return has_claude_agent_front_matter(read_file_text(path))
-    except (OSError, UnicodeError, YamlIntegerLimitError):
-        # Let the scanner report unreadable text and parser limits through its input-error path.
+    except (OSError, UnicodeError, YamlIntegerLimitError, UnpairedSurrogateError):
+        # Let the scanner report decoding errors and parser limits through its input-error path.
         return True
 
 
@@ -193,17 +194,20 @@ def discover_instruction_files(
     *,
     skipped_symlinks: list[Path] | None = None,
     is_excluded: Callable[[Path], bool] | None = None,
+    is_excluded_dir: Callable[[Path], bool] | None = None,
+    onerror: Callable[[OSError], None] | None = None,
 ) -> list[Path]:
     """Return every recognized instruction file under ``root``, sorted.
 
     Traversal reuses :data:`lintlang.scanner.NON_PROMPT_DIRS` pruning (caches,
-    vendored dependencies, ``.git``, build output) and never follows symlinked
-    directories or scans symlinked files, so discovery cannot escape the tree
+    vendored dependencies, ``.git``, build output) and skips directory symlinks,
+    nested Windows junctions and symlinked files, so discovery cannot escape the tree
     or report the same document twice — the same rule
     :func:`lintlang.scanner.scan_directory` applies to a directory scan. A
     missing or non-directory ``root`` yields an empty list; callers decide
     whether that is an error. Paths rejected by ``is_excluded`` are skipped
-    before content inspection and omitted from symlink reports.
+    before content inspection and omitted from symlink reports. Pass
+    ``onerror`` to receive directory enumeration and entry metadata errors.
 
     Not following a symlink is a coverage gap the caller cannot see in the
     returned list. Pass ``skipped_symlinks`` to collect the recognized
@@ -214,18 +218,21 @@ def discover_instruction_files(
     deciding whether it holds instruction files would mean following it.
     """
     root_path = Path(root)
+    # Preserve the caller's chosen root, including a Windows volume mounted
+    # at a directory. Prune junctions encountered below that root.
     if root_path.is_symlink() or not root_path.is_dir():
         return []
 
     found: list[Path] = []
     skipped: list[Path] = []
-    for current, dirnames, filenames in os.walk(root_path, followlinks=False):
+    for current, dirnames, filenames in os.walk(root_path, followlinks=False, onerror=onerror):
         dirnames[:] = sorted(
             name
             for name in dirnames
             if name.lower() not in NON_PROMPT_DIRS
             and not name.lower().endswith(".egg-info")
-            and not (Path(current) / name).is_symlink()
+            and not (is_excluded_dir and is_excluded_dir(Path(current) / name))
+            and _walk_symlink(Path(current) / name, onerror) is False
         )
         for filename in sorted(filenames):
             candidate = Path(current) / filename
@@ -234,7 +241,10 @@ def discover_instruction_files(
                 continue
             if is_excluded is not None and is_excluded(candidate):
                 continue
-            if candidate.is_symlink():
+            symlink = _walk_symlink(candidate, onerror)
+            if symlink is None:
+                continue
+            if symlink:
                 skipped.append(candidate)
                 continue
             if recognized or _should_scan_claude_agent_candidate(candidate):

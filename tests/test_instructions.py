@@ -36,6 +36,7 @@ class TestRecognizedConstants:
                 "agent.json",
                 ".mcp.json",
                 "mcp.json",
+                ".windsurfrules",
             }
         ) == RECOGNIZED_INSTRUCTION_BASENAMES
         assert frozenset(
@@ -124,18 +125,11 @@ class TestIsRecognizedInstructionPath:
         """
         assert is_recognized_instruction_path(path) is False
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="documented limitation: these editor and host instruction layouts are not discovery targets yet",
-    )
-    def test_documented_omissions_should_be_recognized(self):
-        """DESIRED BEHAVIOUR, not today's behaviour.
-
-        These remaining editor/host instruction surfaces still need their own
-        file-shape decisions. Passing such a file as an explicit scan argument
-        works today and remains canonical.
-        """
-        assert is_recognized_instruction_path(".windsurfrules") is True
+    def test_legacy_rules_require_an_exact_basename(self):
+        assert is_recognized_instruction_path(".windsurfrules")
+        assert is_recognized_instruction_path("packages/app/.windsurfrules")
+        for other in (".WindsurfRules", ".windsurfrules.bak", "old.windsurfrules", ".windsurfrules/"):
+            assert not is_recognized_instruction_path(other)
 
     def test_claude_agent_candidates_are_not_path_only_inputs(self):
         assert is_recognized_instruction_path(".claude/agents/reviewer.md") is False

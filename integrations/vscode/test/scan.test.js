@@ -5,7 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
-const { bridge, parseScan, scan, supportedRunnerVersions } = require("../scan");
+const { bridge, parseScan, scan, legacyRunnerVersions } = require("../scan");
 
 const python = process.env.LINTLANG_TEST_PYTHON;
 assert.ok(python && path.isAbsolute(python), "Set LINTLANG_TEST_PYTHON to an absolute interpreter with a supported LintLang release installed.");
@@ -16,8 +16,8 @@ async function workspace(t) {
   return directory;
 }
 
-test("only reviewed runner versions and exact runner/SARIF pairs are accepted", () => {
-  assert.deepEqual(supportedRunnerVersions, ["0.9.0", "0.9.1"]);
+test("only protocol 1 or known legacy versions with matching SARIF are accepted", () => {
+  assert.deepEqual(legacyRunnerVersions, ["0.9.0", "0.9.1"]);
   function sarif(version) {
     return JSON.stringify({
       version: "2.1.0",
@@ -39,6 +39,24 @@ test("only reviewed runner versions and exact runner/SARIF pairs are accepted", 
     kind: "runner-error",
   });
   assert.deepEqual(parseScan(0, sarif("0.9.2"), "LL_EDITOR_RUNNER_VERSION=0.9.2"), {
+    kind: "runner-version",
+  });
+  for (const version of ["0.9.2", "0.10.0", "1.0.0", "2.1.2"]) {
+    const marker = "LL_EDITOR_RUNNER_VERSION=" + version;
+    const valid = "LL_EDITOR_PROTOCOL=1\r\n" + marker;
+    assert.deepEqual(parseScan(0, sarif(version), valid), { kind: "findings", findings: [] });
+    assert.deepEqual(parseScan(0, sarif("0.9.1"), valid), { kind: "runner-error" });
+    assert.deepEqual(parseScan(0, sarif(version), marker), { kind: "runner-version" });
+    for (const extra of ["LL_EDITOR_PROTOCOL=2", "LL_EDITOR_PROTOCOL=1\nLL_EDITOR_PROTOCOL=1"]) {
+      assert.deepEqual(parseScan(0, sarif(version), extra + "\n" + marker), { kind: "runner-version" });
+    }
+    const report = JSON.parse(sarif(version));
+    report.runs[0].invocations[0].toolExecutionNotifications = [{ descriptor: {id: "UNKNOWN"} }];
+    assert.deepEqual(parseScan(0, JSON.stringify(report), valid), { kind: "runner-error" });
+    report.runs[0].invocations[0].toolExecutionNotifications = null;
+    assert.deepEqual(parseScan(0, JSON.stringify(report), valid), { kind: "runner-error" });
+  }
+  assert.deepEqual(parseScan(0, sarif("0.9.1"), "LL_EDITOR_PROTOCOL=2\nLL_EDITOR_RUNNER_VERSION=0.9.1"), {
     kind: "runner-version",
   });
   assert.deepEqual(parseScan(
@@ -107,7 +125,7 @@ test("the exact editor bridge refuses the released scanner’s Git subprocess", 
   await fs.writeFile(filename, document);
   await fs.writeFile(path.join(root, "git"), "#!/bin/sh\nprintf called > git-ran\n", { mode: 0o700 });
 
-  // Prove the pinned scanner reaches this optional helper with this exact fixture.
+  // Prove the installed scanner reaches this optional helper with this exact fixture.
   function run(args) {
     return new Promise((resolve, reject) => {
       const child = execFile(python, ["-I", "-B", "-X", "utf8", ...args],
@@ -150,4 +168,48 @@ test("the released SARIF message retains an uncensored UTF-8 diagnostic", async 
   assert.equal(result.kind, "findings");
   const competing = result.findings.find((finding) => finding.code === "H6");
   assert.ok(competing?.message.includes("—"));
+});
+
+test("partial tool inspection is never a clean result and keeps located findings", async (t) => {
+  const root = await workspace(t);
+  const filename = path.join(root, "agent.json");
+  const prompt = { system_prompt: "Return JSON." };
+  const clean = JSON.stringify(prompt);
+  await fs.writeFile(filename, clean);
+  for (const tools of [[{}], [{}, { name: "lookup", description: "" }]]) {
+    const result = await scan(python, root, filename, "agent.json", JSON.stringify({ ...prompt, tools }));
+    assert.equal(result.kind, "findings");
+    const coverage = result.findings.filter((item) => item.code === "LL_PARTIAL_INSPECTION");
+    assert.equal(coverage.length, 1);
+    assert.equal(coverage[0].level, "warning");
+    assert.equal(result.findings.some((item) => item.code.startsWith("H1")), tools.length > 1);
+  }
+  assert.equal(await fs.readFile(filename, "utf8"), clean);
+  assert.deepEqual(await scan(python, root, filename, "agent.json", clean), { kind: "findings", findings: [] });
+  assert.deepEqual(await scan(python, root, filename, "agent.json", "{}"), { kind: "input-error" });
+  assert.deepEqual(await scan(python, root, filename, "agent.json", '{"tools":[{}]}'), { kind: "input-error" });
+});
+
+test("the real bridge rejects missing, mistyped and unknown protocol declarations before scanning", async (t) => {
+  const { spawnSync } = require("node:child_process");
+  const root = await workspace(t);
+  for (const declaration of ["", "True", "1.0", "'1'", "None", "2"]) {
+    // Alter only this disposable interpreter. The scanner must never be called.
+    const setup = `
+import importlib.metadata
+from lintlang import scanner
+importlib.metadata.version = lambda name: "1.0.0"
+if hasattr(scanner, "EDITOR_SCAN_PROTOCOL"):
+    del scanner.EDITOR_SCAN_PROTOCOL
+${declaration ? "scanner.EDITOR_SCAN_PROTOCOL = " + declaration : ""}
+def unexpected(*args, **kwargs):
+    raise AssertionError("scan called with an unsupported protocol")
+scanner.scan_source = unexpected
+`;
+    const child = spawnSync(python, [
+      "-I", "-B", "-X", "utf8", "-c", setup + bridge, path.join(root, "AGENTS.md"), "AGENTS.md",
+    ], { cwd: root, input: "Scan this.", encoding: "utf8", timeout: 15000 });
+    assert.equal(child.status, 5, child.stderr);
+    assert.equal(child.stdout, "");
+  }
 });

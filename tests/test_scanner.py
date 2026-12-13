@@ -209,7 +209,7 @@ class TestScanDirectory:
     def test_scan_nonexistent_directory(self):
         results = scan_directory("/nonexistent/path/12345")
         [result] = results.values()
-        assert result.input_error == "Directory not found: /nonexistent/path/12345"
+        assert result.input_error == f"Directory not found: {Path('/nonexistent/path/12345')}"
 
     def test_scan_file_through_directory_api_is_error(self, tmp_path):
         file_path = tmp_path / "config.yaml"
@@ -555,3 +555,9 @@ class TestHealthScore:
         findings = [Finding(f"H{i}", "Test", Severity.CRITICAL, "loc", "desc", "fix") for i in range(20)]
         score = compute_health_score(findings)
         assert score >= 0
+
+
+def test_editor_bridge_declares_its_own_protocol():
+    from lintlang.scanner import EDITOR_SCAN_PROTOCOL
+
+    assert type(EDITOR_SCAN_PROTOCOL) is int and EDITOR_SCAN_PROTOCOL == 1

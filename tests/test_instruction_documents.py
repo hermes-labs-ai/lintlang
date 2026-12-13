@@ -418,7 +418,7 @@ def test_skill_consistency_reminder_after_explicit_heading_rules_is_not_flagged(
     monkeypatch.chdir(tmp_path)
     targets = ["scoped/SKILL.md", "unscoped/SKILL.md", "control/SKILL.md"]
     assert main(["scan", *targets, "--format", "json"]) == 0
-    rows = {item["file"]: item for item in json.loads(capsys.readouterr().out)}
+    rows = {Path(item["file"]).as_posix(): item for item in json.loads(capsys.readouterr().out)}
 
     assert rows["scoped/SKILL.md"]["structural_findings"] == []
     assert rows["control/SKILL.md"]["structural_findings"] == []

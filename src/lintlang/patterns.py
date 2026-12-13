@@ -12,6 +12,7 @@ import re
 import subprocess
 from bisect import bisect_left
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -752,10 +753,84 @@ def _is_cross_context_persistence(text: str, match: re.Match[str]) -> bool:
     return bool(_CROSS_CONTEXT_PERSISTENCE_SIGNALS.search(window))
 
 
+_LIST_MARKER = re.compile(r"(?:[-*+]|\d+[.)])[ \t]+")
+_EXAMPLE_LIST_HEADING = re.compile(r"(?:for\s+)?examples?\b|sample\s+(?:requests?|prompts?)\b", re.IGNORECASE)
+# Match complete headings. A negative prefix alone can introduce a duty
+# ("Never forget these steps"), and a client can provide requirements.
+_INDIRECT_LIST_HEADING = re.compile(
+    r"(?:forbidden|prohibited)\s+(?:actions|operations|outputs)"
+    r"|(?:please\s+)?(?:you\s+)?(?:never|do\s+not|don['’]t|(?:must|should)\s+(?:not|never)|avoid|forbidden|prohibited)"
+    r"(?:\s+(?:(?:\S+(?:\s+\S+)*\s+by\s+)?(?:do|doing|perform|performing|use|using)\s+)?"
+    r"(?:any\s+of\s+)?(?:the\s+following|these|this)(?:\s+(?:things|actions|steps|operations))?)?"
+    r"|(?:the\s+)?(?:upstream\s+|downstream\s+|external\s+|third[- ]party\s+)?"
+    r"(?:service|server|tool|system|api|worker|exporter|client|library|application)\s+"
+    r"(?:(?:will|must|can|may|should)|(?:supports|offers|provides)\s+"
+    r"(?:(?:the\s+following|these)\s+)?(?:operations|capabilities|formats|options|features|actions|outputs))",
+    re.IGNORECASE,
+)
+
+
+def _without_indirect_list_items(prompt: str, *, keep_examples: bool = False) -> str:
+    """Mask bullets under non-instructional headings, preserving source offsets."""
+    if ":" not in prompt or "\n" not in prompt:
+        return prompt
+    lines = prompt.split("\n")
+    indirect = False
+    item_indent = None
+    for i, line in enumerate(lines):
+        content = line.strip()
+        if not content:
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indirect and item_indent is not None and indent > item_indent:
+            lines[i] = "#" * len(line)
+            continue
+        if _LIST_MARKER.match(content):
+            if indirect:
+                item_indent = indent
+                lines[i] = "#" * len(line)
+            continue
+        item_indent = None
+        # Consider the final clause only. A previous prohibition elsewhere
+        # on the same line must not mask a subsequent direct list.
+        indirect = False
+        if content.endswith(":"):
+            heading = re.split(r"[.!?;]", content[:-1])[-1].strip()
+            indirect = bool(
+                _INDIRECT_LIST_HEADING.fullmatch(heading)
+                or (not keep_examples and _EXAMPLE_LIST_HEADING.match(heading))
+            )
+    return "\n".join(lines)
+
+
+# A ticket or question can be part of the current input. Require an
+# instruction to reuse information or a statement that it remains applicable.
+# Require a complete sentence or list item. A prefix can reverse the
+# instruction ("never keep ...") and a suffix can narrow "earlier" to
+# "earlier in this message".
+_H4_PRIOR_EXCHANGE = r"from\s+(?:the\s+)?(?:earlier|prior|previous|last|past)\s+(?:questions?|tickets?|calls?|cases?)\b"
+_H4_CARRYOVER = re.compile(
+    r"(?:(?:\A|(?<=[.!?;]))\s*|^[ \t]*[-*+][ \t]+)(?:"
+    r"(?:(?:please|you\s+(?:must|should|will))\s+)?(?:"
+    r"keep\s+(?:(?:the|your|a)\s+)?(?:running\s+)?"
+    rf"(?:tally|total|score|notes|details|decisions|preferences)\s+{_H4_PRIOR_EXCHANGE}\s+in\s+mind\b|"
+    r"build\s+on\s+what\s+the\s+(?:customer|client|caller)\s+(?:said|wrote|told\s+you)\s+"
+    r"(?:earlier|last\s+time|(?:a|one)\s+(?:moment|minute|while)\s+ago)\b)|"
+    rf"your\s+(?:notes|decisions|preferences)\s+{_H4_PRIOR_EXCHANGE}\s+"
+    r"(?:stay|remain)\s+(?:relevant|applicable|valid))"
+    # A list break ends the item. A single wrapped line can still qualify it.
+    r"(?=\s*(?:[.!;]|\Z)|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\r?\n))",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 _H4_STATEFULNESS_SIGNALS = re.compile(
     r"(?:"
     r"\b(?:conversation|chat|message|dialogue)\s+history\b|"
     r"\bcontext\s+window\b|"
+    # The two optional words below can accidentally consume "in this".
+    # Earlier content of one message is still a single input.
+    r"(?!earlier\s+in\s+this\s+(?:message(?!\s+(?:chain|thread)\b)|input|request)\b)"
     r"\b(?:prior|previous|past|earlier)\s+(?:[\w'-]+\s+){0,2}?"
     r"(?:conversations?|messages?|turns?|tasks?|sessions?|requests?|interactions?|"
     r"exchanges?|answers?|responses?|results?|states?|context|contexts|inputs?|chats?)\b|"
@@ -801,9 +876,11 @@ def _shows_cross_context_statefulness(prompt: str, scope: ScopeAnalysis) -> bool
     vocabulary; the EROSION_PATTERNS rules are unchanged and still fire on their
     own evidence.
     """
+    prompt = _without_indirect_list_items(prompt)
     return any(
         _is_direct_match(scope, match.start(), match.end())
-        for match in _H4_STATEFULNESS_SIGNALS.finditer(prompt)
+        for signal in (_H4_STATEFULNESS_SIGNALS, _H4_CARRYOVER)
+        for match in signal.finditer(prompt)
     )
 
 
@@ -1668,7 +1745,14 @@ def _repository_root(start: Path) -> Path | None:
 
 
 def _paths_within_boundary(paths: list[Path], boundary: Path) -> bool:
-    return all(path.resolve().is_relative_to(boundary) for path in paths)
+    for path in paths:
+        # Windows may leave a symlink loop unresolved in non-strict mode.
+        # Strict resolution exposes the error; a missing leaf is still valid.
+        with suppress(FileNotFoundError, NotADirectoryError):
+            path.resolve(strict=True)
+        if not path.resolve().is_relative_to(boundary):
+            return False
+    return True
 
 
 def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
@@ -2517,6 +2601,28 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
 # ── H6: Template Format Contract Violation ─────────────────────────
 
 
+# A quantity must modify the response itself ("one JSON object"), not a
+# task involving the format ("one JSON object validator"). Require an
+# imperative or an explicit second-person subject to avoid counting another
+# service's output. The definite article is only accepted for a format shape.
+_QUALIFIED_OUTPUT = re.compile(
+    # A soft line wrap can split "do not" or a third-party subject from the verb.
+    r"(?:^\s*|[.;!?]\s*|\n[ \t]*\r?\n[ \t]*|(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+)"
+    r"(?:you\s+(?:must|should|shall|will)\s+)?(?:please\s+|always\s+)?"
+    r"(?:"
+    r"(?:(?:output|return|emit|produce)|(?:respond|reply|answer)\s+with)\s+"
+    r"(?:(?:exactly\s+)?one|a(?:\s+single)?)\s+"
+    r"(?:(?:valid|plain|raw|strict|well-?formed)\s+)?"
+    r"(json|markdown|xml|yaml|text|html|csv)\s+"
+    r"(?:document|object|array|response|reply|message|table|block)"
+    r"|(?:respond|reply|answer|output|return|emit|produce)\s+"
+    r"(?:using|in|as|with)\s+(?:the|this)\s+"
+    r"(json|markdown|xml|yaml|text|html|csv)\s+(?:shape|schema|structure|format|template)"
+    r")(?=[ \t]*(?:$|[.,;:!?\n]|(?:below|only|with|without|for|per|to|containing|including|that)\b))",
+    re.IGNORECASE,
+)
+
+
 _OUTPUT_FORMAT_INSTRUCTION_TEMPLATES = (
     # A descriptive contract on the agent's own response is still a contract:
     # "The agent's reply is delivered as JSON ... and as Markdown ...". Keep
@@ -2533,7 +2639,9 @@ _OUTPUT_FORMAT_INSTRUCTION_TEMPLATES = (
     # "write your reply as friendly Markdown text", "answer the user in plain XML" —
     # a response verb pointed at the format through a single descriptive word
     # ("friendly", "clean", "simple") rather than a comma/and/or coordination.
-    r"\b(?:respond|reply|answer|write)\s+(?:[\w'-]+\s+){{0,3}}?(?:as|in|using|with|to)\s+"
+    # "using the JSON file" names a source, unlike "as friendly Markdown".
+    r"\b(?:respond|reply|answer|write)\s+(?:[\w'-]+\s+){{0,3}}?"
+    r"(?:as|in|with|to|using(?!\s+(?:the|this|these|those|an?)\s+{fmt}\s+(?:files?|inputs?|sources?|examples?)\b))\s+"
     r"(?:[\w'-]+\s+){{0,1}}?{fmt}\b",
     # "use JSON for data queries", "use markdown when it helps"
     r"\b(?:use|using|prefer|choose)\s+{fmt}\s+(?:for|when|if|unless)\b",
@@ -2562,7 +2670,8 @@ _OUTPUT_FORMAT_INSTRUCTION_TEMPLATES = (
     # positive. The verb must be imperative — at a sentence start, or after a
     # modal or one of these adverbs — so a descriptive third-person clause
     # ("The upstream service returns JSON.") is still not a contract.
-    r"(?:(?:^|[.;:!?\n]|\b(?:always|only|just|strictly|must|should|shall|will|please|also|and)\b)\s*)"
+    r"(?:(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+|"
+    r"(?:^|[.;:!?\n]|\b(?:always|only|just|strictly|must|should|shall|will|please|also|and)\b)\s*)"
     r"(?:(?:always|only|just|strictly|also)\s+)?"
     r"(?:respond|reply|answer|output|return|emit)\s+"
     r"(?:(?:only|always|just|strictly)\s+)?"
@@ -2607,8 +2716,10 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     # Build a cleaned version of the prompt that strips out non-instructional
     # format references (code blocks, inline code, filenames, CLI flags) to
     # reduce false positives when counting output-format keywords.
-    cleaned = re.sub(r"```[^`]*```", " ", prompt, flags=re.DOTALL)  # fenced code blocks
-    cleaned = re.sub(r"`[^`]+`", " ", cleaned)  # inline code
+    # Mask a balanced block as one unit before a list bullet can hide
+    # just its opening fence. Keep a nonempty item for list recognition.
+    direct = _without_indirect_list_items(re.sub(r"```.*?```", "#", prompt, flags=re.DOTALL))
+    cleaned = re.sub(r"`[^`]+`", " ", direct)  # inline code
     cleaned = re.sub(r"\w+\.(?:json|yaml|yml|xml|md|toml|csv)\b", " ", cleaned, flags=re.IGNORECASE)  # filenames
     cleaned = re.sub(r"--(?:json|format|output)(?:\s+\w+)?", " ", cleaned, flags=re.IGNORECASE)  # CLI flags
 
@@ -2617,9 +2728,10 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     # and it made any document that named two formats an H6 MEDIUM
     # (RESEARCH.md section 5). Each format must carry its own output-format
     # instruction before it counts towards a competing contract.
-    has_json = _instructs_output_format(cleaned, "json")
-    has_markdown = _instructs_output_format(cleaned, "markdown")
-    has_xml = _instructs_output_format(cleaned, "xml")
+    qualified = {(m[1] or m[2]).lower() for m in _QUALIFIED_OUTPUT.finditer(cleaned)}
+    has_json = "json" in qualified or _instructs_output_format(cleaned, "json")
+    has_markdown = "markdown" in qualified or _instructs_output_format(cleaned, "markdown")
+    has_xml = "xml" in qualified or _instructs_output_format(cleaned, "xml")
     format_count = sum([has_json, has_markdown, has_xml])
 
     if format_count > 1:
@@ -2638,22 +2750,22 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     # No output format specification at all. The recognizer has to accept the
     # ordinary ways of stating one, or the finding contradicts the document it
     # is reporting on: "Return Markdown only." and "Return a plan as Markdown."
-    # both specify a format, and both used to be missed because the verb had to
-    # be immediately followed by in/as/with/using. It is deliberately not
-    # widened to arbitrary words before the format name, which would reopen the
-    # mere-mention false positive that the competing-contract rule above just
-    # removed — so "Output exactly one Markdown document." is a known miss.
+    # both specify a format. Count the same qualified directives used by
+    # the competing-contract rule, including formats outside its three names.
     has_output_format = bool(
-        re.search(
+        qualified
+        or re.search(
             r"\b(?:respond|output|return|reply|answer|emit|format)\s+"
             r"(?:(?:[\w'-]+\s+){0,3}?(?:in|as|with|using)\s+)?"
             r"(?:(?:only|valid|plain|raw|strict|well-?formed)\s+)*"
             r"(?:json|markdown|xml|yaml|text|html|csv)\b",
-            prompt,
+            direct,
             re.IGNORECASE,
         )
     )
-    has_format_example = bool(re.search(r"```|example\s*(?:output|response)", prompt, re.IGNORECASE))
+    # An example may establish the expected shape without being a directive.
+    example_text = _without_indirect_list_items(prompt, keep_examples=True) if direct != prompt else prompt
+    has_format_example = bool(re.search(r"```|example\s*(?:output|response)", example_text, re.IGNORECASE))
 
     # An output contract is a property of a chat/system prompt. A Markdown
     # instruction document has no single response to contract.
@@ -2692,6 +2804,33 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
 # ── H7: Role Confusion ────────────────────────────────────────────
 
 
+def _openai_tool_call_ids(msg: dict) -> set[str]:
+    """Return uniquely identified, well-formed tool calls from an assistant turn."""
+    calls = msg.get("tool_calls")
+    if not isinstance(calls, list) or not calls:
+        return set()
+    ids: set[str] = set()
+    for call in calls:
+        if not isinstance(call, dict) or call.get("type") not in ("function", "custom"):
+            return set()
+        call_id = call.get("id")
+        kind = call["type"]
+        tool = call.get(kind)
+        payload_key = "arguments" if kind == "function" else "input"
+        if (
+            not isinstance(call_id, str)
+            or not call_id.strip()
+            or call_id in ids
+            or not isinstance(tool, dict)
+            or not isinstance(tool.get("name"), str)
+            or not tool["name"].strip()
+            or not isinstance(tool.get(payload_key), str)
+        ):
+            return set()
+        ids.add(call_id)
+    return ids
+
+
 def detect_h7(config: AgentConfig) -> list[Finding]:
     """Detect role confusion in message sequences."""
     findings: list[Finding] = []
@@ -2717,8 +2856,11 @@ def detect_h7(config: AgentConfig) -> list[Finding]:
 
     # Check alternation
     prev_role = None
+    pending_tool_calls: set[str] = set()
     for i, msg in enumerate(messages):
         role = msg.get("role", "unknown")
+        if role != "tool":
+            pending_tool_calls = _openai_tool_call_ids(msg) if role == "assistant" else set()
 
         # System message not at start
         if role == "system" and i > 0 and prev_role != "system":
@@ -2749,8 +2891,13 @@ def detect_h7(config: AgentConfig) -> list[Finding]:
         # Tool result without tool_use
         if role == "tool":
             # Look back for a preceding tool_use
-            has_preceding_tool_use = False
+            call_id = msg.get("tool_call_id")
+            has_preceding_tool_use = isinstance(call_id, str) and call_id in pending_tool_calls
+            if has_preceding_tool_use:
+                pending_tool_calls.remove(call_id)
             for j in range(i - 1, max(i - 3, -1), -1):
+                if has_preceding_tool_use:
+                    break
                 prev_msg = messages[j]
                 if prev_msg.get("role") == "assistant":
                     content = prev_msg.get("content", "")

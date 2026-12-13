@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import io
 import math
 import os
+import re
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import __version__
@@ -25,6 +28,11 @@ from .scanner import (
     scan_source,
 )
 
+# POSIX can expose undecodable directory entries and argv as lone surrogates.
+# Neither a Unicode report nor a portable baseline can identify those paths.
+_UNENCODABLE_PATH = re.compile(r"[\ud800-\udfff]")
+_PATH_ERROR = "Scan output error: source paths must be UTF-8 encodable."
+
 
 def _quality_threshold(value: str) -> float:
     """Parse the legacy quality gate without accepting unusable thresholds."""
@@ -39,6 +47,21 @@ def _quality_threshold(value: str) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows pipes can default to an ANSI code page even when the console
+    # supports Unicode. Keep CLI output lossless without changing a caller's
+    # replacement streams, interactive terminal, or subsequent writes.
+    with ExitStack() as restore:
+        for stream, original in ((sys.stdout, sys.__stdout__), (sys.stderr, sys.__stderr__)):
+            if (
+                stream is original and isinstance(stream, io.TextIOWrapper)
+                and not stream.isatty() and stream.encoding.lower() != "utf-8"
+            ):
+                restore.callback(stream.reconfigure, encoding=stream.encoding, errors=stream.errors)
+                stream.reconfigure(encoding="utf-8", errors=stream.errors)
+        return _main(argv)
+
+
+def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="lintlang",
         description="Linguistic linter for AI agent systems. H1-H7 structural analysis with PASS/REVIEW/FAIL verdicts.",
@@ -91,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Also scan recognized agent instruction files found under ROOT "
             "(default: '.'): AGENTS.md, CLAUDE.md, GEMINI.md, SKILL.md, "
-            "agent.yaml/.yml/.json, .mcp.json, mcp.json, "
+            "agent.yaml/.yml/.json, .mcp.json, mcp.json, .windsurfrules, "
             ".github/copilot-instructions.md, "
             "*.instructions.md under .github/instructions/, *.md under "
             ".kiro/steering/ (including nested files), Claude Code subagent definitions "
@@ -134,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     scan_parser.add_argument(
         "--backup",
         action="store_true",
-        help="With --fix, save original bytes as FILE.lintlang.bak before writing (never overwrite)",
+        help="With --fix, save original bytes as FILE.lintlang.bak before writing (no overwrite, POSIX requires hard links or exclusive rename)",
     )
     scan_parser.add_argument(
         "--allow-uninspected",
@@ -290,6 +313,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
+        if _UNENCODABLE_PATH.search(args.files[0]):
+            print(f"Error: {_PATH_ERROR}", file=sys.stderr)
+            return 2
         from .autofix import AutoFixError, prepare_fix, write_fix
 
         try:
@@ -358,6 +384,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     baseline_counts: dict[str, int] = {}
     baseline_path = args.baseline or args.write_baseline
     if baseline_path:
+        if _UNENCODABLE_PATH.search(str(baseline_path)):
+            return _empty_scan_failure(args, "", "Baseline paths must be UTF-8 encodable.")
         from .baseline import BaselineError, load_baseline
         from .sarif import find_repository_root
 
@@ -372,6 +400,18 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     min_sev = severity_order.get(args.min_severity, 4)
 
     results: dict[str, ScanResult] = {}
+    def record_scan(key: str, result: ScanResult) -> None:
+        # One spelling can be selected explicitly and by several roots.
+        # An error must survive another read, and a contextual skip (such
+        # as Python code below tests/) cannot replace an actual inspection.
+        previous = results.get(key)
+        if previous is not None:
+            if previous.input_error is not None:
+                return
+            if result.input_error is None and result.skipped is not None and previous.skipped is None:
+                return
+        results[key] = result
+
     # Keys of results that a directory scan or --discover swept in, as
     # opposed to inputs the user named. The distinction decides whether a
     # per-file input error is fatal to the whole run (see the exit block).
@@ -385,48 +425,82 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             continue
         try:
             requested_files.add(Path(requested).resolve())
-        except OSError:
-            continue
+        except (OSError, RuntimeError):
+            # Python <3.13 may raise RuntimeError for a symlink loop.
+            # Keep the explicit request so the scan can report its error.
+            requested_files.add(Path(requested).absolute())
+
+    # The same path cannot identify both a generated document and disk
+    # content. Otherwise merging results or excluding the active baseline
+    # could silently drop one of the requested inputs in either order.
+    stdin_identity = None
+    if stdin_requests and (requested_files or baseline_path) and not _UNENCODABLE_PATH.search(args.stdin_filename):
+        try:
+            stdin_identity = Path(args.stdin_filename).resolve()
+            if stdin_identity in requested_files or (baseline_path and stdin_identity == baseline_path.resolve()):
+                return _empty_scan_failure(
+                    args, args.stdin_filename, "--stdin-filename must differ from disk inputs and the active baseline.",
+                )
+        except (OSError, RuntimeError) as error:
+            return _empty_scan_failure(args, args.stdin_filename, f"Cannot resolve input identities: {error}")
 
     inputs = list(args.files)
     selection_paths: dict[Path, Path] = {}
+    discovery_keys: set[str] = set()
     if args.discover is not None:
         from .instructions import discover_instruction_files
 
         discovery_root = Path(args.discover)
-        if discovery_root.is_dir():
-            # Discovery is an input source like any other, so the filters a
-            # directory scan already honours apply to it too. Without this,
-            # --exclude and .lintlangignore silently do nothing under
-            # --discover, and a repository that keeps deliberately broken
-            # instruction fixtures has no way to keep them out of its own gate.
-            is_filtered = build_input_filter(discovery_root, args.exclude)
-            # Explicit inputs stay canonical: discovery only appends recognized
-            # files that were not already requested, keeping the user's own
-            # spelling of any shared path.
-            seen: set[Path] = set()
-            for requested in inputs:
-                try:
-                    seen.add(Path(requested).resolve())
-                except OSError:
-                    continue
+        # A requested root stays fatal even if it is actually a file
+        # that an overlapping directory scan can read successfully.
+        try:
+            requested_files.add(discovery_root.resolve())
+        except (OSError, RuntimeError):
+            requested_files.add(discovery_root.absolute())
+        if _UNENCODABLE_PATH.search(str(discovery_root)):
+            results[str(discovery_root)] = input_error_result(discovery_root, _PATH_ERROR)
+        elif discovery_root.is_dir():
+            # A symlink can select a different parser from its target. Only
+            # skip the same spelling, including relative vs absolute inputs.
+            explicit_paths = {os.path.abspath(name) for name in args.files}
             # Discovery does not follow symlinks, for the same reason a
             # directory scan does not: a link can leave the tree or name the
             # same document twice. A recognized instruction file skipped for
             # that reason is a coverage gap, and a gap the user cannot see is
             # the one failure mode this tool exists to prevent, so name it.
             skipped_symlinks: list[Path] = []
-            for discovered in discover_instruction_files(
-                discovery_root, skipped_symlinks=skipped_symlinks, is_excluded=is_filtered
-            ):
+            traversal_errors: list[OSError] = []
+            try:
+                is_filtered = build_input_filter(discovery_root, args.exclude)
+            except (OSError, UnicodeError) as error:
+                results[str(discovery_root)] = input_error_result(
+                    discovery_root, f"Failed to read .lintlangignore: {error}"
+                )
+                discovered_files = []
+            else:
+                discovered_files = discover_instruction_files(
+                    discovery_root, skipped_symlinks=skipped_symlinks,
+                    is_excluded=is_filtered, is_excluded_dir=is_filtered.excludes_directory,
+                    onerror=traversal_errors.append,
+                )
+            for error in sorted(traversal_errors, key=lambda item: str(item.filename or discovery_root)):
+                failed = Path(error.filename) if error.filename else discovery_root
+                results[str(failed)] = input_error_result(failed, f"Failed to traverse: {error}")
+                try:
+                    resolved_failed = failed.resolve()
+                except (OSError, RuntimeError):
+                    resolved_failed = failed
+                if failed != discovery_root and resolved_failed not in requested_files:
+                    swept.add(str(failed))
+            for discovered in discovered_files:
                 try:
                     resolved = discovered.resolve()
-                except OSError:
+                except (OSError, RuntimeError):
                     resolved = discovered
-                if resolved in seen:
+                if resolved in requested_files and os.path.abspath(discovered) in explicit_paths:
                     continue
-                seen.add(resolved)
                 inputs.append(str(discovered))
+                discovery_keys.add(str(discovered))
                 swept.add(str(discovered))
                 if discovered.suffix == ".md":
                     # A direct Claude agent may have a bare filename relative to ROOT.
@@ -434,8 +508,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     if layout.parent.parts[-2:] == (".claude", "agents"):
                         selection_paths[discovered] = layout
             for link in skipped_symlinks:
+                display = repr(str(link)) if _UNENCODABLE_PATH.search(str(link)) else str(link)
                 print(
-                    f"Warning: --discover skipped {link}: it is a symlink, and discovery "
+                    f"Warning: --discover skipped {display}: it is a symlink, and discovery "
                     "does not follow symlinks. Pass its target as an explicit file to scan it.",
                     file=sys.stderr,
                 )
@@ -450,8 +525,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             )
 
     for filepath in inputs:
+        path = Path(args.stdin_filename if filepath == "-" else filepath)
+        if _UNENCODABLE_PATH.search(str(path)):
+            results[str(path)] = input_error_result(path, _PATH_ERROR)
+            continue
         if filepath == "-":
-            virtual = Path(args.stdin_filename)
+            virtual = path
             try:
                 stream = getattr(sys.stdin, "buffer", sys.stdin)
                 data = stream.read()
@@ -469,7 +548,6 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             results[str(virtual)] = result
             continue
 
-        path = Path(filepath)
         if not path.exists():
             results[str(path)] = input_error_result(path, "File not found")
             continue
@@ -484,11 +562,15 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 result.structural_findings = [
                     f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev
                 ]
-                results[fpath] = result
+                record_scan(fpath, result)
                 try:
                     resolved_fpath = Path(fpath).resolve()
-                except OSError:
-                    resolved_fpath = Path(fpath)
+                except (OSError, RuntimeError):
+                    resolved_fpath = Path(fpath).absolute()
+                if resolved_fpath == stdin_identity:
+                    return _empty_scan_failure(
+                        args, args.stdin_filename, "--stdin-filename must differ from files selected by a directory scan.",
+                    )
                 if resolved_fpath not in requested_files:
                     swept.add(fpath)
             continue
@@ -501,28 +583,59 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             result.structural_findings = [
                 f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev
             ]
-            results[str(path)] = result
+            record_scan(str(path), result)
         except Exception as e:
             results[str(path)] = input_error_result(path, f"Failed to parse: {e}")
 
-    if baseline_path:
+    # Preserve the original dictionary key for identity and repository
+    # output validation. Do not fabricate a replacement path: it could
+    # collide with a real file. Report failures are fatal even for a swept
+    # input, before baseline creation or cross-file evidence can use it.
+    for key in results:
+        if _UNENCODABLE_PATH.search(key):
+            message = _PATH_ERROR
+            if args.format not in {"sarif", "gitlab"}:
+                message += f" Received {key!r}."
+            results[key] = input_error_result("", message)
+            swept.discard(key)
+
+    if baseline_path or discovery_keys:
         # Directory scans may discover the baseline JSON itself. It is an
         # acknowledgement file, never another instruction input. Resolve aliases
         # once so repeated CLI paths cannot enlarge a baseline's allowance.
+        from .baseline import equivalent_aliases
+
         unique_results: dict[str, ScanResult] = {}
-        seen: set[Path] = set()
+        seen: dict[Path, list[ScanResult]] = {}
         try:
-            resolved_baseline = baseline_path.resolve()
+            resolved_baseline = baseline_path.resolve() if baseline_path else None
             for key, result in results.items():
                 # Keep input failures verbatim; even an unresolvable source
                 # must remain a fatal input rather than disappear in filtering.
                 if result.input_error is not None:
                     unique_results[key] = result
                     continue
-                source = Path(result.file).resolve()
-                if source == resolved_baseline or source in seen:
+                try:
+                    source = Path(result.file).resolve()
+                except (OSError, RuntimeError):
+                    if baseline_path:
+                        raise
+                    unique_results[key] = result
                     continue
-                seen.add(source)
+                if source == resolved_baseline:
+                    continue
+                # A discovered view may match a later explicit alias even
+                # when the first alias selected a different parser.
+                previous = seen.setdefault(source, [])
+                if previous and (baseline_path or key in discovery_keys):
+                    if any(equivalent_aliases(other, result, source) for other in previous):
+                        continue
+                    if baseline_path:
+                        return _baseline_failure(
+                            args, f"Conflicting scans for aliases {previous[0].file!r} and {result.file!r}. "
+                            "Scan one path at a time with a baseline.",
+                        )
+                previous.append(result)
                 unique_results[key] = result
         except (OSError, RuntimeError) as error:
             return _baseline_failure(args, str(error))
@@ -557,23 +670,25 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     if args.format != "sarif":
         for result in input_errors:
-            print(f"Error: Input error: {result.file}: {result.input_error}", file=sys.stderr)
+            if result.file:
+                print(f"Error: Input error: {result.file}: {result.input_error}", file=sys.stderr)
+            else:
+                print(f"Error: {result.input_error}", file=sys.stderr)
 
-    # scan_python_file() never runs H1/H3/H7 (they reason over a declared
-    # config schema, which AST extraction from .py source does not produce).
-    # If the user explicitly asked for --patterns made up entirely of those,
-    # every .py input silently scores zero structural findings — which would
-    # otherwise look identical to a clean PASS to a CI gate using
-    # --fail-on. Surface it instead of staying silent.
+    # H1 and H3 apply to extracted tool literals, but not to Python
+    # prompt text. H7 requires a message sequence.
     if args.patterns and set(args.patterns) <= PYTHON_EXTRACTION_EXCLUDED_PATTERNS:
-        scanned_python_files = sorted(fp for fp in results if Path(fp).suffix == ".py")
-        if scanned_python_files:
+        wants_tools = bool({"H1", "H3"}.intersection(args.patterns))
+        inapplicable = sum(
+            Path(fp).suffix.lower() == ".py" and not (wants_tools and result.inspected.get("tools"))
+            for fp, result in results.items()
+        )
+        if inapplicable:
             requested = ", ".join(sorted(args.patterns))
             print(
                 f"Warning: --patterns {requested} do not apply to Python extraction mode "
-                "(only H2, H4, H5, H6 run against prompts extracted from .py files); "
-                f"{len(scanned_python_files)} Python file(s) will report zero structural "
-                "findings for these patterns regardless of content.",
+                f"for {inapplicable} Python file(s). H1 and H3 require extracted tool definitions. "
+                "H7 requires a message sequence.",
                 file=sys.stderr,
             )
 
@@ -639,7 +754,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     elif args.format == "markdown":
         for key, result in results.items():
             if result.input_error:
-                print(f"# Lintlang Input Error\n\n- **File:** `{result.file}`\n- **Error:** {result.input_error}\n")
+                file_line = f"- **File:** `{result.file}`\n" if result.file else ""
+                print(f"# Lintlang Input Error\n\n{file_line}- **Error:** {result.input_error}\n")
             else:
                 print(format_markdown(
                     result, show_suggestions=not args.no_suggestions,
@@ -765,6 +881,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     if args.format == "terminal" and len(results) > 1:
         elapsed = time.monotonic() - t_start
         summary = format_summary_table(results, elapsed)
+        # Summary rows include the original keys, even for input errors.
+        if _UNENCODABLE_PATH.search(summary):
+            summary = summary.encode("utf-8", "backslashreplace").decode("utf-8")
         print(summary if use_color else strip_ansi(summary))
 
     # One-line, TTY-only pointer back to the project home. Never shown in
@@ -811,8 +930,11 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         return 1
     if swept_errors:
         # A file a directory scan or --discover swept in could not be read.
-        # Its input error stays attached to that file (an ERROR verdict in
-        # every output format, and the stderr lines above); the rest of the
+        # GitLab Code Quality has no input error record. An incomplete
+        # report must be distinguishable from a successful empty array.
+        if args.format == "gitlab" and not args.write_baseline:
+            return 1
+        # Other formats retain the error on the affected file. The rest of the
         # scan stands and produces its verdicts. The run still fails when a
         # gate was actually requested — --fail-on cannot certify a file it
         # could not read, and a baseline must never silently omit one — and
@@ -832,10 +954,13 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return 1
 
     if pending_baseline is not None:
-        from .baseline import BaselineError, write_baseline
+        from .baseline import BaselineCleanupError, BaselineError, write_baseline
 
         try:
             write_baseline(args.write_baseline, pending_baseline)
+        except BaselineCleanupError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 1
         except (BaselineError, OSError) as error:
             print(f"Error: Baseline was not written: {error}", file=sys.stderr)
             return 1

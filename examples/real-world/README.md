@@ -1,6 +1,6 @@
 # Real-world examples
 
-The five transcript examples have `commands.txt` (the exact `lintlang` invocations), `expected-output.txt` (combined output and exit code, captured with lintlang 0.8.1) and a `README.md` for each input. `tests/test_real_world_examples.py` re-runs every `commands.txt` and compares the result to `expected-output.txt`. The merged-fix replay fetches public Git snapshots on demand.
+The five transcript examples have `commands.txt` (the exact `lintlang` invocations), `expected-output.txt` (combined output and exit code, see each example for the recorded version) and a `README.md` for each input. `tests/test_real_world_examples.py` re-runs every `commands.txt` and compares the result to `expected-output.txt`. The merged-fix replay fetches public Git snapshots on demand.
 
 | Example | Input | Shows |
 | --- | --- | --- |

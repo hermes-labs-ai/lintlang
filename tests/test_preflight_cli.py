@@ -300,3 +300,41 @@ def test_scan_and_preflight_help_remain_separate(capsys):
     assert "--include-snippets" in preflight_output
     assert "--include-snippets" not in scan_output
     assert "--fail-on" in scan_output
+
+
+def test_cli_oversized_json_integer_returns_redacted_error(monkeypatch, capsys, tmp_path):
+    context = tmp_path / "context.json"
+    context.write_text('{"bindings": [' + "9" * 5000 + ']}', encoding="utf-8")
+    _stdin(monkeypatch, "Hello")
+    assert main(["preflight", "-", "--context", str(context), "--format", "json"]) == 2
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert payload["status"] == "ERROR"
+    assert payload["diagnostics"][0]["code"] == "INVALID_CONTEXT_JSON"
+    assert "9" * 100 not in captured.out + captured.err
+
+    context.write_text('{"bindings": []}', encoding="utf-8")
+    _stdin(monkeypatch, "Hello")
+    assert main(["preflight", "-", "--context", str(context), "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "ALLOW"
+
+
+def test_cli_context_decoder_recursion_error_is_redacted(monkeypatch, capsys, tmp_path):
+    from lintlang import preflight_cli
+
+    context = tmp_path / "context.json"
+    context.write_text('{"bindings": []}', encoding="utf-8")
+    _stdin(monkeypatch, "Hello")
+    original_loads = json.loads
+
+    def fail_loads(*args, **kwargs):
+        raise RecursionError("private decoder failure")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(preflight_cli.json, "loads", fail_loads)
+        assert main(["preflight", "-", "--context", str(context), "--format", "json"]) == 2
+    captured = capsys.readouterr()
+    payload = original_loads(captured.out)
+    assert payload["status"] == "ERROR"
+    assert payload["diagnostics"][0]["code"] == "INVALID_CONTEXT_JSON"
+    assert "private decoder failure" not in captured.out + captured.err
