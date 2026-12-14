@@ -29,7 +29,7 @@ We compared LintLang 0.10.0 H2 and SkillEvaluator’s retry matcher on 782 files
 
 ### Try the correction in this checkout
 
-Run `uvx --isolated --from . lintlang scan samples/h2_validation_rerun.yaml --fail-on fail`. Expect an H2 finding and exit code 1. The instruction says to rerun validation until it succeeds. If the cause is a missing permission, another attempt may never help.
+Run `uvx --no-cache --from . lintlang scan samples/h2_validation_rerun.yaml --fail-on fail`. Expect an H2 finding and exit code 1. The instruction says to rerun validation until it succeeds. If the cause is a missing permission, another attempt may never help.
 
 Give the agent a way out. For example, “Make at most three validation attempts in total. If the last attempt fails, report the error and leave the live view unchanged.”
 
@@ -59,4 +59,4 @@ uv run --no-project --python 3.13 --with lintlang==0.10.0 \
 
 Expect `H2=[]` on both rows and `SkillEvaluator=[833]` and `SkillEvaluator=[30]` respectively. The replay calls the pinned matcher directly using the packaged word lists. It does not run the entire SkillEvaluator suite. The archive directory remains available for repeat runs.
 
-To compare this checkout on the same files, rerun the last command with `--with .` in place of `--with lintlang==0.10.0`. Expect `H2=[30]` for the Snowflake instruction and `H2=[]` for the quality playbook. The other 780 files produced no H2 findings in either run.
+To compare this checkout on the same files, rerun the last command with `--refresh-package lintlang --with .` in place of `--with lintlang==0.10.0`. Expect `H2=[30]` for the Snowflake instruction and `H2=[]` for the quality playbook. The other 780 files produced no H2 findings in either run.
