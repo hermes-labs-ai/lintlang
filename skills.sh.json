@@ -1,0 +1,20 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "groupings": [
+    {
+      "title": "Check agent instructions",
+      "description": "Find unclear tool descriptions, missing stop conditions and conflicting instructions in SKILL.md, AGENTS.md or CLAUDE.md.",
+      "skills": ["lintlang"]
+    },
+    {
+      "title": "Audit named files",
+      "description": "Ask for a verdict on a specific prompt, tool definition or agent config. The audit reads only the files you name.",
+      "skills": ["lintlang-audit"]
+    },
+    {
+      "title": "Test fixture",
+      "description": "Skip this entry when installing. It is a sample with a deliberately incomplete description for testing LintLang.",
+      "skills": ["missing-trigger"]
+    }
+  ]
+}
