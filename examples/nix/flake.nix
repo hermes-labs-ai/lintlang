@@ -25,7 +25,10 @@
             };
 
             dependencies = [ python.pyyaml ];
-            meta.mainProgram = "lintlang";
+            meta = {
+              license = pkgs.lib.licenses.asl20;
+              mainProgram = "lintlang";
+            };
           };
         });
     };

@@ -38,4 +38,6 @@ jobs:
           FLAKE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           flake="github:hermes-labs-ai/lintlang/$FLAKE_REVISION?dir=examples/nix#lintlang"
-          test "$(nix run --no-write-lock-file "$flake" -- --version)" = 'lintlang 0.10.0'
+          version=$(nix --option access-tokens '' run --no-write-lock-file "$flake" -- --version)
+          printf '%s\n' "$version"
+          test "$version" = 'lintlang 0.10.0'
