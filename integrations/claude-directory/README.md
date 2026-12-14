@@ -5,7 +5,7 @@ Paste one or two redacted LintLang JSON reports into Claude. This
 directory edition explains the findings and what to check next. It
 does not open files, run scans or apply fixes.
 
-[Privacy policy](#privacy-policy) · [Documentation](https://lintlang.ai/)
+[Privacy policy](https://github.com/hermes-labs-ai/lintlang/blob/7293947868fe0d48ae3eabefa00fc91ced873510/integrations/claude-directory/README.md#privacy-policy) · [Documentation](https://lintlang.ai/)
 
 ## Compare two reports
 
