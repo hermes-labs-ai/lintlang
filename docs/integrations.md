@@ -11,6 +11,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | --- | --- | --- | --- | --- |
 | Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
 | Rulesync | Before generating host skills or when shared skills change | Rulesync and a LintLang runner | Advisory by default; opt-in finding threshold | [Shared skill check](../examples/rulesync/README.md) |
+| Dify Workflow and Chatflow | DSL export after prompt edits | Workflow or Chatflow YAML with an LLM system or completion prompt | Advisory by default, optional `--fail-on` gate | [Dify guide](../integrations/dify/README.md) |
 | GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Advisory by default; opt-in finding threshold | [Advisory GitHub check](github.md#try-one-advisory-check) |
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
 | reviewdog | Pull request scan with GitHub Actions | LintLang SARIF and a pinned reviewdog binary | The job annotates up to nine findings. | [reviewdog setup](github.md#show-lintlang-findings-in-reviewdog) |

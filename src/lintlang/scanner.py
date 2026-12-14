@@ -323,6 +323,8 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     if not inspected:
         if config.not_agent_content:
             skipped = f"this is {config.not_agent_content}, not agent-facing content"
+        elif config.kind == "dify":
+            skipped = "no nonempty system or completion prompt was found in a Dify LLM node"
         elif config.kind in ("instructions", "prompt"):
             skipped = "the file is empty"
         else:
@@ -537,6 +539,24 @@ def _description_segment_findings(config: AgentConfig, pattern_ids: list[str]) -
     return findings
 
 
+def _dify_prompt_findings(config: AgentConfig, pattern_ids: list[str]) -> list[Finding]:
+    """Evaluate each Dify prompt separately and keep its YAML path and region."""
+    findings: list[Finding] = []
+    detectors = [PATTERNS[pid]["detect"] for pid in pattern_ids if pid in PATTERNS]
+    for begin, end, path in config.prompt_segments:
+        text = config.system_prompt[begin:end]
+        prompt = AgentConfig(system_prompt=text, source_file=config.source_file)
+        for detector in detectors:
+            for finding in detector(prompt):
+                finding.location = path
+                if config.source_map:
+                    finding.source_region = config.source_map.scalar_region(path, text, finding.offset)
+                if finding.offset is not None:
+                    finding.offset += begin
+                findings.append(finding)
+    return findings
+
+
 def scan_config(
     config: AgentConfig,
     patterns: list[str] | None = None,
@@ -555,17 +575,19 @@ def scan_config(
     herm = score_text(text, source_path=config.source_file)
 
     # Structural detectors (H1-H7) as supplementary findings
-    structural: list[Finding] = []
     pattern_ids = patterns or list(PATTERNS.keys())
-    for pid in pattern_ids:
-        if pid not in PATTERNS:
-            continue
-        detector = PATTERNS[pid]["detect"]
-        structural.extend(detector(config))
-
-    # Description segments are screened with the content detectors the
-    # user selected, under the calibration constraints documented above.
-    structural.extend(_description_segment_findings(config, pattern_ids))
+    if config.kind == "dify":
+        structural = _dify_prompt_findings(config, pattern_ids)
+    else:
+        structural = []
+        for pid in pattern_ids:
+            if pid not in PATTERNS:
+                continue
+            detector = PATTERNS[pid]["detect"]
+            structural.extend(detector(config))
+        # Description segments are screened with the content detectors the
+        # user selected, under the calibration constraints documented above.
+        structural.extend(_description_segment_findings(config, pattern_ids))
 
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     structural.sort(key=lambda f: severity_order.get(f.severity.value, 5))
