@@ -1,0 +1,54 @@
+name: Flymake Linux replay
+
+on:
+  push:
+    branches: [codex/flymake-linux-proof-20261214]
+
+permissions: {}
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      FLYMAKE_SHA: 2e32fe4a79324c5ca2f85338146d2227a10c3602
+    steps:
+      - name: Fetch the exact public PR
+        run: |
+          set -euo pipefail
+          git clone https://github.com/roli-lpci/flymake-collection.git "$RUNNER_TEMP/flymake-collection"
+          git -C "$RUNNER_TEMP/flymake-collection" checkout --detach "$FLYMAKE_SHA"
+          test "$(git -C "$RUNNER_TEMP/flymake-collection" rev-parse HEAD)" = "$FLYMAKE_SHA"
+      - name: Run the Ubuntu 20.04 test installer and scanner
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --mount "type=bind,source=$RUNNER_TEMP/flymake-collection,target=/source,readonly" \
+            ubuntu@sha256:c664f8f86ed5a386b0a340d981b8f81714e21a8b9c73f658c4bea56aa179d54a \
+            bash -c '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get -qq update
+              apt-get -qq install -y --no-install-recommends ca-certificates curl python3-pip
+              /source/tests/checkers/installers/lintlang.bash
+              test "$(lintlang --version)" = "lintlang 0.10.0"
+              code=0
+              printf "%s\n" "# Instructions" "Reply only in JSON." "Reply only in Markdown." \
+                | lintlang scan --stdin-filename AGENTS.md --fail-on review - > /tmp/finding || code=$?
+              test "$code" -eq 1
+              grep -F H6 /tmp/finding
+            '
+      - name: Run exact Flymake fixtures on Linux
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends emacs-nox
+          python3 -m venv "$RUNNER_TEMP/flymake-cli"
+          export PATH="$RUNNER_TEMP/flymake-cli/bin:$PATH"
+          python -m pip install 'lintlang==0.10.0'
+          sudo mkdir -p /workspaces
+          sudo ln -s "$RUNNER_TEMP/flymake-collection" /workspaces/flymake-collection
+          cd "$RUNNER_TEMP/flymake-collection"
+          emacs --version | head -n 1
+          make lint
+          python tests/checkers/run-test-case tests/checkers/test-cases/lintlang.yml
