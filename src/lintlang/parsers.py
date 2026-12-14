@@ -11,6 +11,7 @@ All parsers normalize to AgentConfig.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections.abc import Hashable, Iterator
@@ -243,8 +244,10 @@ class _BoundedSafeLoader(yaml.SafeLoader):
 _BoundedSafeLoader.add_constructor("tag:yaml.org,2002:int", _BoundedSafeLoader.construct_yaml_int)
 
 
-class _SkillFrontMatterLoader(_BoundedSafeLoader):
-    """Check each authored skill mapping before merging inherited defaults."""
+class _UniqueKeyFrontMatterLoader(_BoundedSafeLoader):
+    """Check each authored metadata mapping before merging inherited defaults."""
+
+    document_label: str
 
     def __init__(self, stream: str):
         super().__init__(stream)
@@ -274,10 +277,57 @@ class _SkillFrontMatterLoader(_BoundedSafeLoader):
                     continue  # SafeLoader reports invalid mapping keys.
                 if key in seen:
                     raise ValueError(
-                        f"Duplicate YAML key in SKILL.md front matter at line {mark.line + 2}, column {mark.column + 1}"
+                        f"Duplicate YAML key in {self.document_label} front matter "
+                        f"at line {mark.line + 2}, column {mark.column + 1}"
                     )
                 seen.add(key)
         super().flatten_mapping(node)
+
+
+class _SkillFrontMatterLoader(_UniqueKeyFrontMatterLoader):
+    document_label = "SKILL.md"
+
+
+_COPILOT_INTEGER = re.compile(r"[+-]?(?:0|[1-9][0-9]*|0x[0-9a-fA-F]+|0o[0-7]+|0b[01]+)")
+_COPILOT_FLOAT = re.compile(
+    r"[+-]?(?:(?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+)"
+)
+
+
+def _finite_copilot_integer(value: str) -> bool:
+    if value.lstrip("+-").startswith(("0b", "0o", "0x")):
+        try:
+            return math.isfinite(int(value, 0))
+        except OverflowError:
+            return False
+    return math.isfinite(float(value))
+
+
+class _CopilotAgentFrontMatterLoader(_UniqueKeyFrontMatterLoader):
+    document_label = "the Copilot agent profile"
+
+    def resolve(self, kind, value, implicit):
+        tag = super().resolve(kind, value, implicit)
+        if kind is not yaml.ScalarNode or not implicit[0]:
+            return tag
+        # Keep the CLI's scalar typing and literal merge keys local to profiles.
+        if tag == "tag:yaml.org,2002:bool" and value.lower() in {"true", "false"}:
+            return tag
+        if _COPILOT_INTEGER.fullmatch(value):
+            return "tag:yaml.org,2002:int" if _finite_copilot_integer(value) else "tag:yaml.org,2002:str"
+        if _COPILOT_FLOAT.fullmatch(value):
+            return "tag:yaml.org,2002:float" if math.isfinite(float(value)) else "tag:yaml.org,2002:str"
+        if tag == "tag:yaml.org,2002:float" and value.lower().lstrip("+-") in {".inf", ".nan"}:
+            return "tag:yaml.org,2002:null"
+        if tag in {
+            "tag:yaml.org,2002:bool",
+            "tag:yaml.org,2002:int",
+            "tag:yaml.org,2002:float",
+            "tag:yaml.org,2002:merge",
+            "tag:yaml.org,2002:timestamp",
+        }:
+            return "tag:yaml.org,2002:str"
+        return tag
 
 
 class _TolerantLoader(_BoundedSafeLoader):
@@ -380,8 +430,8 @@ def parse_json(text: str, source_file: str = "") -> AgentConfig:
 
 
 _FRONT_MATTER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
-_CLAUDE_RULE_FRONT_MATTER = re.compile(
-    r"\A(?:\ufeff)?---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
+_PROJECT_MARKDOWN_FRONT_MATTER = re.compile(
+    r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
 )
 _MARKDOWN_SUFFIXES = frozenset({".md", ".markdown", ".mdc"})
 _INSTRUCTION_BASENAMES = frozenset({"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md", "SKILL.md"})
@@ -410,6 +460,25 @@ def is_claude_rule_path(path: Path) -> bool:
     parents = Path(os.path.normpath(path)).parts[:-1]
     return path.name.endswith(".md") and any(
         parents[index : index + 2] == (".claude", "rules") for index in range(len(parents) - 1)
+    )
+
+
+def is_copilot_agent_directory(path: Path) -> bool:
+    """Recognize visible directories in a GitHub Copilot project-agent tree."""
+    parts = Path(os.path.normpath(path)).parts
+    return any(
+        parts[index : index + 2] == (".github", "agents")
+        and not any(part.startswith(".") for part in parts[index + 2 :])
+        for index in range(len(parts) - 1)
+    )
+
+
+def is_copilot_agent_path(path: Path) -> bool:
+    """Recognize project agent profiles used by GitHub Copilot."""
+    return (
+        path.suffix == ".md"
+        and not path.name.startswith(".")
+        and is_copilot_agent_directory(path.parent)
     )
 
 
@@ -498,6 +567,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     path = Path(source_file)
     layout = path if selection_path is None else selection_path
     claude_rule = is_claude_rule_path(layout)
+    copilot_agent = is_copilot_agent_path(layout)
     suffix = path.suffix.lower()
     body = text
     skill = None
@@ -506,28 +576,40 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     project_cursor_rule = False
     offset = 0
 
-    match = (_CLAUDE_RULE_FRONT_MATTER if claude_rule else _FRONT_MATTER).match(text)
+    match = (_PROJECT_MARKDOWN_FRONT_MATTER if claude_rule or copilot_agent else _FRONT_MATTER).match(text)
+    if copilot_agent and match is None and re.match(r"\A(?:\ufeff)?---[ \t]*(?:\r?\n|\Z)", text):
+        raise ValueError("Unclosed YAML front matter in the Copilot agent profile at line 1, column 1")
     if match and claude_rule:
         # Claude Code removes the front matter even when its paths field cannot be parsed.
         offset = text[: match.end()].count("\n")
         body = text[match.end() :]
     elif match:
-        loader = _SkillFrontMatterLoader if path.name == "SKILL.md" else _BoundedSafeLoader
+        if copilot_agent:
+            loader = _CopilotAgentFrontMatterLoader
+        elif path.name == "SKILL.md":
+            loader = _SkillFrontMatterLoader
+        else:
+            loader = _BoundedSafeLoader
         try:
             meta = yaml.load(match.group(1), Loader=loader)  # noqa: S506 - SafeLoader subclass
         except yaml.YAMLError as error:
-            if path.name == "SKILL.md":
-                message = "Invalid YAML front matter in SKILL.md"
+            if path.name == "SKILL.md" or copilot_agent:
+                subject = "the Copilot agent profile" if copilot_agent else "SKILL.md"
+                message = f"Invalid YAML front matter in {subject}"
                 mark = getattr(error, "problem_mark", None)
                 if mark is not None:
                     # The opening fence is on line 1, before the parsed YAML.
                     message += f" at line {mark.line + 2}, column {mark.column + 1}"
                 raise ValueError(message) from None
             meta = None
-        if isinstance(meta, dict):
+        if copilot_agent and meta is not None and not isinstance(meta, dict):
+            raise ValueError("Copilot agent profile front matter must be a YAML mapping")
+        if isinstance(meta, dict) or (copilot_agent and meta is None):
             offset = text[: match.end()].count("\n")
             body = text[match.end() :]
             cursor_rule = _is_cursor_rule_path(source_file)
+            if meta is None:
+                meta = {}
             if cursor_rule and meta.get("alwaysApply") is True:
                 # PyYAML also coerces YAML 1.1 aliases such as "on" to true.
                 # Only the documented boolean form bypasses selection checks.
@@ -535,7 +617,17 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 value = locations.nodes.get("alwaysApply") if locations is not None else None
                 rule_always_applies = isinstance(value, yaml.ScalarNode) and value.value.lower() == "true"
             selection_source = source_file if selection_path is None else str(selection_path)
-            if cursor_rule:
+            if copilot_agent:
+                skill = _skill_meta(meta, match.group(1), source_file)
+                locations = _source_map(match.group(1), meta)
+                if "name" in meta and not isinstance(meta["name"], str):
+                    name_key = locations.key_region("name") if locations is not None else None
+                    location = f" at line {name_key.start_line + 1}" if name_key is not None else ""
+                    raise ValueError(f"Copilot agent profile name must be text{location}")
+                description_key = locations.key_region("description") if locations is not None else None
+                if description_key is not None:
+                    skill.description_line = description_key.start_line + 1
+            elif cursor_rule:
                 project_cursor_rule = Path(selection_source).parts[-3:-1] == (".cursor", "rules")
                 # Rule collections outside the project layout also carry
                 # selection prose, without project-rule H1 checks.
@@ -543,6 +635,9 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                     rule = _skill_meta(meta, match.group(1), source_file)
             elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
+
+    if copilot_agent and skill is None:
+        skill = _skill_meta({}, "", source_file)
 
     kind = "prompt"
     if path.name == ".windsurfrules" or claude_rule:
@@ -571,6 +666,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     config.rule_description = rule
     config.rule_always_applies = rule_always_applies
     config.project_cursor_rule = project_cursor_rule
+    config.copilot_agent = copilot_agent
     return config
 
 
