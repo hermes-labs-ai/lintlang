@@ -306,6 +306,13 @@ def parse_yaml(text: str, source_file: str = "") -> AgentConfig:
         return _normalize({}, source_file, document=data, source_map=locations)
     if not isinstance(data, dict):
         return AgentConfig(system_prompt=text, source_file=source_file, raw={}, kind="prompt")
+    dify_prompts = _dify_prompts(data)
+    if dify_prompts is not None:
+        config = AgentConfig(raw=data, source_file=source_file, kind="dify")
+        config.source_map = locations
+        config.prompt_paths = [path for path, _ in dify_prompts]
+        _set_prompt_parts(config, dify_prompts)
+        return config
     return _normalize(data, source_file, source_map=locations)
 
 
@@ -542,6 +549,46 @@ def _set_prompt_parts(config: AgentConfig, parts: list[tuple[str, str]]) -> None
 
 def _source_child(path: str, key: str) -> str:
     return f"{path}.{key}" if path else key
+
+
+def _dify_prompts(data: dict) -> list[tuple[str, str]] | None:
+    """Recognize Dify Workflow/Chatflow exports and read authored LLM prompts."""
+    app = data.get("app")
+    if data.get("kind") != "app" or not isinstance(app, dict) or app.get("mode") not in ("workflow", "advanced-chat"):
+        return None
+    workflow = data.get("workflow")
+    graph = workflow.get("graph") if isinstance(workflow, dict) else None
+    nodes = graph.get("nodes") if isinstance(graph, dict) else None
+    if not isinstance(nodes, list):
+        raise ValueError("Dify DSL export needs a workflow.graph.nodes list.")
+
+    prompts: list[tuple[str, str]] = []
+    for index, node in enumerate(nodes):
+        payload = node.get("data") if isinstance(node, dict) else None
+        if not isinstance(payload, dict) or payload.get("type") != "llm":
+            continue
+        template = payload.get("prompt_template")
+        path = f"workflow.graph.nodes[{index}].data.prompt_template"
+        if isinstance(template, list):
+            for message_index, message in enumerate(template):
+                if isinstance(message, dict) and message.get("role") == "system":
+                    _append_dify_prompt(prompts, message, f"{path}[{message_index}]")
+        elif isinstance(template, dict):
+            _append_dify_prompt(prompts, template, path)
+        elif template is not None:
+            raise ValueError(f"Dify LLM prompt template must be a list or mapping at {path}.")
+    return prompts
+
+
+def _append_dify_prompt(prompts: list[tuple[str, str]], template: dict, path: str) -> None:
+    field = "jinja2_text" if template.get("edition_type") == "jinja2" else "text"
+    value = template.get(field)
+    if value is None:
+        return
+    if not isinstance(value, str):
+        raise ValueError(f"Dify LLM prompt must be text at {path}.{field}.")
+    if value.strip():
+        prompts.append((f"{path}.{field}", value))
 
 
 def _normalize(
