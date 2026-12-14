@@ -1,0 +1,4 @@
+{
+  "{AGENTS,CLAUDE,GEMINI,SKILL}.md": "lintlang scan --fail-on review --",
+  ".github/{copilot-instructions.md,instructions/**/*.instructions.md}": "lintlang scan --fail-on review --"
+}
