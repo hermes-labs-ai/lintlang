@@ -298,10 +298,10 @@ Already linting a skills directory? [Upgrade that check and test its rollback](h
 for one instruction file your agent already reads. Enter its path once, then
 copy or download the workflow and [run it on a pull request](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#try-one-advisory-check).
 
-**What did a green check inspect?** [BMAD UltraCode Goal’s LintLang job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/49254819247/job/151533694626)
+**What did a green check inspect?** [BMAD UltraCode Goal’s LintLang 0.9.1 job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/49254819247/job/151533694626)
 passed with 20 files marked `PASS`, 140 skipped and one LOW finding.
 [Replay the check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#read-a-green-skill-check)
-to see which six `SKILL.md` files it covered and what changed in our 0.10.0 replay.
+to list the six `SKILL.md` files and compare the same scan on 0.10.0.
 
 Generate a pinned GitHub Actions workflow that scans the repository directory:
 

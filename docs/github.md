@@ -104,8 +104,10 @@ see [the single-skill workflow](#check-one-skill).
 
 [BMAD UltraCode Goal’s CI job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/49254819247/job/151533694626)
 ran [LintLang 0.9.1](https://github.com/armelhbobdad/bmad-module-ultracode-goal/blob/a7bf641b8949e75f315b1d25e04f511dc6fae5ed/package.json#L44)
-with `--fail-on fail`. A file had a LOW [H5 finding](https://lintlang.ai/rules/h5)
-and still earned a `PASS`. The threshold lets that finding through.
+with `--fail-on fail` after the maintainer [merged our version update](https://github.com/armelhbobdad/bmad-module-ultracode-goal/pull/360).
+A LOW [H5 finding](https://lintlang.ai/rules/h5) can appear on a file marked
+`PASS`, so the job stayed green. GitHub requires sign-in to read the logs.
+You can reproduce the result locally without signing in.
 
 Download the [source snapshot](https://github.com/armelhbobdad/bmad-module-ultracode-goal/archive/a7bf641b8949e75f315b1d25e04f511dc6fae5ed.zip)
 and open its extracted root. With [uv](https://docs.astral.sh/uv/) and
@@ -129,9 +131,9 @@ In our local replay on Python 3.12, replacing only the version with
 | 0.9.1 | 20 | 140 | 1 | 0 |
 | 0.10.0 | 20 | 137 | 1 | 0 |
 
-The same 20 Markdown paths passed both times. Three Python test fixtures
-listed as skipped in 0.9.1 disappeared from the 0.10.0 report. Removing
-the exclusion made both versions exit 1 on two fixture input errors.
+The same 20 Markdown paths passed both times. Three Python files matching
+the fixture exclusion appeared as skips in 0.9.1 and were absent in 0.10.0.
+Removing the exclusion made both versions exit 1 on two fixture input errors.
 
 For your own repository, compare the printed paths with the skills you
 expect CI to cover. Check the exclusion against your tree before copying it.
