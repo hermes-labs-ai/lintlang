@@ -49,19 +49,27 @@ print("LL_EDITOR_RUNNER_VERSION=" + runner_version, file=sys.stderr)
 
 import json
 from pathlib import Path
-from lintlang.instructions import is_recognized_instruction_path
-from lintlang.parsers import decode_file_bytes
+from lintlang import instructions, parsers
 from lintlang.sarif import find_repository_root, format_sarif, format_sarif_error
 
 filename, relative = sys.argv[1:]
-if not is_recognized_instruction_path(relative):
-    raise SystemExit(4)
-# Scan the buffer once. Older formatters omit partial coverage from SARIF.
+recognized = instructions.is_recognized_instruction_path(relative)
+if not recognized:
+    # These discovery helpers are optional, even for protocol 1. The CLI's
+    # disk-based eligibility check would ignore unsaved front matter.
+    candidate = getattr(instructions, "_is_claude_agent_candidate", None)
+    has_metadata = getattr(parsers, "has_claude_agent_front_matter", None)
+    if not callable(candidate) or not callable(has_metadata) or not candidate(Path(filename)):
+        raise SystemExit(4)
 try:
-    text = decode_file_bytes(sys.stdin.buffer.read())
-except (UnicodeError, OSError):
-    print(format_sarif_error("Could not read instruction file"))
+    text = parsers.decode_file_bytes(sys.stdin.buffer.read())
+    if not recognized and not has_metadata(text):
+        raise SystemExit(4)
+except (ValueError, OSError):
+    # Decoding errors and the scanner's YAML limits are input errors.
+    print(format_sarif_error("Could not inspect instruction file"))
     raise SystemExit(1)
+# Scan the buffer once. Older formatters omit partial coverage from SARIF.
 result = scanner.scan_source(text, filename, explicit=True)
 if result.input_error is not None or result.skipped is not None:
     print(format_sarif_error("Could not inspect instruction file"))
