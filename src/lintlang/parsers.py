@@ -11,6 +11,7 @@ All parsers normalize to AgentConfig.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections.abc import Hashable, Iterator
@@ -289,9 +290,17 @@ class _SkillFrontMatterLoader(_UniqueKeyFrontMatterLoader):
 
 _COPILOT_INTEGER = re.compile(r"[+-]?(?:0|[1-9][0-9]*|0x[0-9a-fA-F]+|0o[0-7]+|0b[01]+)")
 _COPILOT_FLOAT = re.compile(
-    r"[+-]?(?:(?:(?:0|[1-9][0-9]*)\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-    r"|(?:0|[1-9][0-9]*)[eE][+-]?[0-9]+)"
+    r"[+-]?(?:(?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+)"
 )
+
+
+def _finite_copilot_integer(value: str) -> bool:
+    if value.lstrip("+-").startswith(("0b", "0o", "0x")):
+        try:
+            return math.isfinite(int(value, 0))
+        except OverflowError:
+            return False
+    return math.isfinite(float(value))
 
 
 class _CopilotAgentFrontMatterLoader(_UniqueKeyFrontMatterLoader):
@@ -301,18 +310,20 @@ class _CopilotAgentFrontMatterLoader(_UniqueKeyFrontMatterLoader):
         tag = super().resolve(kind, value, implicit)
         if kind is not yaml.ScalarNode or not implicit[0]:
             return tag
-        # The CLI accepts old YAML boolean aliases, leading-zero integers and
-        # dates as text. Keep its observed typing local to Copilot profiles.
-        if value.lower() in {"true", "false"}:
-            return "tag:yaml.org,2002:bool"
+        # Keep the CLI's scalar typing and literal merge keys local to profiles.
+        if tag == "tag:yaml.org,2002:bool" and value.lower() in {"true", "false"}:
+            return tag
         if _COPILOT_INTEGER.fullmatch(value):
-            return "tag:yaml.org,2002:int"
+            return "tag:yaml.org,2002:int" if _finite_copilot_integer(value) else "tag:yaml.org,2002:str"
         if _COPILOT_FLOAT.fullmatch(value):
-            return "tag:yaml.org,2002:float"
+            return "tag:yaml.org,2002:float" if math.isfinite(float(value)) else "tag:yaml.org,2002:str"
+        if tag == "tag:yaml.org,2002:float" and value.lower().lstrip("+-") in {".inf", ".nan"}:
+            return "tag:yaml.org,2002:null"
         if tag in {
             "tag:yaml.org,2002:bool",
             "tag:yaml.org,2002:int",
             "tag:yaml.org,2002:float",
+            "tag:yaml.org,2002:merge",
             "tag:yaml.org,2002:timestamp",
         }:
             return "tag:yaml.org,2002:str"
@@ -601,6 +612,14 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
             selection_source = source_file if selection_path is None else str(selection_path)
             if copilot_agent:
                 skill = _skill_meta(meta, match.group(1), source_file)
+                locations = _source_map(match.group(1), meta)
+                if "name" in meta and not isinstance(meta["name"], str):
+                    name_key = locations.key_region("name") if locations is not None else None
+                    location = f" at line {name_key.start_line + 1}" if name_key is not None else ""
+                    raise ValueError(f"Copilot agent profile name must be text{location}")
+                description_key = locations.key_region("description") if locations is not None else None
+                if description_key is not None:
+                    skill.description_line = description_key.start_line + 1
             elif cursor_rule:
                 project_cursor_rule = Path(selection_source).parts[-3:-1] == (".cursor", "rules")
                 # Rule collections outside the project layout also carry

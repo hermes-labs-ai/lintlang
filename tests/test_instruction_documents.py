@@ -107,14 +107,25 @@ def test_copilot_profile_flags_missing_or_unusable_description(fields):
     assert result.inspected["agent_description"] == 1
 
 
-@pytest.mark.parametrize("description", ["on", "yes", "023", "1_000", "2026-01-01", '"true"'])
+@pytest.mark.parametrize(
+    "description",
+    ["on", "yes", "023", "1_000", "2026-01-01", '"true"', "TrUe", "NuLl", "1e309", ".iNf", "+.nan", "9" * 350],
+)
 def test_copilot_profile_preserves_cli_text_scalars(description):
     text = f"---\ndescription: {description}\n---\nReport findings once.\n"
     result = scan_source(text, ".github/agents/reviewer.agent.md")
-    assert {finding.code for finding in result.structural_findings} == {"H1.2"}
+    assert result.input_error is None
+    expected = "H1.2" if len(description) < 20 else "H1.8"
+    assert {finding.code for finding in result.structural_findings} == {expected}
 
 
-@pytest.mark.parametrize("description", ["TRUE", "False", "null", "~", "1e3", "+12", ".5", "1.", "0x10", "0b10"])
+@pytest.mark.parametrize(
+    "description",
+    [
+        "TRUE", "False", "null", "Null", "~", "1e3", "+12", ".5", "1.", "0x10", "-0x10", "0b10", ".inf",
+        "-.inf", ".nan", "01.5", "01e3", "1e-429",
+    ],
+)
 def test_copilot_profile_flags_cli_nontext_scalars(description):
     text = f"---\ndescription: {description}\n---\nReport findings once.\n"
     result = scan_source(text, ".github/agents/reviewer.agent.md")
@@ -151,6 +162,26 @@ def test_copilot_profile_reports_duplicate_description_at_the_second_key():
     result = scan_source(text, ".github/agents/reviewer.agent.md")
     assert compute_verdict(result) == "ERROR"
     assert "Duplicate YAML key in the Copilot agent profile front matter at line 3, column 1" in result.input_error
+
+
+@pytest.mark.parametrize("header", ['"description": [review]', "  description: [review]", "{description: [review]}"])
+def test_copilot_description_finding_identifies_the_yaml_key_line(header):
+    result = scan_source(f"---\n{header}\n---\nReport findings once.\n", ".github/agents/reviewer.agent.md")
+    (finding,) = result.structural_findings
+    assert finding.code == "H1.1"
+    assert finding.source_region.start_line == 2
+
+
+def test_copilot_profile_does_not_inherit_description_through_yaml_merge_key():
+    text = "---\ndefaults: &defaults {description: Use when reviewing.}\n<<: *defaults\n---\nReport findings once.\n"
+    result = scan_source(text, ".github/agents/reviewer.agent.md")
+    assert {finding.code for finding in result.structural_findings} == {"H1.1"}
+
+
+def test_copilot_profile_rejects_nontext_optional_name():
+    text = "---\nname: [one, two]\ndescription: Use when reviewing a change.\n---\nReport findings once.\n"
+    result = scan_source(text, ".github/agents/reviewer.agent.md")
+    assert "Copilot agent profile name must be text at line 2" in result.input_error
 
 
 def test_findings_carry_the_file_line_and_quote_the_whole_line(tmp_path):
