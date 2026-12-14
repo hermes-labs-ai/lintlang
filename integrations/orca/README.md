@@ -17,7 +17,7 @@ Open an **Instruction check** terminal alongside your agent in each new local Gi
    uvx --offline --from lintlang==0.10.0 lintlang scan --discover examples/real-world/skill-empty-description/fixtures/fixed
    ```
 
-3. If your Git repository has no root `orca.yaml`, copy the [example](orca.yaml) there. Otherwise add `defaultTabs` to the existing file and preserve its other settings. If the file already has that list, append only **Instruction check** and keep the existing first tab for the agent. Commit the change on the branch you use to create worktrees.
+3. If your Git repository has no root `orca.yaml`, copy the [example](orca.yaml) there. If the file exists with an empty or missing `defaultTabs` list, add both tabs from the example and preserve all other settings. If the list already has entries, append only **Instruction check** and keep the existing first tab for the agent. Commit the change on the branch you use to create worktrees.
 4. In Orca, create a local worktree from that branch with setup commands enabled. Review and approve the shared command when Orca asks. Open the **Instruction check** tab to see the inspected paths, finding locations, and verdict.
 
 ## Run after an edit
