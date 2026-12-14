@@ -2,7 +2,7 @@
   "name": "lintlang",
   "displayName": "LintLang",
   "version": "0.10.0",
-  "description": "Find conflicting instructions across AGENTS.md and CLAUDE.md. Audit tool descriptions and prompts on request with the local LintLang CLI, or review a saved JSON report.",
+  "description": "Compare redacted LintLang reports to find missed scans and conflicting agent instructions. See what to repair and how to verify it. No file access or command execution.",
   "author": {
     "name": "Hermes Labs",
     "url": "https://hermes-labs.ai"
