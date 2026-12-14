@@ -2,9 +2,6 @@ name: Lint agent instructions
 
 on: [push, pull_request]
 
-permissions:
-  contents: read
-
 jobs:
   lintlang:
     runs-on: docker
@@ -17,6 +14,7 @@ jobs:
       - name: Check repository instructions
         shell: bash
         run: |
+          unset FORGEJO_TOKEN GITHUB_TOKEN GITEA_TOKEN
           scan_env="$(mktemp -d "${RUNNER_TEMP:?}/lintlang.XXXXXX")"
           trap 'rm -rf -- "$scan_env"' EXIT
           python3 -I -m venv "$scan_env"
