@@ -907,9 +907,10 @@ class TestRepositoryDiscovery:
         assert main(["scan", *selected, "--format", "json"]) == 0
         assert json.loads(capsys.readouterr().out) == discovered
 
-    def test_discover_claude_rules_checks_nested_paths_and_later_edits(self, tmp_path, monkeypatch, capsys):
+    @pytest.mark.parametrize("filename", ["retry.md", ".md"])
+    def test_discover_claude_rules_checks_nested_paths_and_later_edits(self, tmp_path, monkeypatch, capsys, filename):
         global_rule = tmp_path / ".claude/rules/README.md"
-        scoped_rule = tmp_path / "packages/web/.claude/rules/verification/retry.md"
+        scoped_rule = tmp_path / "packages/web/.claude/rules/verification" / filename
         notes = tmp_path / ".claude/notes/retry.md"
         for path in (global_rule, scoped_rule, notes):
             path.parent.mkdir(parents=True, exist_ok=True)

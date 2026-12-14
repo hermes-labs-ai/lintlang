@@ -122,7 +122,12 @@ def parse_source(text: str, path: str | Path, *, selection_path: Path | None = N
         return parse_yaml(text, source_file=str(path))
     elif suffix == ".json":
         return parse_json(text, source_file=str(path))
-    elif suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name == ".windsurfrules":
+    elif (
+        suffix in _MARKDOWN_SUFFIXES
+        or suffix in (".txt", ".prompt")
+        or path.name == ".windsurfrules"
+        or (path.name == ".md" and is_claude_rule_path(selection_path or path))
+    ):
         return parse_text(text, source_file=str(path), selection_path=selection_path)
     else:
         # Try JSON, then YAML, then plain text
@@ -403,7 +408,7 @@ def _is_documented_instruction_path(source_file: str) -> bool:
 def is_claude_rule_path(path: Path) -> bool:
     """Recognize the Markdown layout Claude Code loads as project rules."""
     parents = path.parts[:-1]
-    return path.suffix == ".md" and any(
+    return path.name.endswith(".md") and any(
         parents[index : index + 2] == (".claude", "rules") for index in range(len(parents) - 1)
     )
 
@@ -540,14 +545,13 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 skill = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
-    if path.name == ".windsurfrules":
+    if path.name == ".windsurfrules" or claude_rule:
         kind = "instructions"
     elif suffix in _MARKDOWN_SUFFIXES:
         kind = "instructions"
         if (
             skill is None
             and not project_cursor_rule
-            and not claude_rule
             and not _is_documented_instruction_path(source_file)
             and _markdown_is_chat_prompt(body)
         ):

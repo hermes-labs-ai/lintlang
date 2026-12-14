@@ -79,7 +79,7 @@ def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_
     "metadata",
     ["", "paths: ['src/**/*.py']\nignored: Retry until success.\n", "paths: [\nignored: Retry until success.\n"],
 )
-@pytest.mark.parametrize("filename", ["retry.md", "SKILL.md"])
+@pytest.mark.parametrize("filename", ["retry.md", "SKILL.md", ".md"])
 def test_claude_rule_checks_only_the_body_and_preserves_source_lines(metadata, filename):
     text = f"---\n{metadata}---\nRetry until success.\n\n---\n"
     result = scan_source(text, f".claude/rules/team/{filename}")

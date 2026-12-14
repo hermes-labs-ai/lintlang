@@ -681,7 +681,7 @@ def scan_file(
     try:
         if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
-        if selection_path is None and path.suffix == ".md":
+        if selection_path is None and path.name.endswith(".md"):
             layout = Path(os.path.abspath(path))
             if is_claude_rule_path(layout):
                 selection_path = layout

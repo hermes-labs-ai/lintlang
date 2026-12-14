@@ -241,7 +241,7 @@ repos:
     hooks:
       - id: lintlang
         name: Lint Claude Code project rules
-        files: '^(?:[^/]+/)*\.claude/rules/(?:[^/]+/)*[^/]+\.md\Z'
+        files: '^(?:[^/]+/)*\.claude/rules/(?:[^/]+/)*[^/]*\.md\Z'
         args: [--fail-on, fail]
 ```
 

@@ -244,7 +244,7 @@ def discover_instruction_files(
         for filename in sorted(filenames):
             candidate = Path(current) / filename
             recognized = is_recognized_instruction_path(candidate) or (
-                candidate.suffix == ".md" and is_claude_rule_path(Path(os.path.abspath(candidate)))
+                candidate.name.endswith(".md") and is_claude_rule_path(Path(os.path.abspath(candidate)))
             )
             if not recognized and not _is_claude_agent_candidate(candidate):
                 continue
