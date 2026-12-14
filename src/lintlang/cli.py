@@ -977,7 +977,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             print(f"\nVerdict: FAIL — {worst.file} has CRITICAL/HIGH findings", file=sys.stderr)
             return 1
         if args.fail_on == "review" and any(v in ("FAIL", "REVIEW") for v in verdicts):
-            print("\nVerdict: issues found — use --min-severity to filter", file=sys.stderr)
+            reason = "use --min-severity to filter"
+            if args.format == "terminal":
+                reason = "--fail-on review blocks MEDIUM or higher"
+            print(f"\nVerdict: issues found — {reason}", file=sys.stderr)
             return 1
 
     # Legacy --fail-under support (quality score threshold)

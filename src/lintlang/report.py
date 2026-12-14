@@ -375,6 +375,41 @@ def _verdict_short(verdict: str) -> tuple[str, str]:
     }.get(verdict, ("\u274c ERROR", BRIGHT_RED))
 
 
+def _summary_examples(results: dict[str, ScanResult]) -> list[str]:
+    """Keep the next file to inspect visible after a long terminal table."""
+    counts: dict[tuple[str, Severity], int] = {}
+    examples: dict[tuple[str, Severity], tuple[str, int | None]] = {}
+    errors = []
+    for path, result in results.items():
+        label = path if path.isprintable() else repr(path)
+        if result.input_error is not None:
+            errors.append(label)
+            continue
+        if result.skipped is not None:
+            continue
+        for finding in result.structural_findings:
+            key = finding.code, finding.severity
+            counts[key] = counts.get(key, 0) + 1
+            line = finding.source_region.start_line if finding.source_region else None
+            if key not in examples or (examples[key][1] is None and line is not None):
+                examples[key] = label, line
+
+    lines = []
+    if errors:
+        lines.append(f"  Input errors ({len(errors)})  {errors[0]}")
+    if counts:
+        lines.append("  Findings by severity and rule (one example each)")
+        ranked = sorted(counts, key=lambda k: (-k[1].score, -counts[k], k[0]))
+        for code, severity in ranked[:3]:
+            path, line = examples[code, severity]
+            location = f"{path}:{line}" if line is not None else path
+            lines.append(f"  [{severity.value.upper()}] {code} ({counts[code, severity]})  {location}")
+        if len(ranked) > 3:
+            extra = len(ranked) - 3
+            lines.append(f"  + {extra} more group{'s' if extra != 1 else ''} above")
+    return lines
+
+
 def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
     """Format a summary table when more than one input has a result."""
     if len(results) <= 1:
@@ -476,6 +511,7 @@ def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
 
     # Bottom border
     lines.append(f"  \u2514{'─' * (col_file + 2)}\u2534{'─' * (col_verdict + 2)}\u2534{'─' * (col_findings + 2)}\u2518")
+    lines.extend(_summary_examples(results))
     lines.append("")
 
     return "\n".join(lines)
