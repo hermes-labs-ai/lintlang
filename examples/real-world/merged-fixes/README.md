@@ -2,15 +2,18 @@
 
 Run the released [LintLang 0.9.0](https://pypi.org/project/lintlang/0.9.0/) gate on the exact commits before and after two maintainer-merged fixes. You need [uv](https://docs.astral.sh/uv/getting-started/installation/), Git with partial and sparse checkout support, and access to PyPI and GitHub.
 
-## Run from any directory
+## Run without a checkout
 
-Run the [commit-pinned replay](https://github.com/hermes-labs-ai/lintlang/blob/b63df6e6db8c6a85463de2ee984d4e53e5ec39da/examples/real-world/merged-fixes/replay.py) with uv. The command works in an empty directory and uses public downloads.
+From a new empty directory, download the [commit-pinned replay](https://github.com/hermes-labs-ai/lintlang/blob/b63df6e6db8c6a85463de2ee984d4e53e5ec39da/examples/real-world/merged-fixes/replay.py) and run it with uv. Both the script and the snapshots are public.
 
 ```bash
-uv run --no-project --isolated --with lintlang==0.9.0 https://raw.githubusercontent.com/hermes-labs-ai/lintlang/b63df6e6db8c6a85463de2ee984d4e53e5ec39da/examples/real-world/merged-fixes/replay.py
+curl --fail --silent --show-error --location \
+  https://raw.githubusercontent.com/hermes-labs-ai/lintlang/b63df6e6db8c6a85463de2ee984d4e53e5ec39da/examples/real-world/merged-fixes/replay.py \
+  --output lintlang-merged-fixes.py &&
+uv run --no-project --isolated --with lintlang==0.9.0 python -I lintlang-merged-fixes.py
 ```
 
-From an existing LintLang checkout, you can run the same replay locally.
+From the root of an existing LintLang checkout, you can run the same replay without downloading the script.
 
 ```bash
 uv run --no-project --isolated --with lintlang==0.9.0 python -I examples/real-world/merged-fixes/replay.py
