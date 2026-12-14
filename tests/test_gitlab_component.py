@@ -138,6 +138,7 @@ def test_component_defaults_preserve_the_copyable_job():
     assert job["artifacts"]["reports"] == {"codequality": "gl-code-quality-report.json"}
     assert job["artifacts"]["when"] == "always"
     assert _inputs()["fail-on"]["default"] == "fail"
+    assert example["variables"] == {"LINTLANG_SCAN_PATH": job["variables"]["LINTLANG_SCAN_PATH"]}
     assert "--fail-on fail" in example["script"][0]
     assert example["before_script"] == [f"python -m pip install lintlang=={_current_pin()}"]
 
@@ -321,6 +322,41 @@ def test_job_script_publishes_report_names_only_after_both_scans(tmp_path):
     assert result.returncode == 1
     assert not seen.exists()
     assert [(repo / name).read_text(encoding="utf-8") for name in REPORTS] == ["[]\n", "{}\n"]
+
+
+@needs_posix_shell
+def test_copyable_job_ignores_only_its_own_root_artifacts_on_first_and_recurring_runs(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    temp = repo / "runner tmp"
+    temp.mkdir()
+    instructions = repo / "agent inputs"
+    instructions.mkdir()
+    shutil.copyfile(ROOT / "samples" / "clean_config.yaml", instructions / "agent.yaml")
+    _shim(tmp_path / "bin", f'exec "{sys.executable}" -m lintlang "$@"')
+    job = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))["lintlang-code-quality"]
+    job["variables"]["LINTLANG_SCAN_PATH"]["value"] = "./"
+
+    for run in ("first", "recurring"):
+        if run == "recurring":
+            # A canceled earlier job or restored cache can leave empty report files.
+            for report in REPORTS:
+                (repo / report).write_text("", encoding="utf-8")
+        result = _run_script(job, repo, tmp_path / "bin", temp)
+        assert result.returncode == 0, (run, result.stderr)
+        assert json.loads((repo / REPORTS[0]).read_text(encoding="utf-8")) == []
+        full = json.loads((repo / REPORTS[1]).read_text(encoding="utf-8"))
+        assert [entry["file"] for entry in full] == ["agent inputs/agent.yaml"]
+        assert list(temp.iterdir()) == []
+
+    nested = instructions / REPORTS[1]
+    nested.write_text("{", encoding="utf-8")
+    result = _run_script(job, repo, tmp_path / "bin", temp)
+    assert result.returncode == 1
+    assert "agent inputs/lintlang-full.json" in result.stderr
+    assert json.loads((repo / REPORTS[0]).read_text(encoding="utf-8")) == []
+    assert json.loads((repo / REPORTS[1]).read_text(encoding="utf-8"))
+    assert list(temp.iterdir()) == []
 
 
 GITLAB_PIN_FILES = (Path("examples/gitlab-code-quality.yml"), Path("templates/code-quality.yml"))
