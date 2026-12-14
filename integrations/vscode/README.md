@@ -14,7 +14,8 @@ Install [LintLang for VS Code](https://marketplace.visualstudio.com/items?itemNa
 in VS Code 1.96 or later. The extension and CLI have independent versions.
 Extension 0.9.4 supports LintLang 0.9.0, 0.9.1 and stable releases
 that declare editor protocol 1. For a new installation, use
-[LintLang 0.9.1](https://pypi.org/project/lintlang/0.9.1/).
+[LintLang 0.10.0](https://pypi.org/project/lintlang/0.10.0/). It supports
+Kiro project steering and legacy `.windsurfrules` in the editor.
 
 In a new folder you control, create a dedicated environment with CPython
 3.10 or later. Keep this folder while the extension uses its Python.
@@ -23,7 +24,8 @@ In a new folder you control, create a dedicated environment with CPython
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install lintlang==0.9.1
+.venv/bin/python -m pip install lintlang==0.10.0
+.venv/bin/python -I -m lintlang --version
 .venv/bin/python -c "import sys; print(sys.executable)"
 ```
 
@@ -31,7 +33,8 @@ python3 -m venv .venv
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install lintlang==0.9.1
+.\.venv\Scripts\python.exe -m pip install lintlang==0.10.0
+.\.venv\Scripts\python.exe -I -m lintlang --version
 .\.venv\Scripts\python.exe -c "import sys; print(sys.executable)"
 ```
 
@@ -58,6 +61,16 @@ Replace the line with `Return the result as JSON.` and run the command
 again before saving. Editing clears the previous warning. The new scan
 confirms the result with “LintLang found no issues in the active instruction file.”
 
+## If the editor reports an unsupported file
+
+Use the Python from `lintlang.pythonPath` with `-I -m lintlang --version`.
+If it reports 0.9.0 or 0.9.1, run that Python with
+`-m pip install lintlang==0.10.0`. Reopen your `.kiro/steering/` Markdown file or
+`.windsurfrules` and try **LintLang: Scan Active Instruction File** again.
+
+For a Codex `AGENTS.override.md` file with LintLang 0.10.0, save the file and
+[run the CLI on its explicit path](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/codex-instruction-overrides.md#scan-an-override-with-lintlang-0100).
+
 ## How it runs
 
 The extension starts the configured Python only when you run the command. It sends
@@ -82,7 +95,8 @@ while these scanner and report contracts hold. A different protocol or
 an unexpected report produces a warning instead of a clean scan.
 
 Run `npm test` here with `LINTLANG_TEST_PYTHON` set to the absolute path
-of an isolated CPython with the candidate wheel installed. Repeat for
-0.9.0 and 0.9.1. These tests exercise discovery, unsaved content,
+of an isolated CPython with the candidate wheel installed. Repeat for the
+recommended 0.10.0 release and the legacy 0.9.0 and 0.9.1 releases.
+These tests exercise discovery, unsaved content,
 one-based finding locations, input errors, incomplete inspection and
 the subprocess guard. The two older releases predate the declaration.
