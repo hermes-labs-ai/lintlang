@@ -980,6 +980,26 @@ class TestRepositoryDiscovery:
         (repaired,) = json.loads(capsys.readouterr().out)
         assert repaired["verdict"] == "PASS"
 
+    def test_discover_copilot_profiles_in_groups_with_build_directory_names(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        profile = Path(".github/agents/build/dist/reviewer.agent.md")
+        for path in (profile, Path("build/reviewer.agent.md"), Path(".github/agents/build/mcp.json")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        text = "---\ndescription: Use when reviewing a build.\n---\nRetry until success.\n"
+        profile.write_text(text, encoding="utf-8")
+        Path("build/reviewer.agent.md").write_text(text, encoding="utf-8")
+        Path(".github/agents/build/mcp.json").write_text("{}", encoding="utf-8")
+        args = ["scan", "--discover", "--fail-on", "fail", "--format", "json"]
+
+        assert main(args) == 1
+        (found,) = json.loads(capsys.readouterr().out)
+        assert Path(found["file"]) == profile
+        assert [finding["code"] for finding in found["structural_findings"]] == ["H2"]
+
+        assert main([*args, "--exclude", ".github/agents/build/**"]) == 1
+        (empty,) = json.loads(capsys.readouterr().out)
+        assert empty["verdict"] == "ERROR"
+
     @pytest.mark.parametrize("root", [".", "team"])
     def test_discover_claude_agents_from_relative_agent_roots(self, root, monkeypatch, capsys):
         fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery" / ".claude" / "agents"

@@ -463,15 +463,22 @@ def is_claude_rule_path(path: Path) -> bool:
     )
 
 
-def is_copilot_agent_path(path: Path) -> bool:
-    """Recognize project agent profiles used by GitHub Copilot."""
-    if path.suffix != ".md":
-        return False
+def is_copilot_agent_directory(path: Path) -> bool:
+    """Recognize visible directories in a GitHub Copilot project-agent tree."""
     parts = Path(os.path.normpath(path)).parts
     return any(
         parts[index : index + 2] == (".github", "agents")
         and not any(part.startswith(".") for part in parts[index + 2 :])
-        for index in range(len(parts) - 2)
+        for index in range(len(parts) - 1)
+    )
+
+
+def is_copilot_agent_path(path: Path) -> bool:
+    """Recognize project agent profiles used by GitHub Copilot."""
+    return (
+        path.suffix == ".md"
+        and not path.name.startswith(".")
+        and is_copilot_agent_directory(path.parent)
     )
 
 

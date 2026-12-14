@@ -63,6 +63,7 @@ from .parsers import (
     YamlIntegerLimitError,
     has_claude_agent_front_matter,
     is_claude_rule_path,
+    is_copilot_agent_directory,
     is_copilot_agent_path,
     read_file_text,
 )
@@ -225,6 +226,10 @@ def discover_instruction_files(
     can say so instead of reporting a silently smaller scan. A symlinked
     *directory* is pruned without inspection and is therefore not collected:
     deciding whether it holds instruction files would mean following it.
+
+    Within a Copilot agent directory, visible subdirectories with otherwise
+    pruned names may still hold profiles. Only Copilot profiles are scanned
+    within those subdirectories.
     """
     root_path = Path(root)
     # Preserve the caller's chosen root, including a Windows volume mounted
@@ -234,18 +239,33 @@ def discover_instruction_files(
 
     found: list[Path] = []
     skipped: list[Path] = []
+    profile_only_dirs: set[Path] = set()
     for current, dirnames, filenames in os.walk(root_path, followlinks=False, onerror=onerror):
-        dirnames[:] = sorted(
-            name
-            for name in dirnames
-            if name.lower() not in NON_PROMPT_DIRS
-            and not name.lower().endswith(".egg-info")
-            and not (is_excluded_dir and is_excluded_dir(Path(current) / name))
-            and _walk_symlink(Path(current) / name, onerror) is False
-        )
+        folder = Path(current)
+        profiles_only = folder in profile_only_dirs
+        profile_only_dirs.discard(folder)
+        in_copilot_agents = is_copilot_agent_directory(folder.absolute())
+        selected_dirs = []
+        for name in sorted(dirnames):
+            child = folder / name
+            if profiles_only and name.startswith("."):
+                continue
+            normally_pruned = name.lower() in NON_PROMPT_DIRS or name.lower().endswith(".egg-info")
+            if normally_pruned and (not in_copilot_agents or name.startswith(".")):
+                continue
+            if (is_excluded_dir and is_excluded_dir(child)) or _walk_symlink(child, onerror) is not False:
+                continue
+            selected_dirs.append(name)
+            if profiles_only or normally_pruned:
+                # Copilot can load profiles in an authored build or dist group.
+                # Other file formats still follow the repository pruning rules.
+                profile_only_dirs.add(child)
+        dirnames[:] = selected_dirs
         for filename in sorted(filenames):
-            candidate = Path(current) / filename
-            recognized = is_recognized_instruction_path(candidate)
+            candidate = folder / filename
+            if profiles_only and not is_copilot_agent_path(candidate.absolute()):
+                continue
+            recognized = profiles_only or is_recognized_instruction_path(candidate)
             if not recognized and candidate.name.endswith(".md"):
                 layout = Path(os.path.abspath(candidate))
                 recognized = is_claude_rule_path(layout) or is_copilot_agent_path(layout)
