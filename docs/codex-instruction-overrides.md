@@ -4,7 +4,7 @@
 
 ## Scan an override with LintLang 0.10.0
 
-The released 0.10.0 scanner requires an explicit path for `AGENTS.override.md`. From your repository root, with [uv](https://docs.astral.sh/uv/) and Python 3.10+, run the following command with your actual path.
+The released 0.10.0 scanner requires an explicit path for `AGENTS.override.md`. It reads the override as generic Markdown, so role language can trigger chat-prompt checks and instruction-specific checks such as H4.5 require a build that recognizes the override. From your repository root, with [uv](https://docs.astral.sh/uv/) and Python 3.10+, run the following command with your actual path.
 
 ```sh
 uvx --isolated lintlang@0.10.0 scan --fail-on review -- services/payments/AGENTS.override.md
@@ -12,7 +12,7 @@ uvx --isolated lintlang@0.10.0 scan --fail-on review -- services/payments/AGENTS
 
 For a custom Markdown fallback name, substitute its path in the same command. To check guidance from more than one directory, list the selected files after `--`. LintLang scans those files independently by default. [Cross-file checks](https://lintlang.ai/docs/instruction-conflicts) look for direct contradictions and leave precedence decisions to the host and your team.
 
-Source builds with override discovery scan both `AGENTS.md` and `AGENTS.override.md` when they share a directory. To generate a workflow for the override, select it explicitly with `lintlang init --github --path services/payments/AGENTS.override.md`.
+Source builds with override discovery scan both `AGENTS.md` and `AGENTS.override.md` when they share a directory. The GitHub initializer can pick `AGENTS.md` first. To generate a workflow for the override, select it explicitly with `lintlang init --github --path services/payments/AGENTS.override.md` and check the generated Action's scanner version.
 
 ## Reproduce a finding and repair
 
