@@ -470,23 +470,32 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 
 
 def _excluded_rerun_context(line: str) -> bool:
-    title = line.strip().lstrip("# \t").rstrip(" .:!?")
+    decoration = " \t#*_\x60.:!?"
+    title = line.strip().strip(decoration)
+    title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+", "", title).strip(decoration)
     return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.fullmatch(title))
 
 
 def _rerun_instructions(text: str) -> str:
     """Mask negative and example sections, including subsequent list items."""
-    lines = _without_indirect_list_items(text).split("\n")
+    lines = text.split("\n")
     fenced = _fence_map(lines)
     excluded_level = None
+    excluded_list = False
     for index, line in enumerate(lines):
+        if not line.strip():
+            continue
         if fenced[index]:
             lines[index] = "#" * len(line)
             continue
         heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
-        if heading and (excluded_level is None or len(heading[1]) <= excluded_level):
-            excluded_level = len(heading[1]) if _excluded_rerun_context(heading[2]) else None
-        if excluded_level is not None:
+        if heading:
+            excluded_list = False
+            if excluded_level is None or len(heading[1]) <= excluded_level:
+                excluded_level = len(heading[1]) if _excluded_rerun_context(heading[2]) else None
+        elif not _MD_LIST_ITEM_MARKER.match(line) and not (excluded_list and line[0].isspace()):
+            excluded_list = _excluded_rerun_context(line)
+        if excluded_level is not None or excluded_list:
             lines[index] = "#" * len(line)
     return "\n".join(lines)
 
@@ -511,11 +520,11 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     next_end = text.find("\n", next_start)
     following = text[next_start:next_end if next_end != -1 else len(text)]
 
-    separate_items = _MD_LIST_ITEM_MARKER.match(previous) and _MD_LIST_ITEM_MARKER.match(lead)
+    new_item = _MD_LIST_ITEM_MARKER.match(lead)
     procedure = re.fullmatch(r"(?:follow )?(?:these |the )?(?:steps|instructions|procedure):", previous, re.I)
     wrapped = (
         previous and not previous.endswith((".", "!", "?"))
-        and not previous.startswith("#") and not _FENCE.match(previous) and not separate_items
+        and not previous.startswith("#") and not _FENCE.match(previous) and not new_item
     )
     if _excluded_rerun_context(previous) or (not procedure and (previous.endswith(":") or wrapped)):
         return False
