@@ -56,24 +56,23 @@ jobs:
               --default-actions-url https://data.forgejo.org -C "$fixture" -W "$workflow" \
               -E "$event" > "$output" 2>&1
           }
-          expect_failure() {
-            local event=$1 output=$2 result=0
+          expect_code() {
+            local event=$1 output=$2 expected=$3 result=0
             replay "$event" "$output" || result=$?
             cat "$output"
-            test "$result" = 1
+            test "$result" = "$expected"
           }
 
           printf '%s\n' 'Retry until success.' > "$fixture/AGENTS.md"
           git -C "$fixture" add .
           git -C "$fixture" commit --quiet -m 'Add incomplete retry instruction'
-          expect_failure push "$RUNNER_TEMP/forgejo-first.log"
+          expect_code push "$RUNNER_TEMP/forgejo-first.log" 1
           grep -F 'H2:' "$RUNNER_TEMP/forgejo-first.log"
 
           printf '%s\n' 'Retry at most three times. If all attempts fail, return an error.' > "$fixture/AGENTS.md"
           git -C "$fixture" add AGENTS.md
           git -C "$fixture" commit --quiet -m 'Bound retry attempts'
-          replay pull_request "$RUNNER_TEMP/forgejo-repair.log"
-          cat "$RUNNER_TEMP/forgejo-repair.log"
+          expect_code pull_request "$RUNNER_TEMP/forgejo-repair.log" 0
           # The runner's pseudo-terminal colors PASS separately from the finding count.
           grep -F '— 0 findings' "$RUNNER_TEMP/forgejo-repair.log"
           if grep -Fq 'H2:' "$RUNNER_TEMP/forgejo-repair.log"; then
@@ -82,5 +81,5 @@ jobs:
 
           git -C "$fixture" rm --quiet AGENTS.md
           git -C "$fixture" commit --quiet -m 'Remove required instructions'
-          expect_failure pull_request "$RUNNER_TEMP/forgejo-missing.log"
+          expect_code pull_request "$RUNNER_TEMP/forgejo-missing.log" 1
           grep -F 'File not found' "$RUNNER_TEMP/forgejo-missing.log"
