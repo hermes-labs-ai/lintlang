@@ -465,8 +465,12 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 def _rerun_instructions(text: str) -> str:
     """Mask negative and example sections, including subsequent list items."""
     lines = _without_indirect_list_items(text).split("\n")
+    fenced = _fence_map(lines)
     excluded_level = None
     for index, line in enumerate(lines):
+        if fenced[index]:
+            lines[index] = "#" * len(line)
+            continue
         heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
         if heading and (excluded_level is None or len(heading[1]) <= excluded_level):
             negative = re.search(
@@ -501,7 +505,8 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
 
     separate_items = _MD_LIST_ITEM_MARKER.match(previous) and _MD_LIST_ITEM_MARKER.match(lead)
     if previous.endswith(":") or (
-        previous and not previous.endswith((".", "!", "?")) and not previous.startswith("#") and not separate_items
+        previous and not previous.endswith((".", "!", "?"))
+        and not previous.startswith("#") and not _FENCE.match(previous) and not separate_items
     ):
         return False
     if following and not terminated and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#")):

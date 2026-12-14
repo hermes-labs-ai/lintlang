@@ -35,6 +35,8 @@ def test_rerun_sample():
     [
         "Rerun the check until it passes.",
         "- Re-run validation until it succeeds",
+        "## Steps\n```sh\n# Do not touch prod\n```\nFix the errors.\nRerun the check until it passes.",
+        "```sh\n./validate.sh\n```\nIf validation fails, fix the draft and rerun the check until it passes.",
         "## Validation\nRerun the check until it passes.\n## Results",
         "- Edit the draft\n- Rerun the check until it passes.",
         "Rerun the check until it passes.\nThen apply the draft.",
@@ -59,6 +61,8 @@ def test_direct_rerun(line):
         "Avoid this example.\nRerun the check until it passes.",
         "Do not write:\nRerun the check until it passes.",
         "Should we rerun the check until it passes?",
+        "## Do not\n```sh\n# Workflow\n```\n- Rerun the check until it passes.",
+        "~~~text\nRerun the check until it passes.\n~~~",
         "## Do not\n\n- Rerun the check until it passes.",
         "## Never do this\n\nRerun the check until it passes.",
         "### Forbidden behavior\n\n- Rerun the check until it passes.",
