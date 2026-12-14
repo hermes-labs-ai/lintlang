@@ -53,10 +53,34 @@ jobs:
           import json
           import os
           import re
+          from collections import Counter
           from pathlib import Path
           from urllib.parse import unquote
 
+          # Only published guides. No report-supplied URLs or prose in notices or summaries.
           rules = "https://lintlang.ai/rules"
+          guides = {
+              "H1": "Tool Description Ambiguity",
+              "H1.1": "Missing description",
+              "H1.2": "Underspecified short description",
+              "H1.3": "Vague opening verb",
+              "H1.4": "Duplicate tool name",
+              "H1.5": "Near-duplicate descriptions",
+              "H1.6": "Missing tool differentia",
+              "H1.7": "Oversized skill description",
+              "H1.8": "Missing skill trigger",
+              "H1.9": "Invalid or mismatched skill name",
+              "H2": "Missing Constraint Scaffolding",
+              "H3": "Schema-Intent Mismatch",
+              "H4": "Context Boundary Erosion",
+              "H4.5": "Referenced project file is missing",
+              "H5": "Implicit Instruction Failure",
+              "H6": "Template Format Contract Violation",
+              "H7": "Role Confusion",
+              "P1": "Uncalibrated Threshold",
+              "P2": "Embedded Scaffold",
+          }
+          counts = Counter()
           try:
               run, = json.loads(Path(os.environ["SCAN_REPORT"]).read_text(encoding="utf-8"))["runs"]
               invocation, = run["invocations"]
@@ -76,6 +100,7 @@ jobs:
                       raise ValueError
                   if not re.fullmatch(r"[A-Z][0-9]+(\.[0-9]+)?", code):
                       raise ValueError
+                  counts[code if code in guides else None] += 1
                   if "region" not in place:
                       continue
                   line = place["region"]["startLine"]
@@ -83,7 +108,8 @@ jobs:
                       raise ValueError
                   for raw, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), (":", "%3A"), (",", "%2C")):
                       path = path.replace(raw, escaped)
-                  notices.append(f"::notice file={path},line={line},title=LintLang {code}::{code}: {rules}")
+                  detail = f"{guides[code]} — {rules}/{code.lower()}" if code in guides else f"{code}: {rules}"
+                  notices.append(f"::notice file={path},line={line},title=LintLang {code}::{detail}")
           except Exception:
               raise SystemExit("::error title=LintLang::The scan report is incomplete or unsafe.") from None
 
@@ -91,6 +117,13 @@ jobs:
           summary = f"### LintLang skill advisory\n\nFindings: **{len(findings)}**. Line notices: **{len(shown)}** (limit 5).\n"
           if invocation.get("toolExecutionNotifications"):
               summary += "\nSome content could not be inspected.\n"
+          if counts:
+              summary += "\n| Rule guide | Findings |\n| --- | ---: |\n"
+              for code, count in counts.most_common():
+                  guide = f"[{code} · {guides[code]}]({rules}/{code.lower()})" if code else f"[Other rules]({rules})"
+                  summary += f"| {guide} | {count} |\n"
+          else:
+              summary += f"\n[LintLang rule reference]({rules})\n"
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
-              output.write(f"{summary}\n[LintLang rule reference]({rules})\n")
+              output.write(summary)
           print(*shown, sep="\n")

@@ -86,7 +86,7 @@ def test_smoke_fixtures_report_real_scan_results(job, notices, tmp_path, monkeyp
     result, summary = _report(checkout, capsys.readouterr().out)
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == (
-        f"::notice file={skill},line=3,title=LintLang H1.1::H1.1: {RULES}".split() if notices else []
+        f"::notice file={skill},line=3,title=LintLang H1.1::Missing description — {RULES}/h1.1".split() if notices else []
     )
     assert f"Findings: **{notices}**" in summary and RULES in summary
 
@@ -98,7 +98,39 @@ def test_report_limits_notices_and_omits_finding_text(checkout):
     assert [line.split(",")[1] for line in result.stdout.splitlines()] == [f"line={n}" for n in range(1, 6)]
     assert "Findings: **8**. Line notices: **5**" in summary
     assert "could not be inspected" in summary
+    assert summary.count(f"[H1.1 · Missing description]({RULES}/h1.1) | 8 |") == 1
     assert "raw text" not in result.stdout + result.stderr + summary
+
+
+def test_summary_covers_unlocated_and_late_rules_without_trusting_sarif_links(checkout):
+    findings = [_finding(startLine=n) for n in range(1, 7)]
+    findings.extend([_finding(code="H4.5"), _finding(code="H1.10", startLine=9)])
+    sarif = _sarif(*findings)
+    sarif["runs"][0]["tool"] = {"driver": {"rules": [
+        {"id": "H1.1", "helpUri": "https://invalid.example/private"},
+    ]}}
+    result, summary = _report(checkout, sarif)
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout.splitlines()) == 5
+    assert f"[H1.1 · Missing description]({RULES}/h1.1) | 6 |" in summary
+    assert f"[H4.5 · Referenced project file is missing]({RULES}/h4.5) | 1 |" in summary
+    assert f"[Other rules]({RULES}) | 1 |" in summary
+    assert "SKILL.md" not in summary
+    assert "invalid.example" not in result.stdout + summary
+    assert "/h1.10" not in result.stdout + summary
+
+
+def test_known_guides_match_sarif_and_unknown_notices_use_the_index(checkout):
+    from lintlang.sarif import _RULE_HELP
+
+    items = [_finding(code="H1.10", startLine=3)]
+    items.extend(_finding(code=code) for code in _RULE_HELP)
+    result, summary = _report(checkout, _sarif(*items))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith(f"LintLang H1.10::H1.10: {RULES}\n")
+    for code, url in _RULE_HELP.items():
+        assert f"[{code} · " in summary
+        assert summary.count(f"]({url})") == 1
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows filenames cannot contain these characters")
@@ -109,7 +141,7 @@ def test_report_escapes_decoded_paths(checkout):
     assert result.returncode == 0, result.stderr
     assert result.stdout == (
         "::notice file=a%2Cline=9%3A%3Ab%250A%0D%0A%3A%3Aerror%3A%3Aé.md,line=2,"
-        f"title=LintLang H1.1::H1.1: {RULES}\n"
+        f"title=LintLang H1.1::Missing description — {RULES}/h1.1\n"
     )
 
 
@@ -163,7 +195,7 @@ def test_published_caller_scopes_the_trigger_to_the_scanned_file():
     caller = yaml.safe_load(example.read_text(encoding="utf-8"))
     job = caller["jobs"]["inspect-instructions"]
     assert job == {
-        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@714d5adefc2d83f8ae8bfba66faa7d9ac20d1463",
+        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@55ac1917f75e1153031a2bec16ac05c671190607",
         "with": {"path": "skills/release-notes-drafter/SKILL.md"},
     }
     assert caller["permissions"] == {"contents": "read"}
