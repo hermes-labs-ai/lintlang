@@ -29,7 +29,7 @@ LintLang is a local, deterministic static linter for the instructions and tool i
 **Start with the files your agent reads.** From the project root, use [uv](https://docs.astral.sh/uv/) with Python 3.10+ or [install the CLI](https://github.com/hermes-labs-ai/lintlang#quickstart).
 
 ```bash
-uvx lintlang scan --discover .
+uvx --isolated lintlang scan --discover .
 ```
 
 Look for the paths inspected, a verdict and any rule codes. An empty discovery
@@ -48,10 +48,10 @@ For an opt-in cross-file check of direct, opposite requirements with identical
 actions, add `--orchestration`:
 
 ```bash
-uvx lintlang scan --discover . --orchestration
+uvx --isolated lintlang scan --discover . --orchestration
 ```
 
-For two named files, run `uvx lintlang scan --orchestration AGENTS.md CLAUDE.md`.
+For two named files, run `uvx --isolated lintlang scan --orchestration AGENTS.md CLAUDE.md`.
 `O1` (MEDIUM) names both lines. Check that they apply in the same context.
 No `O1` means no direct opposite was detected. Paraphrases can slip through.
 See [Codex](https://github.com/hermes-labs-ai/lintlang#install-the-codex-skill) or [Claude Code](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#install-in-claude-code-from-the-marketplace)
@@ -126,18 +126,25 @@ Requires Python 3.10+.
 Run once without installing:
 
 ```bash
-uvx lintlang scan --discover .
+uvx --isolated lintlang scan --discover .
 ```
+
+[`--isolated`](https://docs.astral.sh/uv/reference/cli/#uv-tool-run--isolated)
+uses a separate environment even when you have a copy installed with
+`uv tool install`. It also avoids waiting for uv's installed tools lock during
+another session's upgrade. First use may download the scanner and its
+dependencies. If your command pins a version with `--from`, keep the pin and
+add `--isolated` before the `lintlang` command.
 
 Or name a specific configuration source:
 
 ```bash
-uvx lintlang scan AGENTS.md
-uvx lintlang scan SKILL.md
-uvx lintlang scan agent.yaml
+uvx --isolated lintlang scan AGENTS.md
+uvx --isolated lintlang scan SKILL.md
+uvx --isolated lintlang scan agent.yaml
 ```
 
-For a broader directory scan that includes supported files outside the discovery paths, run `uvx lintlang scan .`.
+For a broader directory scan that includes supported files outside the discovery paths, run `uvx --isolated lintlang scan .`.
 
 Install with pip:
 
