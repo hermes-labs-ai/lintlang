@@ -23,6 +23,54 @@ The skill is not the hook. Disabling one does not disable the other; installing
 the plugin provides both. Scanning `CLAUDE.md` with the standalone CLI does not
 require installing this plugin.
 
+## Choose a Claude plugin
+
+**Scan files in your project.** Install `lintlang@lintlang` from this
+repository using the [steps below](#prerequisites). It can audit a named
+file and give feedback after edits. If you already use
+`lintlang@hermes-labs` from the Hermes Labs marketplace, you have the
+local plugin. You only need one copy.
+
+**Understand an existing report.** The [Claude Directory plugin](https://claude.ai/customize/plugins/id/1ec97ac8-098c-4f3a-a404-531a50fa3e08%40anthropic-plugin-directory?via=directory)
+works from text you paste into the conversation. It cannot scan your files.
+To install it for Claude Code, run this command in your terminal.
+
+```bash
+claude plugin install lintlang@anthropic-plugin-directory
+```
+
+Try the [sample report](https://github.com/hermes-labs-ai/lintlang/blob/76d3b50eae5e1a9b6ad12ac379110397dc30b97d/integrations/claude-directory/README.md#try-a-report)
+in a new session. Ask “Why does B pass if the instructions conflict?”
+The joint check records the conflict once under A. If the next scan
+omits B, the missing warning does not prove the conflict was fixed.
+Use synthetic or redacted text only. Remove private paths, identifiers
+and excerpts before sharing a report with Claude.
+
+### Switch between installed plugins
+
+Claude Code uses `/lintlang:lintlang-audit` for both tasks. If it asks
+you to paste a report when you want a file scan, run `claude plugin list`
+in your terminal. Check the full IDs and scopes. With both plugins
+installed at user scope, enable only the one you want.
+
+To scan local files, enable the repository plugin.
+
+```bash
+claude plugin disable lintlang@anthropic-plugin-directory
+claude plugin enable lintlang@lintlang
+```
+
+To interpret pasted reports, switch back to the directory plugin.
+
+```bash
+claude plugin disable lintlang@lintlang
+claude plugin enable lintlang@anthropic-plugin-directory
+```
+
+If your local plugin is `lintlang@hermes-labs`, use that ID in place of
+`lintlang@lintlang`. Start a new Claude Code session after switching.
+Disabling the local plugin also turns off its post-edit feedback.
+
 ## Prerequisites
 
 Use Claude Code with plugin support. Install the tested scanner release with
