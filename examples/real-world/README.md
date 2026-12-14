@@ -9,7 +9,7 @@ The transcript examples have `commands.txt` (the exact `lintlang` invocations), 
 | [okta-tool-manifest](okta-tool-manifest/) | A 16-tool excerpt of a real MCP manifest | A HIGH H1.2 and two MEDIUM H1.6 findings with file and line locations |
 | [skill-empty-description](skill-empty-description/) | A `SKILL.md` with an empty `description:` | HIGH H1.1, the exit code, and the one-line fix |
 | [skill-description-length](skill-description-length/) | A `SKILL.md` with a description over 1,024 characters and a pinned upstream case | HIGH H1.7 and a metadata gate for plugin releases |
-| [ci-gate-exit-codes](ci-gate-exit-codes/) | The two examples above plus an unreadable manifest | What `--fail-on` does to the exit code, and why an input error is never a pass |
+| [ci-gate-exit-codes](ci-gate-exit-codes/) | The Okta manifest, an empty description, and an unreadable manifest | What `--fail-on` does to the exit code, and why an input error is never a pass |
 | [baseline-tool-manifest](baseline-tool-manifest/) | A 15-tool MCP manifest | Adopting a gate on existing findings with `--write-baseline` and `--baseline` |
 
 Third-party inputs are listed with their commit, path, license and sha256 in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
