@@ -83,6 +83,63 @@ lines before deciding which to change. The rule looks for direct opposites
 with the same action and can miss paraphrases. Both examples exit 0 in advisory
 mode.
 
+## Compare reports without pasting source
+
+To ask someone about a conflict without quoting your instructions, run
+this in Bash from the folder containing `AGENTS.md` (A) and `CLAUDE.md` (B).
+It needs [uv](https://docs.astral.sh/uv/) and [jq](https://jqlang.org/).
+uv may download LintLang 0.10.0. The scan and filtering run locally.
+
+```bash
+(
+  set -o pipefail
+  if [[ ! -f AGENTS.md || ! -f CLAUDE.md || AGENTS.md -ef CLAUDE.md ]]; then
+    echo 'This comparison needs two distinct instruction files.' >&2
+    exit 1
+  fi
+  summary=$(
+    uvx --isolated lintlang==0.10.0 scan --orchestration AGENTS.md CLAUDE.md --format json |
+      jq -es '
+        if length == 1 and (.[0] | map(.file) == ["AGENTS.md","CLAUDE.md"] and
+            all(.[]; .input_error == null and .skipped == null and
+                .not_inspected == [] and .inspected.instructions == 1 and
+                (.verdict == "PASS" or .verdict == "REVIEW" or .verdict == "FAIL")))
+        then .[0] | map({
+          label: (if .file == "AGENTS.md" then "A" else "B" end),
+          verdict, inspected: {instructions: .inspected.instructions}, not_inspected,
+          structural_findings: [.structural_findings[] |
+            if .code == "O1" then {code, severity, location: "A vs B"}
+            else {code, severity} end]
+        })
+        else error("Check both instruction files locally before comparing reports.") end'
+  ) && printf '%s\n' "$summary"
+)
+```
+
+If no summary appears, run the [plain comparison](#compare-files-after-a-bundled-audit)
+locally to check the inputs.
+
+Read the JSON before sharing it. It shows which rules fired and how often.
+For this pair, it replaces each cross-file O1 location with `A vs B`.
+Keep the full report and terminal diagnostics private. Even a finding's
+`description` can repeat your instructions. Use this command as written
+with the pinned scanner. It only handles this pair of inputs. If asked for
+wording, use a synthetic example.
+
+For a before-and-after comparison, run it again after the edit. Only use
+the two JSON arrays if both commands succeeded. Label them **Before** and
+**After**. Try this question with the
+[Claude Directory plugin](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#choose-a-claude-plugin)
+or a teammate.
+
+> Both runs used LintLang 0.10.0 with A and B checked together.
+> O1 marks a conflict across these two files.
+> Which findings changed? What can we tell without the underlying text?
+
+A single `O1` under A involves both files even when B shows `PASS`.
+If it disappears on the second joint scan, the scanner no longer reports
+that pattern. Read both instructions locally to decide whether they agree.
+
 ## Report formats and upgrades
 
 - **SARIF 2.1.0** carries findings in `runs[].results`. Check invocation

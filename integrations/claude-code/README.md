@@ -46,6 +46,10 @@ omits B, the missing warning does not prove the conflict was fixed.
 Use synthetic or redacted text only. Remove private paths, identifiers
 and excerpts before sharing a report with Claude.
 
+For your own `AGENTS.md` and `CLAUDE.md`, [make a local summary](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-reports-without-pasting-source)
+before and after an edit. Review the two arrays before pasting them.
+The summary keeps verdicts and rule codes and omits paths and source text.
+
 ### Switch between installed plugins
 
 Claude Code uses `/lintlang:lintlang-audit` for both tasks. If it asks
