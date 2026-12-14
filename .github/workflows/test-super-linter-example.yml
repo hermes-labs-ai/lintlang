@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'examples/super-linter/**'
+      - 'examples/real-world/skill-empty-description/fixtures/**'
       - '.github/workflows/test-super-linter-example.yml'
 
 permissions:
@@ -68,7 +69,7 @@ jobs:
           run_linter false 0 "$RUNNER_TEMP/unrelated.log"
           grep -E 'LintLang agent instruction review.*Skipped' "$RUNNER_TEMP/unrelated.log"
 
-          printf 'Markdown linter still checks this line.  \n' >> notes.md
+          printf 'Markdown linter still checks this line. \n' >> notes.md
           git add notes.md
           git commit -m 'Introduce a Markdown-only issue'
           run_linter false 1 "$RUNNER_TEMP/markdown-only.log"
