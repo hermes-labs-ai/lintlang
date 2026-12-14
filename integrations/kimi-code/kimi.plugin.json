@@ -1,0 +1,16 @@
+{
+  "name": "lintlang",
+  "version": "0.1.0",
+  "description": "Review edits to project AGENTS.md and SKILL.md with the locally installed LintLang CLI.",
+  "author": { "name": "Hermes Labs" },
+  "homepage": "https://lintlang.ai/",
+  "license": "Apache-2.0",
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "matcher": "^(Write|Edit)$",
+      "command": "python3 -I ./post_tool_use.py",
+      "timeout": 8
+    }
+  ]
+}
