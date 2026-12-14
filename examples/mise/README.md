@@ -55,6 +55,7 @@ version with `mise exec -- lintlang --version`.
 A release inside your team's minimum release age can install by exact
 version while `mise lock` warns that its PyPI dependency graph is unavailable.
 Run `mise lock --check` to catch the missing graph before a locked install.
-Once the release meets your policy, regenerate the lock and commit the
+Once the release meets your policy, run `mise lock --upgrade` and
+`mise lock --check` again. Commit the
 [dependency sidecars](https://mise.jdx.dev/dev-tools/backends/pypi.html#dependency-locking)
 alongside `mise.lock`.
