@@ -129,3 +129,11 @@ def test_prohibited_bullets_preserve_live_line(heading, eol):
     result = scan_source(body, "AGENTS.md", explicit=True)
     assert not result.input_error
     assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [5]
+
+
+def test_nested_items_inherit_context_and_do_not_mask_the_next_top_level_step():
+    step = "- Rerun the check until it passes."
+    body = f"- Anti-patterns:\n  - Skip validation.\n  {step}\n- Now resume.\n{step}"
+    result = scan_source(body, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [5]

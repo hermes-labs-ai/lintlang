@@ -33,7 +33,7 @@ Run `uvx --no-cache --from . lintlang scan samples/h2_validation_rerun.yaml --fa
 
 Give the agent a way out. For example, “Make at most three validation attempts in total. If the last attempt fails, report the error and leave the live view unchanged.”
 
-The new check looks for a direct instruction on its own line to rerun validation, a check or a test. The line must end with “until it passes” or “until it succeeds”, optionally followed by a period. It also recognizes a failure condition followed by a correction and the rerun. It can miss paraphrases, split instructions and commands next to unrelated stop instructions or examples. Check nearby steps for a separate retry limit before acting on a finding.
+The new check looks for an unindented instruction on its own line to rerun validation, a check or a test. The line must end with “until it passes” or “until it succeeds”, optionally followed by a period. It also recognizes a failure condition followed by a correction and the rerun. Nested list items are skipped because their parent may supply a limit. The check can miss paraphrases, split instructions and commands next to unrelated stop instructions or examples. Check nearby steps for a separate retry limit before acting on a finding.
 
 **Review the action and the stopping condition together.** A warning about a loop can contain the same words as a command to keep going. We examined the two matches. We did not label the remaining 780 files or measure recall, comparative accuracy or actual agent behavior.
 

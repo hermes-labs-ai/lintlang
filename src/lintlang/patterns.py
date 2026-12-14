@@ -503,7 +503,9 @@ def _rerun_instructions(text: str) -> str:
 def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     """Require a direct imperative, not a description or a wrapped alternative."""
     start = text.rfind("\n", 0, match.start()) + 1
-    lead = text[start:match.start()].lstrip()
+    # A nested step can inherit a prohibition or retry limit from its parent.
+    # Only assess top-level commands rather than guessing the parent scope.
+    lead = text[start:match.start()]
     if not _RERUN_LEAD.fullmatch(lead):
         return False
     # The previous line may introduce an example, and the next can finish
