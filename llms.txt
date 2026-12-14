@@ -36,6 +36,11 @@ Key success condition:
 - the same input files produce the same verdict and structural findings with no network or model calls
 - the same preflight request produces byte-stable redacted output; unavailable coverage never becomes clean
 
+## Cross-file checks after lintlang-audit
+
+- Agentic Awesome Skills 18.8.0 and OpenCode Skills Collection 5.0.0 bundle a skill pinned to CLI 0.8.0. That CLI version checks files independently and rejects `--orchestration`.
+- [Compare two named files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-files-after-a-bundled-audit) as a separate check when requested. One `O1` can cite both files even when the second file reports `PASS`.
+
 ## Claude Code
 
 - [Choose a Claude plugin](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#choose-a-claude-plugin). For a named file, use the local `lintlang@lintlang` plugin. The Hermes Labs marketplace also ships it as `lintlang@hermes-labs`.
