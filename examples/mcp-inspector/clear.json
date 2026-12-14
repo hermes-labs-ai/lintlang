@@ -1,0 +1,40 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "get_user_info",
+        "description": "Look up a member's display name for the account directory.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "The member's unique identifier."
+            }
+          },
+          "required": [
+            "user_id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "fetch_user_data",
+        "description": "Retrieve a member's itemized billing statements for reconciliation.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "The member's unique identifier."
+            }
+          },
+          "required": [
+            "user_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}
