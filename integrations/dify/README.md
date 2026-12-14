@@ -1,6 +1,6 @@
 # Check Dify workflow prompts before publishing
 
-LintLang scans the YAML DSL for authored system prompts in Dify Workflow and Chatflow LLM nodes. It also reads completion-model templates. Review findings at their original YAML line and path before you import or publish changes. The scan runs locally without a model or a Dify account.
+LintLang scans the YAML DSL for authored system prompts in Dify Workflow and Chatflow LLM nodes. It also reads completion-model templates. Review findings at their YAML field paths and source locations before you import or publish changes. For a multiline quoted value, the location can point to the start of the field. The scan runs locally without a model or a Dify account.
 
 ## Try one scan
 
