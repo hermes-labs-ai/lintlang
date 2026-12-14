@@ -10,6 +10,6 @@ permissions:
   contents: read
 jobs:
   inspect-instructions:
-    uses: hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@714d5adefc2d83f8ae8bfba66faa7d9ac20d1463
+    uses: hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@55ac1917f75e1153031a2bec16ac05c671190607
     with:
       path: 'skills/release-notes-drafter/SKILL.md'

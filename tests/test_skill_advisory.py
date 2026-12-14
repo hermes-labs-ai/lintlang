@@ -195,7 +195,7 @@ def test_published_caller_scopes_the_trigger_to_the_scanned_file():
     caller = yaml.safe_load(example.read_text(encoding="utf-8"))
     job = caller["jobs"]["inspect-instructions"]
     assert job == {
-        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@714d5adefc2d83f8ae8bfba66faa7d9ac20d1463",
+        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@55ac1917f75e1153031a2bec16ac05c671190607",
         "with": {"path": "skills/release-notes-drafter/SKILL.md"},
     }
     assert caller["permissions"] == {"contents": "read"}

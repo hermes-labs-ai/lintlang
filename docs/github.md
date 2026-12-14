@@ -7,10 +7,16 @@ Save the [15-line caller](../examples/github-skill-advisory.yml) as
 `skills/release-notes-drafter/SKILL.md` with the path in your repository.
 The pull request adding the workflow runs it too.
 
-The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/.github/workflows/skill-advisory.yml)
-uses LintLang 0.10.0. Check the job summary for the count and **Annotations**
-for up to five notices with line numbers. A finding leaves the job green.
-A missing input or failed scan fails the job. No Code Scanning upload is needed.
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/55ac1917f75e1153031a2bec16ac05c671190607/.github/workflows/skill-advisory.yml)
+uses LintLang 0.10.0. Open **Summary** to see which rules fired most often.
+Each guide links to an explanation and examples, such as
+[H1.1 · Missing description](https://lintlang.ai/rules/h1.1).
+The totals include findings without line numbers. Rules without a published
+guide count toward **Other rules**.
+
+Open **Annotations** for up to five line notices. A finding leaves the job
+green. A missing input or failed scan fails the job. No Code Scanning upload
+is needed.
 
 [Try the original skill](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md)
 and [the revision](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md).
