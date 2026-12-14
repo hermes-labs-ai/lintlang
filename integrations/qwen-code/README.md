@@ -74,10 +74,21 @@ Edits stay in place and the session continues.
 
 If a finding is missing, check that `lintlang --version` returns 0.10.0 in the
 environment that starts Qwen Code, then check `qwen extensions list` from the
-project root. Run the same scan directly to check what LintLang inspected. To update
-the local copy after pulling a newer checkout, run
-`qwen extensions update lintlang-instructions`. To remove it, run
-`qwen extensions uninstall lintlang-instructions`.
+project root. Run the same scan directly to check what LintLang inspected.
+
+To refresh this project-local copy after pulling a newer checkout, repeat the
+install from the project root:
+
+```sh
+qwen extensions install /path/to/lintlang/integrations/qwen-code --scope project --local-only
+qwen extensions list
+```
+
+Qwen Code 0.30.0's `extensions update` leaves workspace-scoped copies in place.
+When the hook files change, the reinstall selects a different `[slot: …]`
+in the list even if the version number is unchanged. Verify the extension is
+enabled for the workspace and start a new Qwen Code session. To remove it,
+run `qwen extensions uninstall lintlang-instructions`.
 
 [Qwen Code extensions](https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/)
 and [Qwen Code hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/)
