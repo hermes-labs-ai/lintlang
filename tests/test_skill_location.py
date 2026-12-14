@@ -38,6 +38,24 @@ def test_bare_skill_name_gets_the_same_directory_check_as_an_absolute_path(skill
     assert actual["structural_findings"] == [finding]
 
 
+@pytest.mark.parametrize("args", [["SKILL.md"], ["."], ["--discover", "."], ["-", "--stdin-filename", "SKILL.md"]])
+def test_duplicate_skill_front_matter_is_an_input_error(skill, args, monkeypatch, capsys):
+    document = (
+        "---\r\nname: ticket-triage\r\ndescription: Review incoming tickets.\r\n"
+        "description: Use when the user asks for ticket triage.\r\n---\r\nReturn JSON.\r\n"
+    )
+    skill.write_bytes(document.encode("utf-8"))
+    monkeypatch.setattr("sys.stdin", io.StringIO(document))
+
+    assert main(["scan", *args, "--format", "json"]) == 1
+    [report] = json.loads(capsys.readouterr().out)
+    assert report["verdict"] == "ERROR"
+    assert report["structural_findings"] == []
+    assert report["input_error"] == (
+        "Failed to parse: Duplicate YAML key in SKILL.md front matter at line 4, column 1"
+    )
+
+
 def test_baseline_created_from_bare_skill_matches_absolute_path(skill, capsys):
     assert main(["scan", "SKILL.md", "--write-baseline", "../baseline.json"]) == 0
     capsys.readouterr()
