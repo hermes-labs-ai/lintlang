@@ -150,8 +150,12 @@ _RERUN_CHECK = (
     r"[ \t]+until[ \t]+it[ \t]+(?:passes|succeeds)\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _RERUN_CONTEXT = re.compile(
-    r"\b(?:examples?|avoid|anti[- ]?patterns?|stop|abort|deadline|attempts?|retries|"
-    r"failures|twice|only once|(?:try|rerun|retry|re-run) once|retry limit)\b",
+    r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:attempts?|retries|failures?))\b",
+    re.IGNORECASE,
+)
+_RERUN_EXCLUSION = re.compile(
+    r"\b(?:forbidden|prohibited|what not to do|anti[- ]?patterns?|examples?|avoid)\b",
     re.IGNORECASE,
 )
 _RERUN_LEAD = re.compile(
@@ -462,6 +466,11 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
     return match.group().lower().startswith("loop") and bool(_LOOP_AS_NOUN.search(text[max(0, match.start() - 24) : match.start()]))
 
 
+def _excluded_rerun_context(line: str) -> bool:
+    title = line.lstrip("# ").rstrip(" .:!?")
+    return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.search(title))
+
+
 def _rerun_instructions(text: str) -> str:
     """Mask negative and example sections, including subsequent list items."""
     lines = _without_indirect_list_items(text).split("\n")
@@ -473,11 +482,7 @@ def _rerun_instructions(text: str) -> str:
             continue
         heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
         if heading and (excluded_level is None or len(heading[1]) <= excluded_level):
-            negative = re.search(
-                r"\b(?:not|never|don['’]t|avoid|forbidden|prohibited|anti[- ]?patterns?|examples?)\b",
-                heading[2], re.IGNORECASE,
-            )
-            excluded_level = len(heading[1]) if negative else None
+            excluded_level = len(heading[1]) if _excluded_rerun_context(heading[2]) else None
         if excluded_level is not None:
             lines[index] = "#" * len(line)
     return "\n".join(lines)
@@ -504,7 +509,7 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     following = text[next_start:next_end if next_end != -1 else len(text)]
 
     separate_items = _MD_LIST_ITEM_MARKER.match(previous) and _MD_LIST_ITEM_MARKER.match(lead)
-    if previous.endswith(":") or (
+    if _excluded_rerun_context(previous) or previous.endswith(":") or (
         previous and not previous.endswith((".", "!", "?"))
         and not previous.startswith("#") and not _FENCE.match(previous) and not separate_items
     ):

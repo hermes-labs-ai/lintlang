@@ -35,6 +35,10 @@ def test_rerun_sample():
     [
         "Rerun the check until it passes.",
         "- Re-run validation until it succeeds",
+        "Fix all test failures.\nRerun the test until it passes.",
+        "Rerun the test until it passes.\nLog each attempt.",
+        "## Never skip validation\nRerun the test until it passes.",
+        "# Fixing tests that do not pass\nRerun the check until it passes.",
         "## Steps\n```sh\n# Do not touch prod\n```\nFix the errors.\nRerun the check until it passes.",
         "```sh\n./validate.sh\n```\nIf validation fails, fix the draft and rerun the check until it passes.",
         "## Validation\nRerun the check until it passes.\n## Results",
@@ -47,7 +51,7 @@ def test_rerun_sample():
 def test_direct_rerun(line):
     findings = detect_h2(AgentConfig(system_prompt=line))
     assert len(findings) == 1
-    assert findings[0].offset == line.lower().index("re")
+    assert line[findings[0].offset:].lower().startswith(("rerun ", "re-run "))
 
 
 @pytest.mark.parametrize(
@@ -61,6 +65,8 @@ def test_direct_rerun(line):
         "Avoid this example.\nRerun the check until it passes.",
         "Do not write:\nRerun the check until it passes.",
         "Should we rerun the check until it passes?",
+        "Never do the following.\nRerun the check until it passes.",
+        "Don't do this.\nRerun the check until it passes.",
         "## Do not\n```sh\n# Workflow\n```\n- Rerun the check until it passes.",
         "~~~text\nRerun the check until it passes.\n~~~",
         "## Do not\n\n- Rerun the check until it passes.",
