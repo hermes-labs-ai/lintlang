@@ -808,6 +808,32 @@ class TestRepositoryDiscovery:
         data = json.loads(capsys.readouterr().out)
         assert sorted(Path(item["file"]).name for item in data) == ["AGENTS.md", "SKILL.md"]
 
+    @pytest.mark.parametrize("has_sibling", [False, True])
+    def test_discover_scans_codex_overrides_and_checks_subsequent_edits(
+        self, tmp_path, monkeypatch, capsys, has_sibling
+    ):
+        monkeypatch.chdir(tmp_path)
+        override = Path("packages/payments/AGENTS.override.md")
+        override.parent.mkdir(parents=True)
+        sibling = override.with_name("AGENTS.md")
+        if has_sibling:
+            sibling.write_text("Respond in JSON.\n", encoding="utf-8")
+        override.write_text("Respond in JSON.\nRespond in Markdown.\n", encoding="utf-8")
+        argv = ["scan", "--discover", ".", "--fail-on", "review", "--format", "json"]
+
+        assert main(argv) == 1
+        rows = {Path(row["file"]): row for row in json.loads(capsys.readouterr().out)}
+        assert set(rows) == ({override, sibling} if has_sibling else {override})
+        assert rows[override]["verdict"] == "REVIEW"
+        assert {finding["code"] for finding in rows[override]["structural_findings"]} == {"H6"}
+        if has_sibling:
+            assert rows[sibling]["verdict"] == "PASS"
+
+        override.write_text("Respond in JSON.\n", encoding="utf-8")
+        assert main(argv) == 0
+        repaired = {Path(row["file"]): row for row in json.loads(capsys.readouterr().out)}
+        assert repaired[override]["verdict"] == "PASS"
+
     def test_discover_scans_only_lowercase_markdown_in_kiro_steering(self, tmp_path, monkeypatch, capsys):
         steering = [".kiro/steering/review.md", ".kiro/steering/team/style.md"]
         controls = [

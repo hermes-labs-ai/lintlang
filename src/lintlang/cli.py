@@ -113,7 +113,7 @@ def _main(argv: list[str] | None = None) -> int:
         metavar="ROOT",
         help=(
             "Also scan recognized agent instruction files found under ROOT "
-            "(default: '.'): AGENTS.md, CLAUDE.md, GEMINI.md, SKILL.md, "
+            "(default: '.'): AGENTS.md, AGENTS.override.md, CLAUDE.md, GEMINI.md, SKILL.md, "
             "agent.yaml/.yml/.json, .mcp.json, mcp.json, .windsurfrules, "
             ".github/copilot-instructions.md, "
             "*.instructions.md under .github/instructions/, *.md under "

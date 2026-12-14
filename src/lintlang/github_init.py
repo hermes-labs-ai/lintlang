@@ -31,6 +31,7 @@ DEFAULT_INPUT_ORDER = (
     Path("SKILL.md"),
     Path(".mcp.json"),
     Path("mcp.json"),
+    Path("AGENTS.override.md"),
 )
 
 _WORKFLOW = """name: LintLang

@@ -278,6 +278,7 @@ def test_init_github_candidate_order_covers_the_recognized_primitive():
         "SKILL.md",
         ".mcp.json",
         "mcp.json",
+        "AGENTS.override.md",
     ]
     assert {candidate.as_posix() for candidate in DEFAULT_INPUT_ORDER} == (
         (set(RECOGNIZED_INSTRUCTION_BASENAMES) - {".windsurfrules"})
@@ -297,17 +298,18 @@ def test_init_github_candidate_order_covers_the_recognized_primitive():
     )
 
 
-def test_init_github_detects_a_root_skill_definition(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["SKILL.md", "AGENTS.override.md"])
+def test_init_github_detects_a_root_instruction_file(tmp_path, monkeypatch, name):
     root = tmp_path / "repository"
     root.mkdir()
     (root / ".git").mkdir()
-    (root / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
+    (root / name).write_text("# Instructions\n", encoding="utf-8")
     monkeypatch.chdir(root)
 
     assert main(["init", "--github"]) == 0
 
     text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
-    assert 'path: "SKILL.md"' in text
+    assert f'path: "{name}"' in text
 
 
 def test_init_github_first_match_wins_over_later_candidates(tmp_path, monkeypatch):

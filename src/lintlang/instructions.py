@@ -9,8 +9,8 @@ What is recognized
 ------------------
 Only exact, documented instruction surfaces:
 
-* root-or-nested basenames: ``AGENTS.md``, ``CLAUDE.md``, ``GEMINI.md``,
-  ``SKILL.md``, ``agent.yaml``, ``agent.yml``, ``agent.json``,
+* root-or-nested basenames: ``AGENTS.md``, ``AGENTS.override.md``,
+  ``CLAUDE.md``, ``GEMINI.md``, ``SKILL.md``, ``agent.yaml``, ``agent.yml``, ``agent.json``,
   ``.mcp.json``, ``mcp.json``, ``.windsurfrules``
 * the two-segment layout ``.github/copilot-instructions.md``
 * ``*.instructions.md`` files directly or indirectly under a
@@ -75,6 +75,7 @@ __all__ = [
 RECOGNIZED_INSTRUCTION_BASENAMES = frozenset(
     {
         "AGENTS.md",
+        "AGENTS.override.md",
         "CLAUDE.md",
         "GEMINI.md",
         "SKILL.md",

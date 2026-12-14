@@ -1733,7 +1733,10 @@ def _fence_could_hold(fence_line: str, token: str) -> bool:
 
 
 _AGENT_DOCUMENT_NAMES = frozenset(
-    {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md", "copilot-instructions.md", ".cursorrules", ".windsurfrules"}
+    {
+        "AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md", "SKILL.md",
+        "copilot-instructions.md", ".cursorrules", ".windsurfrules",
+    }
 )
 
 
