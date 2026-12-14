@@ -93,7 +93,9 @@ def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
     runner = ["uvx", "--isolated", "--with", pyyaml_pin, f"{package}@{version}"]
     entrypoint = (plugin / "Dockerfile").read_text(encoding="utf-8").split("ENTRYPOINT ", 1)[1]
     directory_scan = readme.split("```bash\n", 1)[1].split("```", 1)[0]
-    assert shlex.split(directory_scan) == runner + json.loads(entrypoint)
+    command = shlex.split(directory_scan)
+    assert command[:len(runner)] == runner
+    assert [package, *command[len(runner):]] == json.loads(entrypoint)
     # The setup guide owns the image pin, so this page cannot fall behind it.
     assert "https://lintlang.ai/integrations/woodpecker" in readme
     assert "ghcr.io/" not in readme
