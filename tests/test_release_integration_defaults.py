@@ -40,6 +40,7 @@ def test_every_copyable_action_pin_matches_the_maintained_release():
         ".github/workflows/skill-advisory.yml": 1,
         ".github/workflows/shared/lintlang.md": 1,
         "examples/github-code-scanning.yml": 1,
+        "examples/github-reviewdog.yml": 1,
         "docs/github.md": 2,
         "docs/baselines.md": 1,
     }.items():

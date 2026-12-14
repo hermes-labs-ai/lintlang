@@ -1,0 +1,10 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "Lint agent instructions",
+      "command": "uvx --from lintlang==0.10.0 lintlang scan --discover . --fail-on review",
+      "icon": "lint"
+    }
+  ]
+}

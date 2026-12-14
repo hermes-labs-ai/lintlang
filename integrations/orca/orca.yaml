@@ -1,0 +1,4 @@
+defaultTabs:
+  - title: Agent
+  - title: Instruction check
+    command: uvx --offline --from lintlang==0.10.0 lintlang scan --discover .
