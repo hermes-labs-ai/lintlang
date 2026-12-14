@@ -155,7 +155,10 @@ _RERUN_CONTEXT = re.compile(
     re.IGNORECASE,
 )
 _RERUN_EXCLUSION = re.compile(
-    r"\b(?:forbidden|prohibited|what not to do|anti[- ]?patterns?|examples?|avoid)\b",
+    r"(?:forbidden|prohibited) (?:behaviou?rs?|steps?|commands?|instructions?)|"
+    r"what not to do|(?:common )?anti[- ]?patterns?|(?:things |patterns |steps )?to avoid|"
+    r"(?:avoid |do not use )?(?:(?:this|these|bad|good|usage|counter|negative|positive|retry|worked) )*"
+    r"examples?(?: of .+)?",
     re.IGNORECASE,
 )
 _RERUN_LEAD = re.compile(
@@ -468,7 +471,7 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 
 def _excluded_rerun_context(line: str) -> bool:
     title = line.strip().lstrip("# \t").rstrip(" .:!?")
-    return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.search(title))
+    return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.fullmatch(title))
 
 
 def _rerun_instructions(text: str) -> str:
@@ -509,10 +512,12 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     following = text[next_start:next_end if next_end != -1 else len(text)]
 
     separate_items = _MD_LIST_ITEM_MARKER.match(previous) and _MD_LIST_ITEM_MARKER.match(lead)
-    if _excluded_rerun_context(previous) or previous.endswith(":") or (
+    procedure = re.fullmatch(r"(?:follow )?(?:these |the )?(?:steps|instructions|procedure):", previous, re.I)
+    wrapped = (
         previous and not previous.endswith((".", "!", "?"))
         and not previous.startswith("#") and not _FENCE.match(previous) and not separate_items
-    ):
+    )
+    if _excluded_rerun_context(previous) or (not procedure and (previous.endswith(":") or wrapped)):
         return False
     if following and not terminated and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#")):
         return False

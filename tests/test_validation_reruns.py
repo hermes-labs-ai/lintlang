@@ -35,6 +35,10 @@ def test_rerun_sample():
     [
         "Rerun the check until it passes.",
         "- Re-run validation until it succeeds",
+        "# Example Service agent guide\n\n## Procedure\n\n- Rerun the check until it passes.",
+        "## Avoid flaky tests\nRerun the check until it passes.",
+        "Avoid editing generated files.\nRerun the test until it passes.",
+        "Follow these steps:\n- Rerun the check until it passes.",
         "Fix all test failures.\nRerun the test until it passes.",
         "Rerun the test until it passes.\nLog each attempt.",
         "## Never skip validation\nRerun the test until it passes.",
