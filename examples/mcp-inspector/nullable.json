@@ -1,0 +1,26 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "format_greeting",
+        "description": "Format the salutation for a draft message using a supplied first name or a generic fallback.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "first_name": {
+              "description": "Optional first name",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "first_name"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}

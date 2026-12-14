@@ -110,3 +110,35 @@ keyword or guarantee that your client will register a tool.
 
 Inspired by [a report about discovery in Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent/issues/165758).
 The sample is synthetic. We did not reproduce the reported server outage.
+
+## When optional still needs a key
+
+A greeting tool describes `first_name` as “Optional first name”. A customer
+skips the name field. Should your client send `{}` or `{"first_name": null}`?
+
+Try the [synthetic tool](nullable.json) from the repository root with
+[uv](https://docs.astral.sh/uv/). The first run can download the pinned packages.
+Neither command calls a server.
+
+```sh
+uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/nullable.json
+uv run --no-project --with jsonschema==4.26.0 python examples/mcp-inspector/check_greeting.py
+```
+
+LintLang reports PASS. Now look at what the schema validator accepts.
+
+| Arguments | Valid | Why |
+| --- | --- | --- |
+| `{}` | No | The key appears in `required`. |
+| `{"first_name": null}` | Yes | The type allows null. |
+| `{"first_name": "Sam"}` | Yes | The type also allows a string. |
+
+A scan of the tool definition cannot tell you which arguments a client will
+send. If the server expects the key every time, change the description to
+“Always include first_name. Send null when the name is unknown.” Rerun both
+commands. All three validation results should stay the same.
+
+If the server accepts omission, remove `first_name` from `required` in a
+local copy and run the validator with that file as its last argument.
+Now all three inputs should pass. Verify the server contract before changing
+a published schema. This exercise checks the schema alone.
