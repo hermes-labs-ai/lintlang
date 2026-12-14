@@ -9,6 +9,10 @@ Use the [README](README.md) for onboarding, [integration guide](docs/integration
 for installation routes, and [research lineage](docs/research.md) for provenance.
 This reference describes the software contract, not a runtime-safety guarantee.
 
+In Claude Code, [choose the plugin by task](integrations/claude-code/README.md#choose-a-claude-plugin).
+Use the repository plugin for local files and the Claude Directory plugin
+for pasted, redacted reports. The command name alone cannot distinguish them.
+
 ## Install
 
 Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3,<6.0.5`.

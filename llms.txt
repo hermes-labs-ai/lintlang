@@ -36,6 +36,11 @@ Key success condition:
 - the same input files produce the same verdict and structural findings with no network or model calls
 - the same preflight request produces byte-stable redacted output; unavailable coverage never becomes clean
 
+## Claude Code
+
+- [Choose a Claude plugin](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#choose-a-claude-plugin). For a named file, use the local `lintlang@lintlang` plugin. The Hermes Labs marketplace also ships it as `lintlang@hermes-labs`.
+- For a pasted, redacted report, use `lintlang@anthropic-plugin-directory`. It cannot scan files. Both tasks use `/lintlang:lintlang-audit`. Check the enabled plugin ID before asking for an audit.
+
 ## GitHub Actions advisory pull request check
 
 - [Advisory CI setup](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#try-one-advisory-check) shows how to scan one tracked instruction file on a pull request and where to read the findings.
