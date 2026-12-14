@@ -277,6 +277,13 @@ reviewing findings. If your project uses `AGENTS.override.md`,
 
 ## Put it in CI
 
+**Does a manual skill need a trigger phrase?** [Claude Code](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)
+keeps the description out of model context when `disable-model-invocation: true`.
+In this checkout, LintLang skips the H1.8 trigger suggestion for that explicit
+top-level flag in [SKILL.md](https://github.com/hermes-labs-ai/lintlang/blob/main/samples/fixtures/frontmatter-boundary/manual-report/SKILL.md).
+Description, name and body checks still run. Hosts that ignore the flag may
+still select the skill automatically.
+
 For one `SKILL.md`, [try a read-only pull request check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-one-skill).
 Compare the [original](https://github.com/hermes-labs-ai/lintlang/actions/runs/49167349610/job/151249867695)
 and [fixed](https://github.com/hermes-labs-ai/lintlang/actions/runs/49167349610/job/151249868070) runs.

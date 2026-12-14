@@ -670,6 +670,26 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     return config
 
 
+def _manual_skill(meta: dict, raw_front_matter: str) -> bool:
+    # Only a direct YAML boolean can opt out. SafeLoader also turns yes/on
+    # into True and resolves aliases and merges before we see the mapping.
+    field = "disable-model-invocation"
+    if meta.get(field) is not True:
+        return False
+    root = yaml.compose(raw_front_matter, Loader=_SkillFrontMatterLoader)
+    if not isinstance(root, yaml.MappingNode):
+        return False
+    return any(
+        isinstance(key, yaml.ScalarNode)
+        and key.value == field
+        and isinstance(value, yaml.ScalarNode)
+        and value.start_mark.index > key.end_mark.index
+        and raw_front_matter[key.end_mark.index:value.start_mark.index].strip() == ":"
+        and raw_front_matter[value.start_mark.index:value.end_mark.index] == "true"
+        for key, value in root.value
+    )
+
+
 def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMeta:
     def line_of(key: str) -> int:
         for number, line in enumerate(raw_front_matter.splitlines(), start=2):
@@ -685,6 +705,7 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
         description=description if isinstance(description, str) else "",
         has_name="name" in meta,
         has_description="description" in meta,
+        manual_invocation=path.name == "SKILL.md" and _manual_skill(meta, raw_front_matter),
         name_line=line_of("name"),
         description_line=line_of("description"),
         # A bare SKILL.md still has a parent. Resolve its lexical directory

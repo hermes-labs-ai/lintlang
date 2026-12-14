@@ -77,8 +77,8 @@ class Finding:
 class SkillMeta:
     """``name`` / ``description`` front matter of a skill or sub-agent file.
 
-    The description is what a model reads when deciding whether to load the
-    skill, so it is a selection-time tool description in everything but name."""
+    For automatic invocation, the description helps a model select the skill.
+    Manual skills still need a description for people and portable tooling."""
 
     name: str
     description: str
@@ -87,6 +87,7 @@ class SkillMeta:
     name_line: int = 0
     description_line: int = 0
     dir_name: str = ""
+    manual_invocation: bool = False
 
 
 @dataclass
