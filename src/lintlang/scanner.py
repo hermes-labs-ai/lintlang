@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .herm import HermResult, score_text
-from .parsers import parse_source, read_file_text
+from .parsers import is_claude_rule_path, parse_source, read_file_text
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, is_localization_reference
 
 # The VS Code bridge calls scan_file and consumes SARIF from this package.
@@ -681,6 +681,10 @@ def scan_file(
     try:
         if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
+        if selection_path is None and path.suffix == ".md":
+            layout = Path(os.path.abspath(path))
+            if is_claude_rule_path(layout):
+                selection_path = layout
         text = read_file_text(path)
         config = parse_source(text, path, selection_path=selection_path)
         result = scan_config(config, patterns=patterns)

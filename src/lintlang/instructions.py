@@ -16,7 +16,7 @@ Only exact, documented instruction surfaces:
 * ``*.instructions.md`` files directly or indirectly under a
   ``.github/instructions`` directory — the spelling the vendor documents for
   that layout, not every Markdown file that happens to live there
-* ``*.md`` files directly or indirectly under a ``.kiro/steering`` directory
+* ``*.md`` files directly or indirectly under ``.kiro/steering`` or ``.claude/rules``
 * ``*.mdc`` files anywhere in the tree — the Cursor rule extension.
   Cursor's documented project layout keeps them under ``.cursor/rules``,
   but rule collections keep the same files under other roots (the largest
@@ -57,7 +57,13 @@ import os
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
-from .parsers import UnpairedSurrogateError, YamlIntegerLimitError, has_claude_agent_front_matter, read_file_text
+from .parsers import (
+    UnpairedSurrogateError,
+    YamlIntegerLimitError,
+    has_claude_agent_front_matter,
+    is_claude_rule_path,
+    read_file_text,
+)
 from .scanner import NON_PROMPT_DIRS, _walk_symlink
 
 __all__ = [
@@ -166,7 +172,7 @@ def is_recognized_instruction_path(path: str | os.PathLike[str]) -> bool:
         if any(ancestors[index : index + width] == directory for index in range(len(ancestors) - width + 1)):
             return True
 
-    return any(
+    return is_claude_rule_path(Path(path)) or any(
         len(name) > len(suffix) and name.endswith(suffix)
         for suffix in RECOGNIZED_INSTRUCTION_CURSOR_RULE_SUFFIXES
     )
@@ -237,7 +243,9 @@ def discover_instruction_files(
         )
         for filename in sorted(filenames):
             candidate = Path(current) / filename
-            recognized = is_recognized_instruction_path(candidate)
+            recognized = is_recognized_instruction_path(candidate) or (
+                candidate.suffix == ".md" and is_claude_rule_path(Path(os.path.abspath(candidate)))
+            )
             if not recognized and not _is_claude_agent_candidate(candidate):
                 continue
             if is_excluded is not None and is_excluded(candidate):

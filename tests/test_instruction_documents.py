@@ -61,7 +61,7 @@ def test_markdown_filename_alone_does_not_make_ordinary_prose_a_chat_prompt(tmp_
     assert result.inspected["instructions"] == 1
 
 
-@pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md"])
+@pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md", ".claude/rules/team/style.md"])
 def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_path, name):
     text = (
         "# Instructions\n\nYou are the repository maintainer.\n\n"
@@ -72,6 +72,20 @@ def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_
     result = scan(tmp_path, name, text)
 
     assert not any("priority ordering" in f.description for f in result.structural_findings)
+    assert result.inspected["instructions"] == 1
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    ["", "paths: ['src/**/*.py']\nignored: Retry until success.\n", "paths: [\nignored: Retry until success.\n"],
+)
+@pytest.mark.parametrize("filename", ["retry.md", "SKILL.md"])
+def test_claude_rule_checks_only_the_body_and_preserves_source_lines(metadata, filename):
+    text = f"---\n{metadata}---\nRetry until success.\n\n---\n"
+    result = scan_source(text, f".claude/rules/team/{filename}")
+    (finding,) = result.structural_findings
+    assert finding.pattern_id == "H2"
+    assert finding.source_region.start_line == 3 + metadata.count("\n")
     assert result.inspected["instructions"] == 1
 
 
