@@ -5,7 +5,7 @@ missed part of the text? This Claude Directory edition interprets one or
 two redacted LintLang reports pasted into the conversation. It does not
 perform scans or take actions outside the conversation.
 
-[Privacy policy](#privacy-policy) · [Support](https://github.com/hermes-labs-ai/lintlang/issues)
+[Privacy policy](https://github.com/hermes-labs-ai/lintlang/blob/c821332d8788e36b48480e53e184003b6d5dbbc4/integrations/claude-directory/README.md#privacy-policy) · [Support](https://github.com/hermes-labs-ai/lintlang/issues)
 
 ## Try a report
 
