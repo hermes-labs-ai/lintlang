@@ -446,6 +446,11 @@ _STATED_BOUND = re.compile(
     r"\btime(?:s)?\s*out\b|\btimeout\b|\blimit(?:ed)?\s+(?:of|to)\b|\bbudget\b|\bthen\s+stop\b|\bor\s+stop\b",
     re.IGNORECASE,
 )
+_RETRY_TIMEOUT_HEADING = re.compile(
+    r"^ {0,3}#{1,6}[ \t]+(?:if|when)[ \t]+(?:[\w-]+[ \t]+)+"
+    r"(times?[ \t]+out):?[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?\Z",
+    re.IGNORECASE | re.MULTILINE,
+)
 _LOOP_AS_NOUN = re.compile(
     r"(?:\b(?:a|an|the|this|that|its|their|your|each|every|agent|agentic|run|event|main|outer|inner|"
     r"feedback|control|tool|game|while|for|revise|retry|review)\s+|[-=]>\s*\w+\s+|\w-)$",
@@ -456,7 +461,14 @@ _LOOP_AS_NOUN = re.compile(
 def _sentence_around(text: str, start: int, end: int) -> str:
     left = max(text.rfind(".", 0, start), text.rfind("\n\n", 0, start), text.rfind("!", 0, start), text.rfind("?", 0, start))
     rights = [i for i in (text.find(". ", end), text.find(".\n", end), text.find("\n\n", end)) if i != -1]
-    return text[left + 1 : (min(rights) if rights else len(text))]
+    right = min(rights) if rights else len(text)
+    # "## If the service times out" names the trigger for the next retry.
+    # Ignore only that verb, keeping any actual limits on either side.
+    if text[start:end].lower().startswith("retry"):
+        trigger = _RETRY_TIMEOUT_HEADING.search(text, left + 1, start)
+        if trigger:
+            return text[left + 1 : trigger.start(1)] + text[trigger.end(1) : right]
+    return text[left + 1 : right]
 
 
 def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
