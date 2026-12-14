@@ -63,8 +63,8 @@ Key success condition:
 ## Trunk Check local custom linter
 
 - [Use the tested Trunk Check starter](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/trunk) with `lintlang@0.10.0` and selectors for `AGENTS.md`, `SKILL.md`, and `agent.yaml`.
-- Run `TRUNK_TELEMETRY=off trunk check --all --filter=lintlang --no-fix --print-failures` from the repository root to inspect matching files, including unchanged ones. Trunk reads LintLang's SARIF output and applies its own threshold. Use `level: none` for advisory findings or `level: medium` to make medium and higher findings block the check.
-- On changed files, omit `--all` and pass `--show-existing` to see findings whose source lines are outside the diff.
+- Run `TRUNK_TELEMETRY=off trunk check --all --filter=lintlang --no-fix --print-failures` from the repository root to inspect matching files, including unchanged ones. Trunk reads LintLang's SARIF output and applies its own threshold. Use `level: none` for advisory findings. For a blocking audit, keep `--all` and set `level: medium` to reject medium and higher findings.
+- For changed-file review, omit `--all` and pass `--show-existing` to see findings whose source lines are outside the diff. Trunk can report those findings and still exit 0.
 
 ## GitLab CI/CD Catalog
 
