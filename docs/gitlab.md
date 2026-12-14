@@ -16,10 +16,15 @@ include:
     inputs:
       path: AGENTS.md
       fail-on: fail
-      lintlang-version: "0.9.0"
+      lintlang-version: "0.10.0"
 ```
 
-Component `1.0.0` defaults to scanner `0.9.0`; these are separate version pins.
+Keep the explicit scanner pin. Catalog component `1.0.0` defaults to LintLang
+`0.9.0`, which can exit successfully in advisory mode when a directory contains
+both valid instructions and malformed Python. With `0.10.0`, a job using
+`fail-on: none` still fails on that incomplete scan and preserves both reports.
+Open `lintlang-full.json` in the job artifacts to find the input error.
+
 The default stage is `test`. Include that stage in your pipeline or set the
 `stage` input to one of your existing stages, preserving existing jobs.
 

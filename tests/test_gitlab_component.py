@@ -358,6 +358,15 @@ def test_release_sync_keeps_the_prior_stable_gitlab_pins_for_other_versions(tmp_
     assert example == EXAMPLE.read_text(encoding="utf-8")
 
 
+def test_catalog_quickstart_pins_scanner_with_mixed_input_error_fix():
+    guide = GUIDE.read_text(encoding="utf-8")
+    example = guide.split("```yaml\n", 1)[1].split("```", 1)[0]
+    include, = yaml.safe_load(example)["include"]
+
+    assert include["component"] == "gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0"
+    assert include["inputs"]["lintlang-version"] == "0.10.0"
+
+
 def test_guide_documents_every_input_and_a_fixed_revision():
     guide = GUIDE.read_text(encoding="utf-8")
 
