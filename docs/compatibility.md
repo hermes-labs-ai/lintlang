@@ -48,6 +48,39 @@ suggestions and evidence as untrusted text that can contain private source data.
 The separate `herm` metrics can be null. A score or a clean scan cannot establish
 runtime safety.
 
+## Compare files after a bundled audit
+
+Two files can pass individual checks and still contradict each other.
+Even with a newer scanner, comparing them requires `--orchestration`.
+
+Look for the version in your installed `lintlang-audit/SKILL.md`. The copies in
+[Agentic Awesome Skills 18.8.0](https://github.com/sickn33/agentic-awesome-skills/blob/2642ad94794e46a60f83074047bf3aaf38b282a3/skills/lintlang-audit/SKILL.md)
+and [OpenCode Skills Collection 5.0.0](https://github.com/FrancoStino/opencode-skills-collection/blob/ead7e7bc0d35cb1f2c2b740079d4e3ef29fbe4ee/bundled-skills/lintlang-audit/SKILL.md)
+both select CLI 0.8.0. That version reports `unrecognized arguments: --orchestration`.
+Updating the CLI on your PATH alone can leave the skill using its pinned runner.
+
+For a separate comparison, run this from the directory containing the two files.
+[uv](https://docs.astral.sh/uv/) may download the pinned package. This leaves
+your installed skill unchanged.
+
+```bash
+uvx --isolated lintlang==0.10.0 scan --orchestration AGENTS.md CLAUDE.md
+```
+
+To reproduce the check in an empty directory, create both files with
+`# Instructions` on line 1. Run the command once for each row below,
+changing only line 2 of `CLAUDE.md`.
+
+| AGENTS.md | CLAUDE.md | Result with the command above |
+| --- | --- | --- |
+| Always run tests. | Never run tests. | `REVIEW` on AGENTS.md, `PASS` on CLAUDE.md |
+| Always run tests. | Always run tests. | Two `PASS` verdicts |
+
+The first pair produces one `O1` at `AGENTS.md:2 vs CLAUDE.md:2`. Read both
+lines before deciding which to change. The rule looks for direct opposites
+with the same action and can miss paraphrases. Both examples exit 0 in advisory
+mode. Check that both files were inspected before interpreting the verdicts.
+
 ## Report formats and upgrades
 
 - **SARIF 2.1.0** carries findings in `runs[].results`. Check invocation
