@@ -1,51 +1,62 @@
 # LintLang
 
-Did a repair remove a warning, or did the next scan miss the file?
-Paste one or two redacted LintLang JSON reports into Claude. This
-directory edition explains the findings and what to check next. It
-does not open files, run scans or apply fixes.
+Did a warning disappear because the wording changed, or because a check
+missed part of the text? This Claude Directory edition interprets one or
+two redacted LintLang reports pasted into the conversation. It does not
+perform scans or take actions outside the conversation.
 
-[Privacy policy](https://github.com/hermes-labs-ai/lintlang/blob/7293947868fe0d48ae3eabefa00fc91ced873510/integrations/claude-directory/README.md#privacy-policy) · [Documentation](https://lintlang.ai/)
+[Privacy policy](#privacy-policy) · [Support](https://github.com/hermes-labs-ai/lintlang/issues)
 
-## Compare two reports
+## Try a report
 
-Suppose AGENTS.md says “Always ask before sending email.” and CLAUDE.md
-says “Never ask before sending email.” Both files can pass individually.
-A joint check reports one O1 finding with both locations. The second
-file can still say PASS. Decide whether the rules apply to the same
-action under the same conditions before changing either one.
+Two instructions for order confirmations disagree about delivery dates.
+Here is a shortened LintLang 0.10.0 report for those two texts, with
+labels A and B. Paste this example into Claude and ask “Why does B pass
+if these instructions conflict?”
 
-To reproduce that comparison yourself, use [LintLang 0.10.0](https://pypi.org/project/lintlang/0.10.0/)
-in your own terminal in a directory containing both files. The CLI is
-separate from this plugin. You can also use reports you already have.
-
-```sh
-lintlang scan --format json -- AGENTS.md CLAUDE.md
-lintlang scan --format json --orchestration -- AGENTS.md CLAUDE.md
+```json
+[
+  {
+    "label": "A",
+    "verdict": "REVIEW",
+    "structural_findings": [
+      {
+        "code": "O1",
+        "severity": "medium",
+        "location": "A:1 vs B:1",
+        "evidence": "Always include the delivery date. | Never include the delivery date."
+      }
+    ]
+  },
+  {
+    "label": "B",
+    "verdict": "PASS",
+    "structural_findings": []
+  }
+]
 ```
 
-Remove sensitive details before pasting. Keep consistent file aliases,
-line numbers, verdicts, finding codes, severities and coverage fields.
-Label each report with the version, options and expected files. Then ask:
+**One conflict involves both texts.** The joint check records the finding
+once, under A. B's PASS does not resolve it. If the rule depends on whether
+the date is confirmed, a possible revision is “Include a confirmed delivery
+date. Otherwise say the date is pending.” Which policy applies is a human
+decision.
 
-> Compare these two LintLang reports. I expected AGENTS.md and CLAUDE.md
-> in each. Which findings changed because of scan coverage? What should
-> I fix and how can I check the result?
-
-The joint check looks for matching action wording and can miss paraphrases.
-A static scan cannot predict how an agent will behave.
+For a comparison, label the reports “before” and “after” and keep the same
+aliases. Include what each check inspected, skipped or could not read.
+If B disappears from the second report, the repair remains unverified.
+The O1 check can miss paraphrases. Static analysis cannot establish how a
+system behaves in use.
 
 ## Privacy policy
 
-The standalone CLI analyzes files locally without network access. Reports
-can include paths, excerpts, evidence and suggested changes. Remove private
-data from every field before sharing. This skill uses only the conversation.
-It has no hooks, servers or automatic access to files.
+Use synthetic or redacted report text only. Remove confidential details,
+personal information and identifying excerpts from every field before
+pasting. LintLang for Claude Directory uses only the conversation.
+Hermes Labs receives no reports or telemetry through this skill.
 
-Hermes Labs receives no files, reports or telemetry through this skill.
-Claude processes your inputs under your account or organization settings
-and [Anthropic’s privacy policy](https://www.anthropic.com/legal/privacy).
-Use Claude’s data controls to manage conversation history. For privacy
-questions contact info@hermes-labs.ai.
+Claude processes the text under your account or organization’s data
+controls and [Anthropic’s privacy policy](https://www.anthropic.com/legal/privacy).
+Privacy contact: info@hermes-labs.ai.
 
 [Support](https://github.com/hermes-labs-ai/lintlang/issues) · [License](LICENSE)

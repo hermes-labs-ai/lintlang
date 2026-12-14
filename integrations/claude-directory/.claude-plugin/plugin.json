@@ -1,8 +1,8 @@
 {
   "name": "lintlang",
   "displayName": "LintLang",
-  "version": "0.10.0",
-  "description": "Compare redacted LintLang reports to find missed scans and conflicting agent instructions. See what to repair and how to verify it. No file access or command execution.",
+  "version": "0.10.1",
+  "description": "Compare redacted LintLang reports in Claude. Understand conflicting instructions, spot gaps in coverage and explore possible wording changes.",
   "author": {
     "name": "Hermes Labs",
     "url": "https://hermes-labs.ai"
@@ -10,5 +10,5 @@
   "homepage": "https://lintlang.ai",
   "repository": "https://github.com/hermes-labs-ai/lintlang",
   "license": "Apache-2.0",
-  "keywords": ["linting", "agent instructions", "tool definitions", "static analysis"]
+  "keywords": ["linting", "report comparison", "instruction conflicts", "static analysis"]
 }
