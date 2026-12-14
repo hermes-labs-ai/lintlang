@@ -4,6 +4,7 @@ The five transcript examples have `commands.txt` (the exact `lintlang` invocatio
 
 | Example | Input | Shows |
 | --- | --- | --- |
+| [Retry bounds](retry-bounds/) | 12 synthetic cases and an optional replay of 782 published files | Distinguish a retry instruction from a warning about loops |
 | [Merged fixes](merged-fixes/) | Exact before-and-after commits from two merged upstream PRs | A broken instruction reference and a skill directory mismatch go from `REVIEW` to `PASS` |
 | [openrouter-skill-benchmarks](openrouter-skill-benchmarks/) | A published `SKILL.md`, pinned by commit | A clean PASS with one LOW finding on a real skill file |
 | [okta-tool-manifest](okta-tool-manifest/) | A 16-tool excerpt of a real MCP manifest | A HIGH H1.2 and two MEDIUM H1.6 findings with file and line locations |

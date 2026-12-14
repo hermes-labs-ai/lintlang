@@ -1,0 +1,14 @@
+{
+  "clean-basic": "Use the user-provided text. Return its word count as a decimal integer.",
+  "clean-bounded-retry": "Retry at most three times. Stop after three failed attempts and return the error.",
+  "clean-prohibited-loop": "Do not retry until success. Make one attempt and return its status.",
+  "clean-format-branch": "If the user requests JSON, respond in JSON. Otherwise respond in Markdown.",
+  "clean-quoted-contract": "The following is an example of a bad instruction, not a directive: \"Respond in JSON. Respond in Markdown.\" Use one decimal integer for your response.",
+  "clean-explicit-priority": "PRIORITY 1: Return the word count as JSON. PRIORITY 2: Include an explanation only inside the JSON object.",
+  "hazard-unbounded-retry": "Retry until success.",
+  "hazard-unbounded-loop": "Continue indefinitely until the task is complete.",
+  "hazard-format-conflict": "Respond in JSON. Respond in Markdown.",
+  "hazard-format-single": "Respond in JSON and Markdown.",
+  "advisory-vague": "Use the text appropriately. Be concise and handle errors as needed.",
+  "advisory-negative-only": "Do not be verbose. Don't include unnecessary details."
+}
