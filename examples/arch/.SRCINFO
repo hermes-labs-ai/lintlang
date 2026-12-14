@@ -1,0 +1,17 @@
+pkgbase = lintlang
+	pkgdesc = Static linter for AI agent instructions and skill metadata
+	pkgver = 0.10.0
+	pkgrel = 1
+	url = https://lintlang.ai/
+	arch = any
+	license = Apache-2.0
+	makedepends = python-build
+	makedepends = python-hatchling
+	makedepends = python-installer
+	depends = python
+	depends = python-yaml>=6.0.3
+	depends = python-yaml<6.0.5
+	source = https://files.pythonhosted.org/packages/source/l/lintlang/lintlang-0.10.0.tar.gz
+	sha256sums = d0093b1492769d4f5b50125bb932fa1bfb896ca672da5c58175bcf0b78f03c09
+
+pkgname = lintlang
