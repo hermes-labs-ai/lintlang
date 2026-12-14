@@ -1,0 +1,74 @@
+name: LintLang PyPI README replay
+
+on:
+  push:
+    branches: [codex/pypi-venv-native-proof-20261214]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Run the exact README recipe twice
+        shell: python
+        run: |
+          import hashlib
+          import os
+          import re
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          data = subprocess.check_output(['git', 'show', 'HEAD:README.md'])
+          actual_digest = hashlib.sha256(data).hexdigest()
+          expected_digest = 'bbd10d2f3e90865788ab3ccd7ab3886a35aebeaf9a46b08f74fc4563eff64407'
+          assert actual_digest == expected_digest, actual_digest
+          print(f'README sha256 {actual_digest}', flush=True)
+          windows = os.name == 'nt'
+          section_start = 'On Windows PowerShell' if windows else 'On macOS or Linux'
+          language = 'powershell' if windows else 'bash'
+          section = data.decode().split(section_start + ':', 1)[1]
+          block = re.search(rf'^```{language}\n(.*?)\n```', section, re.M | re.S)[1]
+          pip_environment = dict(os.environ, PIP_CONFIG_FILE=os.devnull,
+                                 PIP_DISABLE_PIP_VERSION_CHECK='1', PIP_NO_CACHE_DIR='1',
+                                 PIP_INDEX_URL='https://pypi.org/simple')
+          extension = 'ps1' if windows else 'sh'
+          prefix = ("$ErrorActionPreference = 'Stop'\n$PSNativeCommandUseErrorActionPreference = $true\n"
+                    if windows else 'set -e\n')
+          command = ['pwsh', '-NoProfile', '-NonInteractive', '-File'] if windows else ['bash', '--noprofile', '--norc', '-x']
+
+          def run_script(project, name, body):
+              script = project / f'{name}.{extension}'
+              script.write_text(prefix + body + '\n', encoding='utf-8')
+              result = subprocess.run(command + [str(script)], cwd=project, env=pip_environment,
+                                      text=True, encoding='utf-8', errors='replace',
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+              print(result.stdout, flush=True)
+              assert result.returncode == 0, result.returncode
+              return result.stdout
+
+          with tempfile.TemporaryDirectory(prefix='lintlang README ') as directory:
+              project = Path(directory)
+              instructions = project / 'AGENTS.md'
+              no_conflict = '# Instructions\n\nReturn the answer in JSON.\n'
+              instructions.write_text(no_conflict.replace('JSON.', 'JSON or XML.'), encoding='utf-8')
+              print('Copy/paste recipe:\n' + block, flush=True)
+              fresh = run_script(project, 'first', block)
+              assert 'lintlang 0.10.0' in fresh and 'H6: Template' in fresh, fresh
+              instructions.write_text(no_conflict, encoding='utf-8')
+              pip_environment['PIP_NO_INDEX'] = '1'
+              repeated = run_script(project, 'repeat', block.splitlines()[-1])
+              assert 'PASS' in repeated and 'H6: Template' not in repeated, repeated
+              print('Cold PyPI install and repaired second scan passed', flush=True)
