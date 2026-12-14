@@ -28,9 +28,11 @@ jobs:
           import os
           import re
           import subprocess
+          import sys
           import tempfile
           from pathlib import Path
 
+          sys.stdout.reconfigure(encoding='utf-8')
           data = subprocess.check_output(['git', 'show', 'HEAD:README.md'])
           actual_digest = hashlib.sha256(data).hexdigest()
           expected_digest = 'bbd10d2f3e90865788ab3ccd7ab3886a35aebeaf9a46b08f74fc4563eff64407'
