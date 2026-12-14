@@ -143,8 +143,26 @@ _RETRY_UNTIL_PATTERN = r"(?:retry(?:ing)?|try\s+again|repeat)\s+(?:until|as\s+ma
 _LOOP_OVER_THROUGH_PATTERN = r"loop\s+(?:through|over)"
 
 
+# A rerun is only a retry here when the same check must eventually succeed.
+# Match the verb itself so the finding points to the action, not the list marker.
+_RERUN_CHECK = (
+    r"\bre-?run[ \t]+(?:the[ \t]+)?(?:validation(?:[ \t]+step)?|check|test)"
+    r"[ \t]+until[ \t]+it[ \t]+(?:passes|succeeds)\b(?=\.?[ \t]*\r?(?:\n|$))"
+)
+_RERUN_NEIGHBOR = re.compile(
+    r"\b(?:stop|abort|attempts?|twice|once|retries|limit|deadline|example|avoid)\b", re.IGNORECASE
+)
+_RERUN_LEAD = re.compile(
+    r"(?:(?:[-*+]|\d+[.)])\s+)?"
+    r"(?:if (?:the )?(?:validation|check|test) fails,\s+"
+    r"(?:(?:iterate on|revise|fix|update) (?:the )?[\w-]+ and )?)?",
+    re.IGNORECASE,
+)
+
+
 DANGEROUS_PATTERNS = [
     (r"keep\s+(?:on\s+)?trying\s+until", "Unbounded retry loop — 'keep trying until' needs an explicit limit."),
+    (_RERUN_CHECK, "Unbounded validation retry — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
     (r"don'?t\s+stop\s+until", "Negative termination condition — rephrase as a positive bound."),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
@@ -442,6 +460,30 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
     return match.group().lower().startswith("loop") and bool(_LOOP_AS_NOUN.search(text[max(0, match.start() - 24) : match.start()]))
 
 
+def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
+    """Require a direct imperative, not a description or a wrapped alternative."""
+    start = text.rfind("\n", 0, match.start()) + 1
+    if not _RERUN_LEAD.fullmatch(text[start:match.start()].lstrip()):
+        return False
+    # The previous line may introduce an example, and the next can finish
+    # the sentence ("or the retry budget runs out") or supply an exit.
+    prev_end = max(0, start - 1)
+    previous = text[text.rfind("\n", 0, prev_end) + 1:prev_end].strip()
+    line_end = text.find("\n", match.end())
+    following = ""
+    if line_end != -1:
+        next_end = text.find("\n", line_end + 1)
+        following = text[line_end + 1:next_end if next_end != -1 else len(text)].strip()
+    if previous and not previous.endswith((".", "!", "?")):
+        return False
+    if following and not re.match(r"(?:[-*+]|\d+[.)])\s+", following):
+        return False
+    for neighbor in (previous, following):
+        if _STATED_BOUND.search(neighbor) or _RERUN_NEIGHBOR.search(neighbor):
+            return False
+    return True
+
+
 def _is_ordinary_loop_in_document(text: str, match: re.Match[str]) -> bool:
     """In a Markdown document, "loop / repeat / continue until <condition>" states
     its own termination condition ("Loop until `stop_reason == \"end_turn\"`",
@@ -500,6 +542,8 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
     for pattern, message in DANGEROUS_PATTERNS:
         matches = list(re.finditer(pattern, text, re.IGNORECASE))
         for match in matches:
+            if pattern == _RERUN_CHECK and (scope.unavailable_reason or not _is_rerun_step(text, match)):
+                continue
             if not _is_direct_match(scope, match.start(), match.end()):
                 continue
             if _is_bounded_verification_loop(text, match):

@@ -1,0 +1,78 @@
+"""H2 should distinguish an instruction to keep rerunning a check from a warning."""
+
+from pathlib import Path
+
+import pytest
+
+from lintlang.models import AgentConfig, Severity
+from lintlang.patterns import detect_h2
+from lintlang.scanner import scan_source
+
+SAMPLE = Path(__file__).resolve().parents[1] / "samples/h2_validation_rerun.yaml"
+
+
+def test_rerun_location_in_skill():
+    body = "---\nname: validator\ndescription: Check a draft.\n---\n# Procedure\n\n" + (
+        "8. If validation fails, iterate on the DDL and re-run the validation step until it succeeds.\n"
+        "9. Apply the final DDL.\n"
+    )
+    result = scan_source(body, "skills/validator/SKILL.md", explicit=True)
+    assert not result.input_error
+    findings = [f for f in result.structural_findings if f.pattern_id == "H2"]
+    assert len(findings) == 1
+    assert findings[0].severity == Severity.CRITICAL
+    assert findings[0].source_region.start_line == 7
+
+
+def test_rerun_sample():
+    result = scan_source(SAMPLE.read_text(), str(SAMPLE), explicit=True)
+    assert not result.input_error
+    assert [f.pattern_id for f in result.structural_findings if f.severity == Severity.CRITICAL] == ["H2"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Rerun the check until it passes.",
+        "- Re-run validation until it succeeds",
+        "If the test fails, rerun the test until it passes.",
+    ],
+)
+def test_direct_rerun(line):
+    findings = detect_h2(AgentConfig(system_prompt=line))
+    assert len(findings) == 1
+    assert findings[0].offset == line.lower().index("re")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "If a loop has no stop condition, it will run forever.",
+        "Never re-run the validation step until it succeeds.",
+        "If validation fails, do not re-run validation until it succeeds.",
+        "Never edit the DDL and re-run the validation step until it succeeds.",
+        "Some agents edit the draft and rerun the check until it passes.",
+        "Avoid this example.\nRerun the check until it passes.",
+        "Do not write:\nRerun the check until it passes.",
+        "Should we rerun the check until it passes?",
+        "Re-run validation until it succeeds or the deadline expires.",
+        "Rerun the check until it passes, at most twice.",
+        "Rerun the check until it passes. Stop after two attempts.",
+        "Stop after 2 attempts.\nRerun the check until it passes.",
+        "Rerun the check until it passes.\nStop after two attempts.",
+        "Rerun the check until it passes\nor the retry budget runs out.",
+        "Rerun the check until it passes for the first time, then stop.",
+        "Re-run the validation step once. If it fails, report the error.",
+        "Rerun the check until it passes?",
+        "1. Rerun the check until it passes.\n2. Stop after two failures.",
+        "- Only try twice.\n- Rerun the check until it passes.",
+        "Do not\nrerun the check until it passes.",
+        "Some agents\nrerun the check until it passes.",
+        "Broken `markup.\n```text\nRerun the check until it passes.\n```",
+        "Make corrections and rerun the check until it passes or an error occurs.",
+        "'Rerun the check until it passes.'",
+        "Example:\n```text\nRerun the check until it passes.\n```",
+    ],
+)
+def test_not_an_open_ended_command(line):
+    assert detect_h2(AgentConfig(system_prompt=line)) == []
