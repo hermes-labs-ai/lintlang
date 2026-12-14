@@ -1,0 +1,22 @@
+---
+name: {name}
+description: Count words in supplied text. Use when the user requests a word count.
+license: Apache-2.0
+---
+# Word count guide
+
+## Prerequisites
+Use user-provided UTF-8 text. No tools, network, packages, or credentials are required.
+
+## Instructions
+1. {instruction}
+2. Count words separated by whitespace in the user text.
+
+## Examples
+For input `one two three`, return `3`.
+
+## Limitations
+The count uses whitespace, not linguistic segmentation. Do not use this skill for file contents or external resources.
+
+## Troubleshooting
+For invalid input, return an error explaining that text is required. An empty input has a count of zero.

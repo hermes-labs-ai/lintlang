@@ -856,6 +856,7 @@ python -m lintlang scan (Join-Path $env:TEMP "does-not-exist.yaml") --fail-on fa
 
 [GitHub CI](docs/github.md), [baselines](docs/baselines.md),
 [integrations and public ecosystem evidence](docs/integrations.md),
+[retry instruction comparison](examples/real-world/retry-bounds/README.md),
 [research lineage](docs/research.md), [product intent](INTENT.md),
 [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), and
 [Apache License 2.0](LICENSE). LintLang is maintained by

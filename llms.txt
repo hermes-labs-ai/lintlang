@@ -77,6 +77,10 @@ Key success condition:
 
 - [Run LintLang in MegaLinter without Docker](https://github.com/hermes-labs-ai/lintlang/blob/main/mega-linter-plugin-lintlang/README.md#run-without-docker) for the pinned descriptor, opt-in command, JSON file selection check, and SARIF report paths.
 
+## Testing retry instructions
+
+- [Replay the retry cases](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds) for H2 and compare two disagreements with SkillEvaluator. NVIDIA’s project reused the 12 cases in its own tests. Its opt-in rule has no LintLang dependency.
+
 ## Third-party adoption (public sources)
 
 - BMAD UltraCode Goal's [pinned package script](https://github.com/armelhbobdad/bmad-module-ultracode-goal/blob/4a28a4e8fce31f78a27c2312198c9773a8e56140/package.json) runs LintLang 0.8.1 on skill instructions and blocks HIGH or CRITICAL findings. The [pull request job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/47342464971/job/145073550162) and [post-merge job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/47343467468/job/145076988120) both passed on December 4, 2026.
