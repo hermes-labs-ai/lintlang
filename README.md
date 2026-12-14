@@ -54,6 +54,10 @@ If a bundled `lintlang-audit` reports `PASS` for conflicting files or rejects th
 See [Codex](https://github.com/hermes-labs-ai/lintlang#install-the-codex-skill) or [Claude Code](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#install-in-claude-code-from-the-marketplace)
 for an on-demand audit of local files.
 
+**Did Codex get the whole file?** A nested `AGENTS.md` can pass a scan
+and still be cut short at startup. [Check the combined size and find where
+the instructions stop](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/codex-instruction-overrides.md#when-codex-misses-the-end-of-agentsmd).
+
 **Already have a report?** Use the [Claude Directory plugin](https://claude.ai/customize/plugins/id/1ec97ac8-098c-4f3a-a404-531a50fa3e08%40anthropic-plugin-directory?via=directory)
 to interpret redacted results. Try the [two-file example](https://github.com/hermes-labs-ai/lintlang/blob/76d3b50eae5e1a9b6ad12ac379110397dc30b97d/integrations/claude-directory/README.md#try-a-report)
 to see why a file can pass while its instructions conflict with another file.

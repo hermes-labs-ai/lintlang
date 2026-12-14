@@ -2,6 +2,53 @@
 
 [Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md) checks each directory from the project root to its working directory. A nonempty `AGENTS.override.md` takes precedence over `AGENTS.md` in the same directory. Your project can also configure fallback filenames. Start a new Codex session after changing a file it loads.
 
+## When Codex misses the end of AGENTS.md
+
+In a replay of [Next.js at 72f55c3](https://github.com/vercel/next.js/tree/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack), LintLang 0.10.0 reported `PASS` for [the Turbopack guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack/AGENTS.md?plain=1#L22). [The root guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/AGENTS.md) returned `REVIEW`, mostly for README references unrelated to the cutoff. Our copy contained only the two guides, so a full checkout may differ.
+
+Starting Codex in `turbopack/` put only **1,805 of the nested guide’s 6,303 bytes** in the initial request. A scan checks the files you supply. Codex shares its default 32 KiB project instruction budget across directories.
+
+### Check your working directory
+
+From the repository root, substitute the actual files for the directory where you start Codex. List one selected file per level, root first, including any intermediate guides. Check overrides, custom filenames and your configured `project_doc_max_bytes` first.
+
+```sh
+wc -c AGENTS.md turbopack/AGENTS.md
+uvx --isolated lintlang==0.10.0 scan --orchestration AGENTS.md turbopack/AGENTS.md
+```
+
+The first command counts bytes. The second uses [uv](https://docs.astral.sh/uv/) to run LintLang, including its check for direct contradictions. It may download the package. LintLang does not calculate the startup cutoff.
+
+Here the [default limit](https://learn.chatgpt.com/docs/agent-configuration/agents-md) leaves `32,768 − 30,963 = 1,805` bytes after the root file. To see the last lines inside that budget locally, run:
+
+```sh
+head -c 1805 turbopack/AGENTS.md | tail -n 3
+```
+
+Use the remaining byte count for your file. If earlier files already fill the budget, none remains. The preview prints local instructions and can end inside a character. Keep it private.
+
+### Verify the cutoff in Codex
+
+For a direct check, pick a distinctive phrase near the end of the last guide. Start in the directory where you work and run `codex debug prompt-input`. Look for the phrase in the relevant instruction block. This can print private context from other files too. Use a private terminal and keep the output out of CI logs and issue reports.
+
+Move essential rules before long examples. Put examples in a linked file and check the agent opens it when needed. Alternatively, raise the limit for your environment. Start a fresh session in the same directory after either change.
+
+### What reached the first request
+
+We copied only the selected guides, keeping their original paths, into separate minimal Git repositories. We started Codex CLI 0.162.1 in each directory with a clean Codex home and compared the first request at a local endpoint with the source bytes. No model ran. Every file below fit individually.
+
+| Start directory at the tested revision | Combined bytes | Final guide bytes in request / on disk |
+| --- | ---: | ---: |
+| [Next.js · turbopack](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack/AGENTS.md) | 37,266 | 1,805 / 6,303 |
+| [Apache Superset · docs](https://github.com/apache/superset/blob/34bfc08d5382664024ce0a1412559c383371516b/docs/AGENTS.md?plain=1#L479-L503) | 39,194 | 13,149 / 19,575 |
+| [OpenCode · packages/desktop](https://github.com/anomalyco/opencode/blob/2e3ad81738ccdd59cb1f4d9455fba96b24e32757/packages/desktop/AGENTS.md) | 40,644 | 12,601 / 20,477 |
+| [DeepSeek Harness · packages/client](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/AGENTS.md) | 40,740 | 10,745 / 18,717 |
+| [AutoGPT · autogpt_platform/backend](https://github.com/Significant-Gravitas/AutoGPT/blob/985cf6eeb973637f7b77c41e94830c247014b891/autogpt_platform/backend/AGENTS.md) | 42,513 | 8,093 / 17,838 |
+
+The DeepSeek Harness and AutoGPT totals also include `packages/AGENTS.md` and `autogpt_platform/AGENTS.md`, respectively.
+
+With `project_doc_max_bytes = 65536`, all five sets reached the first request in full. The local `codex debug prompt-input` previews in CLI 0.162.1 and 0.177.4 matched the final guide byte counts at both limits. These examples were selected because the combined files exceeded the default. They show what was available at startup. An agent can still read a file later.
+
 ## Scan an override with LintLang 0.10.0
 
 The released 0.10.0 scanner requires an explicit path for `AGENTS.override.md`. It reads the override as generic Markdown, so role language can trigger chat-prompt checks and instruction-specific checks such as H4.5 require a build that recognizes the override. From your repository root, with [uv](https://docs.astral.sh/uv/) and Python 3.10+, run the following command with your actual path.
