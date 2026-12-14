@@ -13,6 +13,10 @@ jobs:
 
       - name: Check repository instructions
         shell: bash
+        env:
+          FORGEJO_TOKEN: ''
+          GITHUB_TOKEN: ''
+          GITEA_TOKEN: ''
         run: |
           unset FORGEJO_TOKEN GITHUB_TOKEN GITEA_TOKEN
           scan_env="$(mktemp -d "${RUNNER_TEMP:?}/lintlang.XXXXXX")"

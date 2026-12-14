@@ -25,8 +25,8 @@ the edit. The job passes after the repair.
 For advisory review, remove `--fail-on fail`. Findings still appear in the job
 log. A missing file or another input error still fails the scan.
 
-Checkout uses its token for checkout only. The scan step clears the automatic
-Forgejo token and its aliases before installing or running LintLang.
+Checkout uses its token for checkout only. The scan step starts with empty
+values for the automatic token and its aliases.
 [Forgejo automatic token](https://forgejo.org/docs/latest/user/actions/basic-concepts/#automatic-token)
 
 Validate the workflow with Forgejo Runner before committing.
