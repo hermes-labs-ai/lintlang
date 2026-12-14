@@ -19,6 +19,30 @@ pipx install lintlang==0.10.0
 lintlang --version
 ```
 
+## A Claude-compatible skill is missing
+
+OpenCode 2.5.1 can silently skip a skill when its YAML `description` is a
+list, such as `[not, a, string]`. Check the exact file from your project
+root. [OpenCode issue #66970](https://github.com/anomalyco/opencode/issues/66970)
+
+```sh
+lintlang scan --fail-on fail -- .claude/skills/repro/SKILL.md
+```
+
+Use your skill's path. LintLang 0.10.0 reports HIGH `H1.1` on the invalid
+description and exits 1. Replace the list with one string that says when to
+use the skill, then rerun the scan. After it passes, recheck `/skills` in
+OpenCode or run this command from your project root and look for the skill's
+ID in `data`:
+
+```sh
+opencode api --param "location[directory]=$PWD" skill.list
+```
+
+If the skill is still missing, confirm that OpenCode loads its
+Claude-compatible directory. Repeat the file check after editing the
+front matter.
+
 ## OpenCode V2.4.5
 
 For LintLang 0.10.0, use [the V2 adapter in this checkout](v2/index.js).
