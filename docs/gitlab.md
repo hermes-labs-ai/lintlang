@@ -101,7 +101,30 @@ the destination before the scan starts.
 
 Each finding includes a rule code, description, suggested action, severity, and
 repository-relative file location. Unchanged findings stay matched when unrelated
-lines move, so merge requests highlight new and resolved issues.
+lines move, so merge requests highlight new and resolved issues. For O1, check
+the scanner version as described below.
+
+### Compare two instruction files
+
+If `AGENTS.md` says “Always run tests.” and `CLAUDE.md` says “Never run tests.”,
+scanning either file alone misses the conflict. Run one job from the repository
+root with both paths and publish its output as the Code Quality report:
+
+```bash
+lintlang scan AGENTS.md CLAUDE.md --orchestration --format gitlab > gl-code-quality-report.json
+```
+
+Expect one O1 finding for this pair. The report marks one file and can quote
+both instructions. The command reports the conflict without blocking the job.
+Add `--fail-on review` to block on MEDIUM findings.
+
+In scanner 0.10.0, moving either directive to another line can make GitLab
+show the same conflict as resolved and new. The development version tracks
+the file pair without line numbers. When upgrading, regenerate the target
+branch report with the same scanner before comparing merge requests.
+LintLang baseline files use a separate fingerprint.
+
+### Severity
 
 LintLang maps its severities to GitLab's categories:
 

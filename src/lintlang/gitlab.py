@@ -38,14 +38,16 @@ def format_gitlab(
     # of their findings, counting a repeat only as often as it occurs in
     # a single view. Include unlocated findings in the same accounting.
     merged: dict[tuple, tuple[str, Finding, str]] = {}
+    paths = {
+        result.file or key: unquote(repository_artifact_uri(
+            result.file or key, repository_root=repository_root, source_base=source_base,
+        ))
+        for key, result in results.items() if result.input_error is None
+    }
     for key, result in results.items():
         if result.input_error is not None:
             continue
-        path = unquote(repository_artifact_uri(
-            result.file or key,
-            repository_root=repository_root,
-            source_base=source_base,
-        ))
+        path = paths[result.file or key]
         counts: Counter[tuple] = Counter()
         for finding in result.structural_findings:
             # Python extractor locations carry the invocation path and source
@@ -54,6 +56,10 @@ def format_gitlab(
             location = finding.location
             if Path(result.file).suffix.lower() == ".py" and location.startswith(f"{result.file}:"):
                 location = "python-source"
+            elif finding.code == "O1" and finding.related_file is not None:
+                # The primary path is already in the signature. Use the peer's
+                # path, not the display string containing both line numbers.
+                location = paths.get(finding.related_file, location)
             line = finding.source_region.start_line if finding.source_region else None
             signature = (path, finding.code, location, finding.description, finding.severity, line)
             counts[signature] += 1

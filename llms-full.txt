@@ -606,6 +606,12 @@ no supported source line cannot satisfy GitLab's required line field: the
 report omits it, reports the count on standard error, and exits nonzero even
 in advisory mode. Input, baseline, and outside-root path failures also remain
 nonzero while stdout stays a valid array.
+
+For O1 findings, the development GitLab formatter identifies the file pair
+by repository-relative paths and keeps line numbers out of the fingerprint.
+Scanner 0.10.0 includes both line numbers. Compare reports generated with
+the same scanner version. This change does not alter baseline fingerprints.
+
 The [published GitLab CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci)
 is `gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0`. Component 1.0.0 defaults
 to scanner 0.9.0. See the [GitLab guide](docs/gitlab.md) for the component

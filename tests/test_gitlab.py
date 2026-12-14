@@ -59,6 +59,42 @@ def test_fingerprints_survive_line_shifts_and_distinguish_repeated_findings(tmp_
     ]
 
 
+def test_cli_cross_file_fingerprints_follow_the_pair_not_the_lines(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".git").mkdir()
+    monkeypatch.chdir(tmp_path)
+    first = tmp_path / "AGENTS.md"
+    peer = tmp_path / "one vs two" / "CLAUDE.md"
+    peer.parent.mkdir()
+    other = tmp_path / "other" / "CLAUDE.md"
+    other.parent.mkdir()
+    first.write_text("Always run tests.\n")
+    peer.write_text("Never run tests.\n")
+    other.write_text(peer.read_text())
+
+    def report(*paths):
+        assert main(["scan", *map(str, paths), "--orchestration", "--format", "gitlab"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    [original] = report(first.name, peer.relative_to(tmp_path))
+    assert original["check_name"] == "O1"
+    assert original["location"] == {"path": "AGENTS.md", "lines": {"begin": 1}}
+    first.write_text("\nAlways run tests.\n")
+    [moved] = report(first.name, peer.relative_to(tmp_path))
+    assert moved["location"]["lines"]["begin"] == 2
+    assert moved["fingerprint"] == original["fingerprint"]
+    peer.write_text("\n\nNever run tests.\n")
+    [both_moved] = report(peer, first)
+    assert both_moved["fingerprint"] == original["fingerprint"]
+
+    [different] = report(first, other)
+    assert different["fingerprint"] != original["fingerprint"]
+    assert sorted(row["fingerprint"] for row in report(first, peer, other)) == sorted(
+        [original["fingerprint"], different["fingerprint"]]
+    )
+    peer.write_text("Always run tests.\n")
+    assert report(first, peer) == []
+
+
 def test_python_fingerprint_does_not_depend_on_absolute_path_or_line(tmp_path):
     source = tmp_path / "pipeline.py"
     old = _finding(line=4, location=f"{source}:4")

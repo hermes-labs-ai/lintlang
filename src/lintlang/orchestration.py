@@ -672,6 +672,7 @@ def detect_cross_file_conflicts(
                             ),
                             evidence=f"{first.text} | {second.text}",
                             source_region=SourceRegion(first.line, first.line),
+                            related_file=results[second.source_key].file,
                         ),
                     )
                 )
