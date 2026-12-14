@@ -1,0 +1,24 @@
+name: Lint agent instructions
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lintlang:
+    runs-on: docker
+    steps:
+      - name: Check out the project
+        uses: https://data.forgejo.org/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check repository instructions
+        shell: bash
+        run: |
+          scan_env="$(mktemp -d "${RUNNER_TEMP:?}/lintlang.XXXXXX")"
+          trap 'rm -rf -- "$scan_env"' EXIT
+          python3 -I -m venv "$scan_env"
+          "$scan_env/bin/python" -I -m pip install --disable-pip-version-check lintlang==0.10.0
+          "$scan_env/bin/python" -I -m lintlang scan --fail-on fail -- AGENTS.md
