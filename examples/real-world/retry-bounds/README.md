@@ -2,6 +2,29 @@
 
 “Retry until success” gives an agent no way to finish when success is impossible. Give it a budget and a failure path. For example, “Retry at most three times. Stop after three failed attempts and return the error.”
 
+## Compare two skills in your browser
+
+Open the [unbounded retry](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md) or the [bounded retry](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md). Choose **Load file**, then **Run scan**. These links read the current examples on `main`. **Load file** downloads the example from GitHub. The scan runs in your browser without installing or running the skill.
+
+| Instruction on line 12 | LintLang 0.10.0 | With `--fail-on fail` |
+| --- | --- | --- |
+| Retry until success. | FAIL · H2 (CRITICAL) | Exit 1 |
+| Retry at most three times. Stop after three failed attempts and return the error. | PASS | Exit 0 |
+
+Only line 12 changes. The two examples use the retry instructions from the [original cases](cases.json) in a shorter skill. Choose **Copy summary** after scanning the first file. The Markdown includes a link to the H2 guide and the line number. Review it before pasting it into a pull request.
+
+**What if a timeout starts the retry?** Change the heading above the first instruction to `## If the word count service times out`. The playground’s 0.10.0 scanner misses the retry in that case. A timeout can start a retry without limiting how many attempts follow. The [source regression case](../../../samples/h2-retry-timeout.md) exercises the fix for a retry directly below an “If” or “When” Markdown heading ending in “times out” or “time out”. Other phrasing may still be missed.
+
+## Check your own skill
+
+From the directory containing your skill folder, replace the example path with your own. This is the same check used in [CorpusIQ’s guide to creating Hermes Agent skills](https://www.corpusiq.io/docs/hermes/skills/creating-skills#check-the-instructions-before-running-the-skill).
+
+```bash
+uvx --isolated --from lintlang==0.10.0 lintlang scan --fail-on fail -- ./retry-example/SKILL.md
+```
+
+For a pull request, [set up the single-skill workflow](../../../docs/github.md#check-one-skill). It reports H2 as a line notice and leaves the job green. Use the command above when a FAIL verdict should block the change. Both checks inspect the wording. Test the actual number of attempts separately.
+
 ## Try the check
 
 From the LintLang repository root, run the [12 original cases](cases.json) with the published package. The replay checks H2 only. It reads text locally and needs no model or API key.
