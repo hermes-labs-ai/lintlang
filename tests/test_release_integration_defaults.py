@@ -87,8 +87,13 @@ def test_woodpecker_instructions_match_the_verified_catalog_image():
 def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
     plugin = ROOT / "integrations/woodpecker"
     readme = (plugin / "README.md").read_text(encoding="utf-8")
+    requirements = (plugin / "requirements.txt").read_text(encoding="utf-8")
+    lintlang_pin, pyyaml_pin = (line.split()[0] for line in requirements.splitlines() if "==" in line)
+    package, version = lintlang_pin.split("==")
+    runner = ["uvx", "--isolated", "--with", pyyaml_pin, f"{package}@{version}"]
     entrypoint = (plugin / "Dockerfile").read_text(encoding="utf-8").split("ENTRYPOINT ", 1)[1]
-    assert f"\nuvx {shlex.join(json.loads(entrypoint))}\n" in readme
+    directory_scan = readme.split("```bash\n", 1)[1].split("```", 1)[0]
+    assert shlex.split(directory_scan) == runner + json.loads(entrypoint)
     # The setup guide owns the image pin, so this page cannot fall behind it.
     assert "https://lintlang.ai/integrations/woodpecker" in readme
     assert "ghcr.io/" not in readme
@@ -102,14 +107,14 @@ def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
     assert fixed != broken
 
     command = shlex.split(scanner)
-    assert command[:2] == ["uvx", "lintlang"]
+    assert command[:len(runner)] == runner
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONUTF8="1")
     for source, code, expected in (
         (broken, 1, ("FAIL — 1 HIGH\n", "H1.1 release-notes/SKILL.md:3 ")),
         (fixed, 0, ("PASS — 0 findings",)),
     ):
         result = subprocess.run(
-            [sys.executable, "-m", "lintlang", *command[2:]],
+            [sys.executable, "-m", "lintlang", *command[len(runner):]],
             input=source, capture_output=True, encoding="utf-8", env=env, timeout=60,
         )
         assert result.returncode == code, result.stdout + result.stderr
