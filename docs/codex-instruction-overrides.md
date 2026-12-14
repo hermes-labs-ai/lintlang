@@ -27,6 +27,10 @@ head -c 1805 turbopack/AGENTS.md | tail -n 3
 
 Use the remaining byte count for your file. If earlier files already fill the budget, none remains. The preview prints local instructions and can end inside a character. Keep it private.
 
+### Verify the cutoff in Codex
+
+For a direct check, pick a distinctive phrase near the end of the last guide. Start in the directory where you work and run `codex debug prompt-input`. Look for the phrase in the relevant instruction block. This can print private context from other files too. Use a private terminal and keep the output out of CI logs and issue reports.
+
 Move essential rules before long examples. Put examples in a linked file and check the agent opens it when needed. Alternatively, raise the limit for your environment. Start a fresh session in the same directory after either change.
 
 ### What reached the first request
@@ -43,7 +47,7 @@ We copied only the selected guides, keeping their original paths, into separate 
 
 The DeepSeek Harness and AutoGPT totals also include `packages/AGENTS.md` and `autogpt_platform/AGENTS.md`, respectively.
 
-With `project_doc_max_bytes = 65536`, all five sets reached the first request in full. These examples were selected because the combined files exceeded the default. They show what was available at startup. An agent can still read a file later.
+With `project_doc_max_bytes = 65536`, all five sets reached the first request in full. The local `codex debug prompt-input` previews in CLI 0.162.1 and 0.177.4 matched the final guide byte counts at both limits. These examples were selected because the combined files exceeded the default. They show what was available at startup. An agent can still read a file later.
 
 ## Scan an override with LintLang 0.10.0
 
