@@ -362,6 +362,9 @@ Earlier versions silently discarded them when reading Python files. Convert
 legacy files to UTF-8 before scanning. Python encoding declarations do not
 select another decoder. LintLang does not execute the source code.
 
+JSON repository scans also accept one leading UTF-8 byte-order mark. This
+applies to JSON files on disk and JSON supplied on standard input.
+
 ## Structural detectors (H1-H7)
 
 ### H1: Tool Description Ambiguity
