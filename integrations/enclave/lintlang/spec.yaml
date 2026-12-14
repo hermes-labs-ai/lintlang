@@ -1,0 +1,8 @@
+schemaVersion: "1"
+kind: mixin
+name: lintlang
+displayName: LintLang
+description: Check agent instructions for structural mistakes inside the sandbox
+priority: 80
+defaultEnabled: false
+failOnInstallError: true
