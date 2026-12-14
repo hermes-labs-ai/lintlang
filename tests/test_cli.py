@@ -907,6 +907,45 @@ class TestRepositoryDiscovery:
         assert main(["scan", *selected, "--format", "json"]) == 0
         assert json.loads(capsys.readouterr().out) == discovered
 
+    @pytest.mark.parametrize("filename", ["retry.md", ".md"])
+    def test_discover_claude_rules_checks_nested_paths_and_later_edits(self, tmp_path, monkeypatch, capsys, filename):
+        global_rule = tmp_path / ".claude/rules/README.md"
+        scoped_rule = tmp_path / "packages/web/.claude/rules/verification" / filename
+        notes = tmp_path / ".claude/notes/retry.md"
+        for path in (global_rule, scoped_rule, notes):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        global_rule.write_text("Report the outcome of the test.\n", encoding="utf-8")
+        header = "---\npaths: ['src/**/*.py']\n---\n"
+        scoped_rule.write_text(header + "Retry until success.\n", encoding="utf-8")
+        notes.write_text("Retry until success.\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        args = ["scan", "--discover", "--fail-on", "fail", "--format", "json"]
+
+        assert main(args) == 1
+        clean, broken = json.loads(capsys.readouterr().out)
+        assert Path(clean["file"]) == global_rule.relative_to(tmp_path)
+        assert Path(broken["file"]) == scoped_rule.relative_to(tmp_path)
+        (finding,) = broken["structural_findings"]
+        assert (finding["pattern_id"], finding["line"]) == ("H2", 4)
+
+        assert main(["scan", "--discover", ".claude/rules/../..", "--fail-on", "fail", "--format", "json"]) == 1
+        through_parent = json.loads(capsys.readouterr().out)
+        assert {Path(row["file"]).resolve() for row in through_parent} == {
+            global_rule.resolve(), scoped_rule.resolve()
+        }
+
+        monkeypatch.chdir(scoped_rule.parent)
+        assert main(args) == 1
+        (relative,) = json.loads(capsys.readouterr().out)
+        assert relative == {**broken, "file": scoped_rule.name}
+        assert main(["scan", scoped_rule.name, "--fail-on", "fail", "--format", "json"]) == 1
+        assert json.loads(capsys.readouterr().out) == [relative]
+
+        scoped_rule.write_text(header + "Retry at most three times. Report any remaining error.\n", encoding="utf-8")
+        assert main(args) == 0
+        (repaired,) = json.loads(capsys.readouterr().out)
+        assert repaired["verdict"] == "PASS"
+
     @pytest.mark.parametrize("root", [".", "team"])
     def test_discover_claude_agents_from_relative_agent_roots(self, root, monkeypatch, capsys):
         fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery" / ".claude" / "agents"

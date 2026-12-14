@@ -122,7 +122,12 @@ def parse_source(text: str, path: str | Path, *, selection_path: Path | None = N
         return parse_yaml(text, source_file=str(path))
     elif suffix == ".json":
         return parse_json(text, source_file=str(path))
-    elif suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name == ".windsurfrules":
+    elif (
+        suffix in _MARKDOWN_SUFFIXES
+        or suffix in (".txt", ".prompt")
+        or path.name == ".windsurfrules"
+        or (path.name == ".md" and is_claude_rule_path(selection_path or path))
+    ):
         return parse_text(text, source_file=str(path), selection_path=selection_path)
     else:
         # Try JSON, then YAML, then plain text
@@ -375,6 +380,9 @@ def parse_json(text: str, source_file: str = "") -> AgentConfig:
 
 
 _FRONT_MATTER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_CLAUDE_RULE_FRONT_MATTER = re.compile(
+    r"\A(?:\ufeff)?---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
+)
 _MARKDOWN_SUFFIXES = frozenset({".md", ".markdown", ".mdc"})
 _INSTRUCTION_BASENAMES = frozenset({"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md", "SKILL.md"})
 _CHAT_PROMPT_HEADING = re.compile(r"(?im)^\s{0,3}#{1,6}\s*(?:(?:system|developer|assistant)\s+)?prompt\b")
@@ -394,6 +402,14 @@ def _is_documented_instruction_path(source_file: str) -> bool:
         return True
     return path.name.endswith(".instructions.md") and any(
         parts[index : index + 2] == (".github", "instructions") for index in range(len(parts) - 1)
+    )
+
+
+def is_claude_rule_path(path: Path) -> bool:
+    """Recognize the Markdown layout Claude Code loads as project rules."""
+    parents = Path(os.path.normpath(path)).parts[:-1]
+    return path.name.endswith(".md") and any(
+        parents[index : index + 2] == (".claude", "rules") for index in range(len(parents) - 1)
     )
 
 
@@ -480,6 +496,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     body, so its keys are neither linted as prose nor silently ignored.
     """
     path = Path(source_file)
+    layout = path if selection_path is None else selection_path
+    claude_rule = is_claude_rule_path(layout)
     suffix = path.suffix.lower()
     body = text
     skill = None
@@ -488,8 +506,12 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     project_cursor_rule = False
     offset = 0
 
-    match = _FRONT_MATTER.match(text)
-    if match:
+    match = (_CLAUDE_RULE_FRONT_MATTER if claude_rule else _FRONT_MATTER).match(text)
+    if match and claude_rule:
+        # Claude Code removes the front matter even when its paths field cannot be parsed.
+        offset = text[: match.end()].count("\n")
+        body = text[match.end() :]
+    elif match:
         loader = _SkillFrontMatterLoader if path.name == "SKILL.md" else _BoundedSafeLoader
         try:
             meta = yaml.load(match.group(1), Loader=loader)  # noqa: S506 - SafeLoader subclass
@@ -523,7 +545,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 skill = _skill_meta(meta, match.group(1), source_file)
 
     kind = "prompt"
-    if path.name == ".windsurfrules":
+    if path.name == ".windsurfrules" or claude_rule:
         kind = "instructions"
     elif suffix in _MARKDOWN_SUFFIXES:
         kind = "instructions"
