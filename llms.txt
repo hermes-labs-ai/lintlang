@@ -91,6 +91,7 @@ Key success condition:
 
 ## Testing retry instructions
 
+- [Open the unbounded retry](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md) or [its one-line fix](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md). Choose Load file, then Run scan. The GitHub advisory workflow reports H2 without blocking. Use [the CLI check](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds#check-your-own-skill) to fail on a FAIL verdict.
 - [Replay the retry cases](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds) for H2 and compare two disagreements with SkillEvaluator. NVIDIA’s project reused the 12 cases in its own tests. Its opt-in rule has no LintLang dependency.
 
 ## Third-party adoption (public sources)

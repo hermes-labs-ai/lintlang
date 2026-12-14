@@ -6,6 +6,7 @@ on:
       - .github/workflows/skill-advisory.yml
       - .github/workflows/test-skill-advisory.yml
       - examples/real-world/skill-empty-description/fixtures/**
+      - examples/real-world/retry-bounds/fixtures/**
 
 permissions:
   contents: read
@@ -19,3 +20,11 @@ jobs:
     uses: ./.github/workflows/skill-advisory.yml
     with:
       path: examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md
+  retry-unbounded:
+    uses: ./.github/workflows/skill-advisory.yml
+    with:
+      path: examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md
+  retry-bounded:
+    uses: ./.github/workflows/skill-advisory.yml
+    with:
+      path: examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md

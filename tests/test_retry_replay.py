@@ -1,6 +1,7 @@
 """Keep the published retry example runnable without optional dependencies."""
 
 import io
+import json
 import runpy
 import sys
 import tarfile
@@ -31,3 +32,18 @@ def test_changed_snapshot_is_rejected(tmp_path):
     replay = runpy.run_path(str(SCRIPT))
     with pytest.raises(ValueError, match="do not match"):
         replay["skill_files"](archive, "abcdef", 1, "0" * 64)
+
+
+def test_browser_pair_changes_only_the_retry_instruction():
+    root = SCRIPT.parent
+    cases = json.loads((root / "cases.json").read_text(encoding="utf-8"))
+    guide = (root / "README.md").read_text(encoding="utf-8")
+    preview = "https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/"
+    examples = []
+    for variant, key in (("unbounded", "hazard-unbounded-retry"), ("bounded", "clean-bounded-retry")):
+        relative = f"fixtures/{variant}/retry-example/SKILL.md"
+        assert preview + relative in guide
+        lines = (root / relative).read_text(encoding="utf-8").splitlines()
+        assert lines.pop(11) == cases[key]
+        examples.append(lines)
+    assert examples[0] == examples[1]

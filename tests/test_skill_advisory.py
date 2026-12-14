@@ -69,8 +69,13 @@ def test_workflow_is_read_only_and_advisory():
         assert "${{" not in step.get("run", "")
 
 
-@pytest.mark.parametrize(("job", "notices"), [("broken", 1), ("fixed", 0)])
-def test_smoke_fixtures_report_real_scan_results(job, notices, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("job", "notice"), [
+    ("broken", f"line=3,title=LintLang H1.1::Missing description — {RULES}/h1.1"),
+    ("fixed", None),
+    ("retry-unbounded", f"line=12,title=LintLang H2::Missing Constraint Scaffolding — {RULES}/h2"),
+    ("retry-bounded", None),
+])
+def test_smoke_fixtures_report_real_scan_results(job, notice, tmp_path, monkeypatch, capsys):
     call = SMOKE["jobs"][job]
     assert call["uses"] == "./.github/workflows/skill-advisory.yml"
     path = call["with"]["path"]
@@ -85,10 +90,8 @@ def test_smoke_fixtures_report_real_scan_results(job, notices, tmp_path, monkeyp
     assert main(["scan", "--format", "sarif", "--", path]) == 0
     result, summary = _report(checkout, capsys.readouterr().out)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == (
-        f"::notice file={skill},line=3,title=LintLang H1.1::Missing description — {RULES}/h1.1".split() if notices else []
-    )
-    assert f"Findings: **{notices}**" in summary and RULES in summary
+    assert result.stdout.strip() == (f"::notice file={skill},{notice}" if notice else "")
+    assert f"Findings: **{int(bool(notice))}**" in summary and RULES in summary
 
 
 def test_report_limits_notices_and_omits_finding_text(checkout):
