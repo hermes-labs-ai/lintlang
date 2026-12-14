@@ -87,7 +87,6 @@ class SkillMeta:
     name_line: int = 0
     description_line: int = 0
     dir_name: str = ""
-    manual_invocation: bool = False
 
 
 @dataclass
@@ -135,6 +134,7 @@ class AgentConfig:
         self.rule_description: SkillMeta | None = None
         self.project_cursor_rule = False
         self.copilot_agent = False
+        self.manual_skill_invocation = False
         # This rule's body always loads. Its description is outside selection.
         self.rule_always_applies = False
         self.prompt_segments: list[tuple[int, int, str]] = []

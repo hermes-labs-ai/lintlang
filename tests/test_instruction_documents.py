@@ -548,10 +548,11 @@ def test_skill_consistency_reminder_after_explicit_heading_rules_is_not_flagged(
     assert results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "unscoped/SKILL.md"
 
 
-def test_manual_skill_skips_automatic_trigger_advice():
+@pytest.mark.parametrize("flag", ["true", "True", "TRUE"])
+def test_manual_skill_skips_automatic_trigger_advice(flag):
     fixture = Path(__file__).parents[1] / "samples/fixtures/frontmatter-boundary/manual-report/SKILL.md"
     text = fixture.read_text(encoding="utf-8")
-    assert not scan_source(text, fixture).structural_findings
+    assert not scan_source(text.replace(": true", f": {flag}"), fixture).structural_findings
     automatic = text.replace("disable-model-invocation: true", "disable-model-invocation: false")
     assert [f.code for f in scan_source(automatic, fixture).structural_findings] == ["H1.8"]
 

@@ -557,7 +557,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         target = "skill"
         selection = (
             "The description helps people choose a skill to invoke manually."
-            if skill.manual_invocation
+            if config.manual_skill_invocation
             else "The description is the only text a model sees when deciding whether to load this skill."
         )
     description = skill.description.strip()
@@ -597,12 +597,12 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                     "Say what the rule governs and when the agent should apply this rule."
                     if cursor_rule
                     else "Say what the skill does and when a person should run it."
-                    if skill.manual_invocation
+                    if config.manual_skill_invocation
                     else f"Say what the {target} does and the situations that should trigger it."
                 ),
                 evidence=description,
             )
-        elif not skill.manual_invocation and not _SKILL_TRIGGER.search(description):
+        elif not config.manual_skill_invocation and not _SKILL_TRIGGER.search(description):
             add(
                 # MEDIUM only for a short description, where a missing trigger
                 # is unmistakable; a long one may state its trigger in words

@@ -573,6 +573,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     skill = None
     rule = None
     rule_always_applies = False
+    manual_skill_invocation = False
     project_cursor_rule = False
     offset = 0
 
@@ -635,6 +636,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                     rule = _skill_meta(meta, match.group(1), source_file)
             elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
                 skill = _skill_meta(meta, match.group(1), source_file)
+                manual_skill_invocation = path.name == "SKILL.md" and _manual_skill(meta, match.group(1))
 
     if copilot_agent and skill is None:
         skill = _skill_meta({}, "", source_file)
@@ -665,6 +667,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     )
     config.rule_description = rule
     config.rule_always_applies = rule_always_applies
+    config.manual_skill_invocation = manual_skill_invocation
     config.project_cursor_rule = project_cursor_rule
     config.copilot_agent = copilot_agent
     return config
@@ -685,7 +688,7 @@ def _manual_skill(meta: dict, raw_front_matter: str) -> bool:
         and isinstance(value, yaml.ScalarNode)
         and value.start_mark.index > key.end_mark.index
         and raw_front_matter[key.end_mark.index:value.start_mark.index].strip() == ":"
-        and raw_front_matter[value.start_mark.index:value.end_mark.index] == "true"
+        and raw_front_matter[value.start_mark.index:value.end_mark.index].lower() == "true"
         for key, value in root.value
     )
 
@@ -705,7 +708,6 @@ def _skill_meta(meta: dict, raw_front_matter: str, source_file: str) -> SkillMet
         description=description if isinstance(description, str) else "",
         has_name="name" in meta,
         has_description="description" in meta,
-        manual_invocation=path.name == "SKILL.md" and _manual_skill(meta, raw_front_matter),
         name_line=line_of("name"),
         description_line=line_of("description"),
         # A bare SKILL.md still has a parent. Resolve its lexical directory
