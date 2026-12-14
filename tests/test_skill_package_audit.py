@@ -79,15 +79,19 @@ def test_rejects_ambiguous_instruction_names(skill_source, tmp_path, member, exp
     "error",
     [zlib.error("broken compression"), lzma.LZMAError("broken compression"), EOFError("truncated member")],
 )
-def test_package_read_error_has_a_distinct_exit_status(skill_source, monkeypatch, capsys, error):
+def test_package_read_error_has_a_distinct_exit_status(skill_source, tmp_path, monkeypatch, capsys, error):
+    package = tmp_path / "word-count.zip"
+    with ZipFile(package, "w") as archive:
+        archive.write(skill_source, ENTRY)
+
     def broken_read(*_args, **_kwargs):
         raise error
 
     main = EXAMPLE["main"]
-    monkeypatch.setitem(main.__globals__, "archived_instructions", broken_read)
-    monkeypatch.setattr(sys, "argv", [str(CHECK), str(skill_source.parent), "word-count.zip"])
+    monkeypatch.setattr(ZipFile, "read", broken_read)
+    monkeypatch.setattr(sys, "argv", [str(CHECK), str(skill_source.parent), str(package)])
 
     with pytest.raises(SystemExit) as raised:
         main()
     assert raised.value.code == 2
-    assert "Skill package check" in capsys.readouterr().err
+    assert f"Cannot read packaged {ENTRY}" in capsys.readouterr().err

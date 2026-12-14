@@ -1,12 +1,10 @@
 """Scan the reviewed SKILL.md from a native ZIP-format skill package."""
 
 import argparse
-import lzma
 import os
 import stat
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -49,7 +47,10 @@ def archived_instructions(source: Path, package: Path) -> tuple[str, bytes]:
         member = candidates[0]
         if stat.S_IFMT(member.external_attr >> 16) not in (0, stat.S_IFREG):
             raise ValueError(f"Expected a regular file at {entry} in the package.")
-        content = archive.read(member) if member.file_size == len(reviewed) else None
+        try:
+            content = archive.read(member) if member.file_size == len(reviewed) else None
+        except Exception as error:
+            raise ValueError(f"Cannot read packaged {entry}: {error}") from error
         if content != reviewed:
             raise ValueError(f"Packaged {entry} differs from the source. Rebuild the package and rerun this check.")
     return entry, content
@@ -65,7 +66,7 @@ def main() -> int:
     try:
         source = Path(os.path.abspath(args.skill_dir)) / "SKILL.md"
         entry, content = archived_instructions(source, args.package)
-    except (BadZipFile, EOFError, OSError, RuntimeError, ValueError, lzma.LZMAError, zlib.error) as error:
+    except (BadZipFile, EOFError, OSError, RuntimeError, ValueError) as error:
         parser.exit(2, f"Skill package check: {error}\n")
 
     print(f"Scanning {entry} from {args.package}", flush=True)
