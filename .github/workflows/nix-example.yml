@@ -1,0 +1,41 @@
+name: Nix scanner example
+
+on:
+  pull_request:
+    paths:
+      - "examples/nix/**"
+      - ".github/workflows/nix-example.yml"
+  push:
+    branches: [main]
+    paths:
+      - "examples/nix/**"
+      - ".github/workflows/nix-example.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          enable_kvm: false
+          set_as_trusted_user: false
+      - name: Build and exercise the example
+        run: bash examples/nix/smoke.sh "path:$PWD/examples/nix#lintlang"
+      - name: Verify the public flake reference
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          FLAKE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          flake="github:hermes-labs-ai/lintlang/$FLAKE_REVISION?dir=examples/nix#lintlang"
+          test "$(nix run --no-write-lock-file "$flake" -- --version)" = 'lintlang 0.10.0'
