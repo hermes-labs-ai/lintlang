@@ -1,0 +1,5 @@
+pre-commit:
+  jobs:
+    - name: lintlang
+      script: lintlang-index.py
+      runner: python3
