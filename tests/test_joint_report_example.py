@@ -29,9 +29,9 @@ def test_joint_report_example(tmp_path, monkeypatch, capsys):
         assert main(args) == 0
         return json.loads(capsys.readouterr().out)
 
-    def render(rows):
+    def render(rows, *, status=0):
         return subprocess.run(
-            ["bash", "-c", "uvx() { cat; }\n" + command],
+            ["bash", "-c", f"uvx() {{ cat; return {status}; }}\n" + command],
             input=json.dumps(rows),
             text=True,
             capture_output=True,
@@ -70,7 +70,11 @@ def test_joint_report_example(tmp_path, monkeypatch, capsys):
     ):
         result = render([rows[0], {**rows[1], field: value}])
         assert result.returncode != 0 and not result.stdout and "privatecheck" not in result.stderr
+    failed = render(rows, status=1)
+    assert failed.returncode != 0 and not failed.stdout
     b.unlink()
+    missing = render(rows)
+    assert missing.returncode != 0 and not missing.stdout
     b.hardlink_to(a)
     alias = render(rows)
     assert alias.returncode != 0 and not alias.stdout
