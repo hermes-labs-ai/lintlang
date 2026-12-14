@@ -75,10 +75,12 @@ GitLab rejects values that do not match each input's allowed pattern. `path` and
 are not expanded.
 
 To copy the job instead, add the [LintLang CI job](../examples/gitlab-code-quality.yml)
-to your `.gitlab-ci.yml` and replace `AGENTS.md` with the files or directories you
-want to check. It behaves like the component with its default inputs. Change
-`--fail-on fail` to `--fail-on review` to include MEDIUM findings, or remove the
-option for advisory checks.
+to your `.gitlab-ci.yml` and set `LINTLANG_SCAN_PATH` to one file or directory in
+your checkout. Use `.` to scan the repository root. The job stages its reports
+until both scans finish. A root scan also skips the two artifact filenames at
+the root so reports left by an earlier run stay out of the input. Change
+`--fail-on fail` to `--fail-on review` in the `set --` command to include
+MEDIUM findings, or leave that command as `set --` for advisory checks.
 
 Both keep the reports available when the job fails. A full JSON report is also
 available as a job artifact, including scores and scan coverage details.
