@@ -6,13 +6,22 @@ Install the scanner version specified in the [bundled LintLang skill](skills/lin
 
 ## Install
 
-This bundle targets DeepSeek Harness `0.2.2-rc.5`. In the web profile, run the command below and restart DSH. For a reproducible installation, replace `main` with the complete commit SHA shown in the marketplace or source history.
+This bundle targets DeepSeek Harness `0.2.2-rc.5`. Use the full quoted URL, including the subdirectory. The repository root contains the Pi package. For a reproducible installation, replace `main` with the complete commit SHA shown in the marketplace or source history.
 
 ```sh
 dsh plugin --profile web add 'git+https://github.com/hermes-labs-ai/lintlang.git#main&path:/integrations/deepseek-harness'
+dsh plugin --profile web list
 ```
 
-The package needs no build or lifecycle script. The bundle adds no provider or credentials.
+Look for `@hermes-labs-ai/dsh-lintlang` in the list, then restart DSH. The bundle needs no build or lifecycle script and adds no provider or credentials.
+
+### If DSH reports `declares no dsh.bundle`
+
+A command ending in `github:hermes-labs-ai/lintlang` can exit successfully while installing only `@hermes-labs/lintlang-pi`. If you added that dependency by mistake, remove it from the web profile with the command below. Then repeat the [install steps](#install) with the full URL.
+
+```sh
+dsh plugin --profile web remove @hermes-labs/lintlang-pi
+```
 
 ## Try an audit
 
