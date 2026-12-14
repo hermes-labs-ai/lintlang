@@ -108,6 +108,7 @@ class TestIsRecognizedInstructionPath:
             ".cursor/rules/nested/style.txt",
             ".claude/rules/style.MD",
             ".claude/rules/style.md.bak",
+            ".claude/rules/../../docs/style.md",
             ".claude/Rules/style.md",
             ".cursor/rules/.mdc",
             "src/lintlang/cli.py",

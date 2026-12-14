@@ -89,6 +89,14 @@ def test_claude_rule_checks_only_the_body_and_preserves_source_lines(metadata, f
     assert result.inspected["instructions"] == 1
 
 
+def test_markdown_outside_claude_rules_is_not_a_rule_through_a_parent_path():
+    text = "---\nRetry until success.\n---\nRun the tests once.\n"
+    result = scan_source(text, ".claude/rules/../../docs/notes.md")
+    (finding,) = result.structural_findings
+    assert finding.pattern_id == "H2"
+    assert finding.source_region.start_line == 2
+
+
 def test_findings_carry_the_file_line_and_quote_the_whole_line(tmp_path):
     text = "---\nname: x\ndescription: Use when the build fails and must be retried.\n---\n\n# T\n\nIf the build fails, keep trying until it works.\n"
     finding = next(f for f in scan(tmp_path, "AGENTS.md", text).structural_findings if f.pattern_id == "H2")

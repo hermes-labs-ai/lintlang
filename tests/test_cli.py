@@ -928,6 +928,12 @@ class TestRepositoryDiscovery:
         (finding,) = broken["structural_findings"]
         assert (finding["pattern_id"], finding["line"]) == ("H2", 4)
 
+        assert main(["scan", "--discover", ".claude/rules/../..", "--fail-on", "fail", "--format", "json"]) == 1
+        through_parent = json.loads(capsys.readouterr().out)
+        assert {Path(row["file"]).resolve() for row in through_parent} == {
+            global_rule.resolve(), scoped_rule.resolve()
+        }
+
         monkeypatch.chdir(scoped_rule.parent)
         assert main(args) == 1
         (relative,) = json.loads(capsys.readouterr().out)

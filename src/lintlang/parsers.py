@@ -407,7 +407,7 @@ def _is_documented_instruction_path(source_file: str) -> bool:
 
 def is_claude_rule_path(path: Path) -> bool:
     """Recognize the Markdown layout Claude Code loads as project rules."""
-    parents = path.parts[:-1]
+    parents = Path(os.path.normpath(path)).parts[:-1]
     return path.name.endswith(".md") and any(
         parents[index : index + 2] == (".claude", "rules") for index in range(len(parents) - 1)
     )
