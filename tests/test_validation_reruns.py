@@ -35,6 +35,8 @@ def test_rerun_sample():
     [
         "Rerun the check until it passes.",
         "- Re-run validation until it succeeds",
+        "Validation workflow\n\nIf validation fails, fix the draft and rerun the check until it passes.",
+        "Rerun the check until it passes\n\nThen apply the draft.",
         "- Edit the draft and\n  save it\n- Rerun the check until it passes.",
         "# Example Service agent guide\n\n## Procedure\n\n- Rerun the check until it passes.",
         "## Avoid flaky tests\nRerun the check until it passes.",
@@ -70,6 +72,9 @@ def test_direct_rerun(line):
         "Avoid this example.\nRerun the check until it passes.",
         "Do not write:\nRerun the check until it passes.",
         "Should we rerun the check until it passes?",
+        "Anti-patterns\n-------------\n\n- Skip validation.\n- Rerun the check until it passes.",
+        "## ❌ Anti-patterns\n\nRerun the check until it passes.",
+        "1. Rerun the check until it passes.\n2. After three failed attempts, return the last error.",
         "## 4. Anti-patterns\n\nRerun the check until it passes.",
         "## **Anti-patterns**\n\n- Rerun the check until it passes.",
         "## Bad examples ##\nRerun the check until it passes.",

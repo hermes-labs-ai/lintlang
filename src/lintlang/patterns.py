@@ -151,7 +151,7 @@ _RERUN_CHECK = (
 )
 _RERUN_CONTEXT = re.compile(
     r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:attempts?|retries|failures?))\b",
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?))\b",
     re.IGNORECASE,
 )
 _RERUN_EXCLUSION = re.compile(
@@ -470,9 +470,8 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 
 
 def _excluded_rerun_context(line: str) -> bool:
-    decoration = " \t#*_\x60.:!?"
-    title = line.strip().strip(decoration)
-    title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+", "", title).strip(decoration)
+    title = re.sub(r"^[\W_]+|[\W_]+$", "", line)
+    title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+[\W_]*", "", title)
     return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.fullmatch(title))
 
 
@@ -489,10 +488,13 @@ def _rerun_instructions(text: str) -> str:
             lines[index] = "#" * len(line)
             continue
         heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
-        if heading:
+        level = len(heading[1]) if heading else None
+        if not level and index + 1 < len(lines) and re.fullmatch(r"=+|-+", lines[index + 1].strip()):
+            level = 1 if "=" in lines[index + 1] else 2
+        if level:
             excluded_list = False
-            if excluded_level is None or len(heading[1]) <= excluded_level:
-                excluded_level = len(heading[1]) if _excluded_rerun_context(heading[2]) else None
+            if excluded_level is None or level <= excluded_level:
+                excluded_level = level if _excluded_rerun_context(line) else None
         elif not _MD_LIST_ITEM_MARKER.match(line) and not (excluded_list and line[0].isspace()):
             excluded_list = _excluded_rerun_context(line)
         if excluded_level is not None or excluded_list:
@@ -525,12 +527,13 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     new_item = _MD_LIST_ITEM_MARKER.match(lead)
     procedure = re.fullmatch(r"(?:follow )?(?:these |the )?(?:steps|instructions|procedure):", previous, re.I)
     wrapped = (
-        previous and not previous.endswith((".", "!", "?"))
+        previous and text.count("\n", prev_end, start) < 2 and not previous.endswith((".", "!", "?"))
         and not previous.startswith("#") and not _FENCE.match(previous) and not new_item
     )
     if _excluded_rerun_context(previous) or (not procedure and (previous.endswith(":") or wrapped)):
         return False
-    if following and not terminated and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#")):
+    if (following and not terminated and text.count("\n", match.end(), next_start) < 2
+            and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#"))):
         return False
     for neighbor in (previous, following):
         if _STATED_BOUND.search(neighbor) or _RERUN_CONTEXT.search(neighbor):
