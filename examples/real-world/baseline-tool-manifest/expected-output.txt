@@ -49,7 +49,7 @@ $ lintlang scan input.json --fail-on review
   lintlang v0.8.1 | H1-H7 structural analysis | Zero LLM calls
 
 
-Verdict: issues found — use --min-severity to filter
+Verdict: issues found — --fail-on review blocks MEDIUM or higher
 [exit 1]
 
 $ lintlang scan input.json --write-baseline .lintlang-baseline.json
