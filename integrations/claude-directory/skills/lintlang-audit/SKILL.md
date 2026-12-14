@@ -46,7 +46,11 @@ O1 identifies directly opposing instructions with matching action wording
 in texts checked together. Individual checks can both pass. A joint check
 can record a conflict once under A while B still shows PASS. Count it once
 and cite both locations if provided. Absence of O1 does not establish which
-checks ran or prove agreement. Paraphrased opposites can escape detection.
+checks ran or prove agreement. Only describe an O1 finding as cleared
+by a comparable check if the later report covers both affected texts
+together. If that mode is unknown, ask whether the texts were checked
+together and leave the repair unverified. Individual passes do not
+resolve a joint finding. Paraphrased opposites can escape detection.
 
 ## Explain a possible repair
 

@@ -43,7 +43,9 @@ date. Otherwise say the date is pending.” Which policy applies is a human
 decision.
 
 For a comparison, label the reports “before” and “after” and keep the same
-aliases. Include what each check inspected, skipped or could not read.
+aliases. Include whether the texts were checked together and what each
+check inspected, skipped or could not read. Individual passes cannot
+resolve a conflict found by a joint check.
 If B disappears from the second report, the repair remains unverified.
 The O1 check can miss paraphrases. Static analysis cannot establish how a
 system behaves in use.
