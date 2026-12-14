@@ -61,14 +61,15 @@ def test_markdown_filename_alone_does_not_make_ordinary_prose_a_chat_prompt(tmp_
     assert result.inspected["instructions"] == 1
 
 
-def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_path):
+@pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md"])
+def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_path, name):
     text = (
         "# Instructions\n\nYou are the repository maintainer.\n\n"
         + "\n".join(f"- Check repository requirement {i} and record the outcome." for i in range(12))
         + "\n"
     )
 
-    result = scan(tmp_path, "AGENTS.md", text)
+    result = scan(tmp_path, name, text)
 
     assert not any("priority ordering" in f.description for f in result.structural_findings)
     assert result.inspected["instructions"] == 1
@@ -211,14 +212,16 @@ class TestSkillFrontMatter:
 
 
 class TestDanglingReferences:
-    def repo(self, tmp_path, body):
+    def repo(self, tmp_path, body, name="AGENTS.md"):
         (tmp_path / ".git").mkdir()
         (tmp_path / "src").mkdir()
         (tmp_path / "src" / "app.py").write_text("")
-        return [f for f in scan(tmp_path, "AGENTS.md", body).structural_findings if f.code == "H4.5"]
+        return [f for f in scan(tmp_path, name, body).structural_findings if f.code == "H4.5"]
 
-    def test_missing_file_under_an_existing_directory(self, tmp_path):
-        found = self.repo(tmp_path, "Entry point is `src/app.py`.\nConfig loading lives in `src/config/loader.py`.\n")
+    @pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md"])
+    def test_missing_file_under_an_existing_directory(self, tmp_path, name):
+        body = "Entry point is `src/app.py`.\nConfig loading lives in `src/config/loader.py`.\n"
+        found = self.repo(tmp_path, body, name)
         assert [f.location for f in found] == ["reference:src/config/loader.py"]
         assert found[0].source_region.start_line == 2
 

@@ -204,7 +204,9 @@ When testing local changes, compare the pinned inputs with [this checkout's Acti
 Without `--path`, the initializer chooses the first existing candidate in this
 order: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
 `.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`,
-`SKILL.md`, `.mcp.json`, `mcp.json`.
+`SKILL.md`, `.mcp.json`, `mcp.json`, `AGENTS.override.md`.
+With LintLang 0.10.0, use `--path AGENTS.override.md` for a root override.
+[Check an override locally before adding CI](codex-instruction-overrides.md).
 Use local discovery for `.windsurfrules` when a workflow still pins v0.9.1.
 That Action can mistake colon-delimited rule text for a YAML mapping.
 It selects one target; it does not combine all detected instruction surfaces.

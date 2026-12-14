@@ -46,6 +46,8 @@ def test_precommit_hook_is_explicit_and_advisory_by_default():
 # agree with lintlang.instructions.is_recognized_instruction_path.
 RECOGNIZED_PATHS = [
     "AGENTS.md",
+    "AGENTS.override.md",
+    "packages/payments/AGENTS.override.md",
     "CLAUDE.md",
     "GEMINI.md",
     "SKILL.md",
@@ -79,6 +81,9 @@ UNRECOGNIZED_PATHS = [
     "src/lintlang/cli.py",
     "agents.md",
     "AGENTS.txt",
+    "AGENTS.override.md.bak",
+    "AGENTS.override.md\n",
+    "agents.override.md",
     ".github/instructions/foo.txt",
     # HARD NEGATIVE: the layout's documented spelling is `*.instructions.md`;
     # a plain Markdown file kept in that directory is not an instruction file.

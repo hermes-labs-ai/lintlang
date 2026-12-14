@@ -28,6 +28,7 @@ class TestRecognizedConstants:
         assert frozenset(
             {
                 "AGENTS.md",
+                "AGENTS.override.md",
                 "CLAUDE.md",
                 "GEMINI.md",
                 "SKILL.md",
@@ -59,6 +60,8 @@ class TestIsRecognizedInstructionPath:
             "agent.yml",
             "agent.json",
             "packages/worker/AGENTS.md",
+            "AGENTS.override.md",
+            "packages/worker/AGENTS.override.md",
             ".agents/skills/lintlang/SKILL.md",
             ".github/copilot-instructions.md",
             ".github/instructions/review.instructions.md",
@@ -89,6 +92,8 @@ class TestIsRecognizedInstructionPath:
             "config/agent contract.yaml",
             "agents.yaml",
             "AGENTS.md.bak",
+            "AGENTS.override.md.bak",
+            "AGENTS.OVERRIDE.md",
             "AGENTS.txt",
             "copilot-instructions.md",
             "instructions/review.instructions.md",

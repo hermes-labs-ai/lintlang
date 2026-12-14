@@ -249,7 +249,8 @@ gh skill install hermes-labs-ai/lintlang lintlang --pin v0.10.0 --agent codex --
 ```
 
 The skill gives Codex project-local instructions for running LintLang and
-reviewing findings. Use one of the commands above to run the scanner.
+reviewing findings. If your project uses `AGENTS.override.md`,
+[scan the file Codex selects and keep the check in CI](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/codex-instruction-overrides.md).
 
 ## Put it in CI
 

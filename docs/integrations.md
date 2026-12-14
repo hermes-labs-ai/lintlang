@@ -129,6 +129,9 @@ matches — only when a commit or `--all-files` touches one of those paths; it
 does not run unconditionally on unrelated commits, and it does not need a
 configured path for that default behavior.
 
+With the `v0.10.0` pin above, use the [explicit-path check for Codex overrides](codex-instruction-overrides.md).
+The source hook in this checkout also selects `AGENTS.override.md` by name.
+
 An explicit `args:` entry is optional, and it is not a way to override the
 hook's selection. pre-commit appends the changed
 filenames *after* `args`, so adding a path there does not replace the hook's
