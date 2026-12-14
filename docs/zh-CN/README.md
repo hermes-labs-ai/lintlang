@@ -32,9 +32,7 @@ LintLang 是一个本地运行、结果确定的静态检查工具，检查对�
 
 ## 安装
 
-需要 Python 3.10+。
-
-安装 [uv](https://docs.astral.sh/uv/) 后，使用 `--isolated` 在独立环境中运行一次。首次运行可能需要下载依赖。
+需要 Python 3.10+。安装 [uv](https://docs.astral.sh/uv/) 后，使用 `--isolated` 在独立环境中运行一次。首次运行可能需要下载依赖。
 
 ```bash
 uvx --isolated lintlang scan --discover .
