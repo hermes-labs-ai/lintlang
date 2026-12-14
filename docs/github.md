@@ -100,6 +100,42 @@ GitHub's **Files changed** view may omit annotations outside the diff. Open
 the workflow run's **Annotations** to see them. To use LintLang's own annotations,
 see [the single-skill workflow](#check-one-skill).
 
+## Read a green skill check
+
+[BMAD UltraCode Goal’s CI job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/49254819247/job/151533694626)
+ran [LintLang 0.9.1](https://github.com/armelhbobdad/bmad-module-ultracode-goal/blob/a7bf641b8949e75f315b1d25e04f511dc6fae5ed/package.json#L44)
+with `--fail-on fail`. A file had a LOW [H5 finding](https://lintlang.ai/rules/h5)
+and still earned a `PASS`. The threshold lets that finding through.
+
+Download the [source snapshot](https://github.com/armelhbobdad/bmad-module-ultracode-goal/archive/a7bf641b8949e75f315b1d25e04f511dc6fae5ed.zip)
+and open its extracted root. With [uv](https://docs.astral.sh/uv/) and
+[jq](https://jqlang.org/), run the scan and list the skill files whose
+descriptions and instructions were inspected. No project setup is required.
+
+```bash
+uvx --isolated lintlang@0.9.1 scan skills --exclude '**/scripts/tests/fixtures/**' \
+  --fail-on fail --format json > report.json &&
+jq -r '.[] | select(.file | endswith("/SKILL.md")) |
+  select(.inspected.skill_description > 0 and .inspected.instructions > 0) |
+  [.file, .verdict, (.structural_findings | map(.code) | join(","))] | @tsv' report.json
+```
+
+The six rows include `ucg-create-story/SKILL.md`, which carries H5.
+In our local replay on Python 3.12, replacing only the version with
+`0.10.0` gave these results across the full directory.
+
+| LintLang | Markdown files marked PASS | Skipped files | LOW findings | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| 0.9.1 | 20 | 140 | 1 | 0 |
+| 0.10.0 | 20 | 137 | 1 | 0 |
+
+The same 20 Markdown paths passed both times. Three Python test fixtures
+listed as skipped in 0.9.1 disappeared from the 0.10.0 report. Removing
+the exclusion made both versions exit 1 on two fixture input errors.
+
+For your own repository, compare the printed paths with the skills you
+expect CI to cover. Check the exclusion against your tree before copying it.
+
 ## Upgrade a skills-only check
 
 If CI already checks `skills/`, keep that scope. From the same project root
