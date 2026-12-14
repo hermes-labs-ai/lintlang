@@ -462,6 +462,23 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
     return match.group().lower().startswith("loop") and bool(_LOOP_AS_NOUN.search(text[max(0, match.start() - 24) : match.start()]))
 
 
+def _rerun_instructions(text: str) -> str:
+    """Mask negative and example sections, including subsequent list items."""
+    lines = _without_indirect_list_items(text).split("\n")
+    excluded_level = None
+    for index, line in enumerate(lines):
+        heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
+        if heading and (excluded_level is None or len(heading[1]) <= excluded_level):
+            negative = re.search(
+                r"\b(?:not|never|don['’]t|avoid|forbidden|prohibited|anti[- ]?patterns?|examples?)\b",
+                heading[2], re.IGNORECASE,
+            )
+            excluded_level = len(heading[1]) if negative else None
+        if excluded_level is not None:
+            lines[index] = "#" * len(line)
+    return "\n".join(lines)
+
+
 def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     """Require a direct imperative, not a description or a wrapped alternative."""
     start = text.rfind("\n", 0, match.start()) + 1
@@ -551,9 +568,14 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
     text = config.system_prompt
     scope = analyze_scope(text)
     for pattern, message in DANGEROUS_PATTERNS:
-        matches = list(re.finditer(pattern, text, re.IGNORECASE))
+        source = text
+        if pattern == _RERUN_CHECK:
+            if scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
+                continue
+            source = _rerun_instructions(text)
+        matches = list(re.finditer(pattern, source, re.IGNORECASE))
         for match in matches:
-            if pattern == _RERUN_CHECK and (scope.unavailable_reason or not _is_rerun_step(text, match)):
+            if pattern == _RERUN_CHECK and not _is_rerun_step(text, match):
                 continue
             if not _is_direct_match(scope, match.start(), match.end()):
                 continue

@@ -59,6 +59,13 @@ def test_direct_rerun(line):
         "Avoid this example.\nRerun the check until it passes.",
         "Do not write:\nRerun the check until it passes.",
         "Should we rerun the check until it passes?",
+        "## Do not\n\n- Rerun the check until it passes.",
+        "## Never do this\n\nRerun the check until it passes.",
+        "### Forbidden behavior\n\n- Rerun the check until it passes.",
+        "## What not to do\n\n- Rerun the check until it passes.",
+        "Never do the following:\n- Delete the logs.\n- Rerun the check until it passes.",
+        "## Don't\n- Skip validation.\n- Rerun the check until it passes.",
+        "## Examples\n### Validation\n- Edit the file.\n- Rerun the check until it passes.",
         "Do not write:\n\nRerun the check until it passes.",
         "## Bad example\n\nRerun the check until it passes.",
         "Rerun the check until it passes.\n\nStop after two attempts.",
@@ -85,3 +92,10 @@ def test_direct_rerun(line):
 )
 def test_not_an_open_ended_command(line):
     assert detect_h2(AgentConfig(system_prompt=line)) == []
+
+
+def test_rerun_after_prohibited_section():
+    line = "Rerun the check until it passes."
+    prompt = f"## Avoid\n- {line}\n## Procedure\n- {line}"
+    findings = detect_h2(AgentConfig(system_prompt=prompt))
+    assert [f.offset for f in findings] == [prompt.rindex("Rerun")]
