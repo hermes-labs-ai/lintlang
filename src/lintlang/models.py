@@ -133,6 +133,7 @@ class AgentConfig:
         # rule, so the scanner screens it like a skill description.
         self.rule_description: SkillMeta | None = None
         self.project_cursor_rule = False
+        self.copilot_agent = False
         # This rule's body always loads. Its description is outside selection.
         self.rule_always_applies = False
         self.prompt_segments: list[tuple[int, int, str]] = []

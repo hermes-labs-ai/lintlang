@@ -544,26 +544,32 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     source = Path(config.source_file)
     # An unnamed command or sub-agent is called after its file by the host.
     label = skill.name or skill.dir_name or source.stem or "this file"
-    subject = f"Cursor rule '{source.name}'" if cursor_rule else f"Skill '{label}'"
-    target = "rule" if cursor_rule else "skill"
-    selection = (
-        "An agent can use the description to decide when to apply a rule."
-        if cursor_rule
-        else "The description is the only text a model sees when deciding whether to load this skill."
-    )
+    if cursor_rule:
+        subject = f"Cursor rule '{source.name}'"
+        target = "rule"
+        selection = "An agent can use the description to decide when to apply a rule."
+    elif config.copilot_agent:
+        subject = f"Copilot agent '{skill.name or source.name}'"
+        target = "agent"
+        selection = "Copilot uses the description when considering which custom agent to use."
+    else:
+        subject = f"Skill '{label}'"
+        target = "skill"
+        selection = "The description is the only text a model sees when deciding whether to load this skill."
     description = skill.description.strip()
     if not description:
         add(
             "H1.1", Severity.HIGH, "description", skill.description_line,
-            f"{subject} has front matter but no description. {selection}",
+            f"{subject} has no usable description. {selection}" if config.copilot_agent
+            else f"{subject} has front matter but no description. {selection}",
             (
                 "Add a 'description:' that says what the rule governs and when the agent should apply it."
                 if cursor_rule
-                else "Add a 'description:' that says what the skill does AND when to use it."
+                else f"Add a 'description:' that says what the {target} does AND when to use it."
             ),
         )
     else:
-        if not cursor_rule and len(description) > _SKILL_DESCRIPTION_LIMIT:
+        if not cursor_rule and not config.copilot_agent and len(description) > _SKILL_DESCRIPTION_LIMIT:
             # The 1024-character maximum is a field requirement of the Agent
             # Skills specification
             # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
@@ -586,7 +592,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 (
                     "Say what the rule governs and when the agent should apply this rule."
                     if cursor_rule
-                    else "Say what the skill does and the situations that should trigger it."
+                    else f"Say what the {target} does and the situations that should trigger it."
                 ),
                 evidence=description,
             )
@@ -598,13 +604,13 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 "H1.8", Severity.MEDIUM if len(description) < 120 else Severity.LOW, "description",
                 skill.description_line,
                 f"{subject} description says what the {target} is but not when to use it. "
-                + (selection if cursor_rule else "A model selects a skill from its description alone."),
+                + (selection if cursor_rule or config.copilot_agent else "A model selects a skill from its description alone."),
                 "Add the trigger: 'Use when the user asks to ...', 'Use before ...', or the phrases that "
                 "should select it.",
                 evidence=description[:120],
             )
 
-    if skill.has_name and skill.dir_name:
+    if skill.has_name and skill.dir_name and not config.copilot_agent:
         name = skill.name
         if not name or len(name) > _SKILL_NAME_LIMIT or not _SKILL_NAME.match(name):
             add(

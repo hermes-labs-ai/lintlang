@@ -97,6 +97,62 @@ def test_markdown_outside_claude_rules_is_not_a_rule_through_a_parent_path():
     assert finding.source_region.start_line == 2
 
 
+@pytest.mark.parametrize("fields", ["", 'description: ""\n', "description: [review]\n", "description: 10\n"])
+def test_copilot_profile_flags_missing_or_unusable_description(fields):
+    result = scan_source(f"---\n{fields}---\nSummarize the change.\n", ".github/agents/reviewer.agent.md")
+    (finding,) = result.structural_findings
+    assert finding.code == "H1.1"
+    assert finding.location == "frontmatter.description"
+    assert "Copilot agent" in finding.description
+    assert result.inspected["agent_description"] == 1
+
+
+@pytest.mark.parametrize("description", ["on", "yes", "023", "1_000", "2026-01-01", '"true"'])
+def test_copilot_profile_preserves_cli_text_scalars(description):
+    text = f"---\ndescription: {description}\n---\nReport findings once.\n"
+    result = scan_source(text, ".github/agents/reviewer.agent.md")
+    assert {finding.code for finding in result.structural_findings} == {"H1.2"}
+
+
+@pytest.mark.parametrize("description", ["TRUE", "False", "null", "~", "1e3", "+12", ".5", "1.", "0x10", "0b10"])
+def test_copilot_profile_flags_cli_nontext_scalars(description):
+    text = f"---\ndescription: {description}\n---\nReport findings once.\n"
+    result = scan_source(text, ".github/agents/reviewer.agent.md")
+    assert {finding.code for finding in result.structural_findings} == {"H1.1"}
+
+
+def test_copilot_profile_screens_description_separately():
+    text = "---\ndescription: Use when reviewing code. Retry until success.\n---\nReport findings once.\n"
+    result = scan_source(text, ".github/agents/reviews/reviewer.md")
+    (finding,) = result.structural_findings
+    assert (finding.code, finding.location) == ("H2", "agent.description")
+    assert finding.source_region.start_line == 2
+    assert result.inspected["instructions"] == 1
+
+
+def test_copilot_profile_does_not_apply_agent_skill_name_or_length_rules():
+    description = "Use when reviewing changes. " + "Summarize coverage. " * 60
+    text = f"---\nname: Release Reviewer\ndescription: >-\n  {description}\n---\nReport findings once.\n"
+    result = scan_source(text, ".github/agents/SKILL.md")
+    assert len(description) > 1024
+    assert compute_verdict(result) == "PASS"
+    assert not result.structural_findings
+
+
+@pytest.mark.parametrize("header", ['description: "unfinished\n---\n', "description: review\n", "- value\n---\n"])
+def test_copilot_profile_rejects_invalid_front_matter(header):
+    result = scan_source(f"---\n{header}Report results once.\n", ".github/agents/reviewer.md")
+    assert compute_verdict(result) == "ERROR"
+    assert "Copilot agent profile" in result.input_error
+
+
+def test_copilot_profile_reports_duplicate_description_at_the_second_key():
+    text = "---\ndescription: First description\ndescription: Second description\n---\nReport results once.\n"
+    result = scan_source(text, ".github/agents/reviewer.agent.md")
+    assert compute_verdict(result) == "ERROR"
+    assert "Duplicate YAML key in the Copilot agent profile front matter at line 3, column 1" in result.input_error
+
+
 def test_findings_carry_the_file_line_and_quote_the_whole_line(tmp_path):
     text = "---\nname: x\ndescription: Use when the build fails and must be retried.\n---\n\n# T\n\nIf the build fails, keep trying until it works.\n"
     finding = next(f for f in scan(tmp_path, "AGENTS.md", text).structural_findings if f.pattern_id == "H2")

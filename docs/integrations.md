@@ -40,6 +40,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | T3 Code | On demand or after a worktree thread settles | T3 Code project action and uv | The action returns nonzero on a medium-or-higher finding. | [T3 Code project action](../integrations/t3-code/README.md) |
 | Cursor | Named-file audit on request | Cursor marketplace plugin support; scanner runner | Advisory verdict; no file rewriting | [Cursor setup](../integrations/claude-code/README.md#use-in-cursor) |
 | GitHub Copilot CLI | Named-file audit on request | Copilot CLI plugin support; scanner runner | Advisory verdict; no file rewriting | [Copilot CLI guide](../integrations/copilot-cli/README.md) |
+| GitHub Copilot project agents | Review a profile or check staged profiles | Agent profiles under `.github/agents/` | Advisory by default with an optional finding threshold | [Copilot project agents](#github-copilot-project-agents) |
 | Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
@@ -254,6 +255,45 @@ check every tracked rule.
 From a current source checkout, `lintlang scan --discover .` includes project
 rules at every depth. It checks each rule's body. Review any cross-file findings
 against the paths where those rules apply.
+
+## GitHub Copilot project agents
+
+Keep project profiles in `.github/agents/`. Copilot CLI loads `.agent.md`
+and `.md` files there, including subdirectories. Each profile has a
+description and instructions for the agent. A display name is optional.
+[GitHub Copilot project agents](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli)
+
+With LintLang 0.10.0, name the profile to check its instructions. For example,
+`Retry until success.` reports H2. Set a retry limit, specify the outcome
+when the limit is reached, and run the same check after the edit.
+
+```bash
+uvx --isolated --from lintlang==0.10.0 lintlang scan --fail-on fail -- .github/agents/reviewer.agent.md
+```
+
+For recurring checks on 0.10.0, add the following hook entry to the
+`repos` list in `.pre-commit-config.yaml`. Keep a separate entry for the
+default LintLang filter if you use it to scan other instruction files.
+
+```yaml
+repos:
+  - repo: https://github.com/hermes-labs-ai/lintlang
+    rev: v0.10.0
+    hooks:
+      - id: lintlang
+        name: Lint Copilot project agents
+        files: '^(?:[^/]+/)*\.github/agents/(?:[^/]+/)*[^/]+\.md\Z'
+        args: [--fail-on, fail]
+```
+
+Run `pre-commit install` once. After staging a profile edit, run
+`pre-commit run lintlang` to see finding locations. Use
+`pre-commit run lintlang --all-files` to check tracked profiles.
+
+From a current source checkout, `lintlang scan --discover .` and the default
+pre-commit hook include project agent profiles. LintLang checks the profile
+description and body. Copilot still controls profile registration and tool
+access.
 
 ## Native host integrations
 

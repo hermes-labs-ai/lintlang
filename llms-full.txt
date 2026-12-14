@@ -77,6 +77,9 @@ matched case-sensitively. Discovery and pre-commit also select legacy
 `.windsurfrules` files and `.md` files anywhere under `.kiro/steering/`.
 The source scanner and hook include nested `.md` files under `.claude/rules/`.
 LintLang 0.10.0 can scan a [named Claude Code rule or an explicit hook filter](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#claude-code-project-rules).
+The source scanner and hook also check Copilot project profiles in
+`.github/agents/`. See [Copilot project agents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#github-copilot-project-agents)
+for profile descriptions, named scans, and staged-file checks.
 Discovery selects `.md` subagent definitions recursively under
 `.claude/agents/` when their opening YAML front matter declares a subagent name
 and nonempty description. For nested definitions, LintLang scans the Markdown

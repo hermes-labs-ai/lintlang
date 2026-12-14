@@ -946,6 +946,38 @@ class TestRepositoryDiscovery:
         (repaired,) = json.loads(capsys.readouterr().out)
         assert repaired["verdict"] == "PASS"
 
+    def test_discover_copilot_project_agents_and_check_subsequent_edits(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        plain = Path(".github/agents/planner.md")
+        nested = Path(".github/agents/reviews/team/reviewer.agent.md")
+        unrelated = Path(".github/archive/reviewer.agent.md")
+        profile = "---\ndescription: Use when the user requests a change review.\n---\n"
+        for path, body in (
+            (plain, "Report findings once.\n"),
+            (nested, "Retry until success.\n"),
+            (unrelated, "Retry until success.\n"),
+        ):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(profile + body, encoding="utf-8")
+        flags = ["--fail-on", "fail", "--format", "json"]
+
+        assert main(["scan", "--discover", *flags]) == 1
+        ok, broken = json.loads(capsys.readouterr().out)
+        assert Path(ok["file"]) == plain
+        assert ok["verdict"] == "PASS"
+        assert Path(broken["file"]) == nested
+        assert broken["inspected"]["agent_description"] == 1
+        (finding,) = broken["structural_findings"]
+        assert (finding["code"], finding["line"]) == ("H2", 4)
+
+        monkeypatch.chdir(nested.parent)
+        assert main(["scan", nested.name, *flags]) == 1
+        assert json.loads(capsys.readouterr().out) == [{**broken, "file": nested.name}]
+        Path(nested.name).write_text(profile + "Retry at most twice, then report the error.\n", encoding="utf-8")
+        assert main(["scan", "--discover", *flags]) == 0
+        (repaired,) = json.loads(capsys.readouterr().out)
+        assert repaired["verdict"] == "PASS"
+
     @pytest.mark.parametrize("root", [".", "team"])
     def test_discover_claude_agents_from_relative_agent_roots(self, root, monkeypatch, capsys):
         fixture = Path(__file__).resolve().parents[1] / "samples" / "discovery" / ".claude" / "agents"

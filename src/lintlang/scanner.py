@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .herm import HermResult, score_text
-from .parsers import is_claude_rule_path, parse_source, read_file_text
+from .parsers import is_claude_rule_path, is_copilot_agent_path, parse_source, read_file_text
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, is_localization_reference
 
 # The VS Code bridge calls scan_file and consumes SARIF from this package.
@@ -265,6 +265,8 @@ def describe_inspected(inspected: dict[str, int]) -> str:
         )
     if inspected.get("skill_description"):
         parts.append("skill front matter")
+    if inspected.get("agent_description"):
+        parts.append("Copilot agent description")
     if inspected.get("system_prompt"):
         parts.append("system prompt")
     if inspected.get("nested_prompts"):
@@ -291,7 +293,9 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
         inspected["tools_with_schema"] = sum(
             1 for t in config.tools if t.has_schema or t.parameters or t.has_output_schema
         )
-    if not config.rule_always_applies and (config.skill is not None or config.rule_description is not None):
+    if config.copilot_agent:
+        inspected["agent_description"] = 1
+    elif not config.rule_always_applies and (config.skill is not None or config.rule_description is not None):
         inspected["skill_description"] = 1
     if config.system_prompt.strip():
         key = "instructions" if config.kind == "instructions" else "system_prompt"
@@ -492,7 +496,8 @@ def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, Sour
         if text.strip() and not is_localization_reference(text):
             line = selection.description_line
             region = SourceRegion(line, line) if line >= 1 else None
-            segments.append(("skill", text, "skill.description", region))
+            location = "agent.description" if config.copilot_agent else "skill.description"
+            segments.append(("skill", text, location, region))
     for tool in config.tools:
         if tool.description.strip() and not is_localization_reference(tool.description):
             segments.append(("tool", tool.description, f"tool:{tool.name}.description", tool.description_region))
@@ -683,7 +688,7 @@ def scan_file(
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
         if selection_path is None and path.name.endswith(".md"):
             layout = Path(os.path.abspath(path))
-            if is_claude_rule_path(layout):
+            if is_claude_rule_path(layout) or is_copilot_agent_path(layout):
                 selection_path = layout
         text = read_file_text(path)
         config = parse_source(text, path, selection_path=selection_path)
