@@ -56,7 +56,7 @@ uvx --isolated lintlang scan --orchestration AGENTS.md CLAUDE.md
 context. Paraphrases can slip through. To compare discovered files,
 use `uvx --isolated lintlang scan --discover . --orchestration`.
 
-If a bundled `lintlang-audit` reports two passes or rejects the flag,
+If a bundled `lintlang-audit` passes two conflicting files or rejects the flag,
 [check the scanner version and replay the comparison](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-files-after-a-bundled-audit).
 
 See [Codex](https://github.com/hermes-labs-ai/lintlang#install-the-codex-skill) or [Claude Code](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#install-in-claude-code-from-the-marketplace)

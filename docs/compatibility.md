@@ -67,9 +67,10 @@ your installed skill unchanged.
 uvx --isolated lintlang==0.10.0 scan --orchestration AGENTS.md CLAUDE.md
 ```
 
-To reproduce the check in an empty directory, create both files with
-`# Instructions` on line 1. Run the command once for each row below,
-changing only line 2 of `CLAUDE.md`.
+To reproduce the check, create both files in an empty directory with
+`# Instructions` on line 1. Put each instruction in the table on line 2 of
+its file. Run the command for the first row, change only `CLAUDE.md`, then
+run it again for the second row.
 
 | AGENTS.md | CLAUDE.md | Result with the command above |
 | --- | --- | --- |
