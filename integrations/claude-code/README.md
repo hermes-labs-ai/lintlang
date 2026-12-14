@@ -50,17 +50,21 @@ and excerpts before sharing a report with Claude.
 
 Claude Code uses `/lintlang:lintlang-audit` for both tasks. If it asks
 you to paste a report when you want a file scan, run `claude plugin list`
-in your terminal. Check the full IDs and scopes. With both plugins
-installed at user scope, enable only the one you want.
+in your terminal. Check each plugin’s full ID, scope and status.
 
-To scan local files, enable the repository plugin.
+The commands below assume both plugins are installed at user scope.
+**If both are enabled, run only the first line of the pair you want.**
+Claude Code reports an error if you try to enable an active plugin.
+If both are disabled, run only the second line.
+
+To switch from report review to local scans, run this pair.
 
 ```bash
 claude plugin disable lintlang@anthropic-plugin-directory
 claude plugin enable lintlang@lintlang
 ```
 
-To interpret pasted reports, switch back to the directory plugin.
+To switch from local scans to report review, run this pair.
 
 ```bash
 claude plugin disable lintlang@lintlang
