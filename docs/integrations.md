@@ -10,6 +10,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Integration/workflow | Trigger | Prerequisite | Advisory or blocking | Setup and limits |
 | --- | --- | --- | --- | --- |
 | Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
+| npm skills | After updating an npm dependency and running `skills sync` | macOS or Linux, Node.js 22.20+, npm, and uv | Stale copies or links fail before scanning. Findings are advisory by default. | [Check a synced npm skill](../examples/npm-synced-skills/README.md) |
 | Rulesync | Before generating host skills or when shared skills change | Rulesync and a LintLang runner | Advisory by default; opt-in finding threshold | [Shared skill check](../examples/rulesync/README.md) |
 | TAKT with Rulesync | After the work phase of a named step | Rulesync, TAKT, an installed scanner, and project approval for the custom check | A required machine check can stop the workflow. | [TAKT machine check](../examples/rulesync-takt/README.md) |
 | Dify Workflow and Chatflow | DSL export after prompt edits | Workflow or Chatflow YAML with an LLM system or completion prompt | Advisory by default, optional `--fail-on` gate | [Dify guide](../integrations/dify/README.md) |
