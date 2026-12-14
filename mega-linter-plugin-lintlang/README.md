@@ -12,19 +12,30 @@ to review findings for one tracked instruction file before enabling enforcement.
 
 ## Configure
 
-Add the descriptor URL and linter to your existing `.mega-linter.yml`. Preserve
-other entries in `PLUGINS` and `ENABLE_LINTERS`; replacing those lists can disable
-unrelated checks.
+Use a multi-linter Docker image. Standalone single-linter images skip plugins.
+With MegaLinter’s default selection, add only the descriptor to `PLUGINS` in
+`.mega-linter.yml`. Append it to any existing list, including inherited entries.
 
 ```yaml
 PLUGINS:
   - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
-
-ENABLE_LINTERS:
-  - AI_LINTLANG
 ```
 
-For a local checkout, replace the HTTPS URL with:
+**Keep the default checks.** Starting an `ENABLE_LINTERS` list with only
+`AI_LINTLANG` can turn off every other linter. Leave an absent or empty list
+alone if you use the defaults.
+
+If a nonempty `ENABLE` or `ENABLE_LINTERS` already limits the run, add
+`AI_LINTLANG` to `ENABLE_LINTERS` only if needed. Keep the enabled descriptors
+and all existing linters, including those from `EXTENDS` or CI variables.
+Check for explicit exclusions before changing the
+[activation settings](https://megalinter.io/latest/config-activation/).
+
+Run CI on the same inputs before and after the change. Include a matching file
+such as `AGENTS.md`. Confirm that `AI_LINTLANG` checks it and that the previously
+active linters still run.
+
+For a local checkout, use the local descriptor instead of the HTTPS URL.
 
 ```yaml
 PLUGINS:
@@ -78,10 +89,9 @@ nonzero exit. With the SARIF reporter off, LintLang uses its terminal format.
 
 ## Run without Docker
 
-MegaLinter’s native mode is beta. In a checkout you have reviewed and trust,
-replace the LintLang descriptor URL with the pinned native descriptor. Add
-`AI_LINTLANG` to `ENABLE_LINTERS` and `NATIVE_LINTERS`. Keep other plugins and
-linters in their existing lists.
+MegaLinter’s native mode is beta. Use this **LintLang-only trial** in a
+separate checkout you have reviewed and trust. Its pinned native descriptor
+and selection lists are for this trial. Keep your shared CI configuration intact.
 
 ```yaml
 PLUGINS:
@@ -136,7 +146,7 @@ To verify the loader, runtime installation, and exit behavior, use a scratch
 workspace containing `.mega-linter.yml`, this plugin directory, and two fixtures
 copied from `samples/`: `agent-clean.yaml` from `clean_config.yaml`, and
 `agent-bad.yaml` from `bad_tool_descriptions.yaml`. The renamed files match the
-plugin's default selector.
+plugin's default selector. This scratch configuration runs only LintLang.
 
 ```yaml
 # .mega-linter.yml
