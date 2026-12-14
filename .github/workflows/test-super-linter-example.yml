@@ -49,10 +49,12 @@ jobs:
               -v "$fixture:/tmp/lint" -v "$cache:/tmp/lintlang-pre-commit-cache" \
               "$image" > "$logfile" 2>&1 || status=$?
             cat "$logfile"
+            printf 'Super-Linter exit %s (expected %s)\n' "$status" "$expected_status"
             test "$status" -eq "$expected_status"
           }
 
-          run_linter true 1 "$RUNNER_TEMP/first-finding.log"
+          run_linter true 2 "$RUNNER_TEMP/first-finding.log"
+          grep -F 'Successfully linted MARKDOWN' "$RUNNER_TEMP/first-finding.log"
           grep -F 'H1.1' "$RUNNER_TEMP/first-finding.log"
 
           git checkout -b recurring
@@ -72,5 +74,5 @@ jobs:
           printf 'Markdown linter still checks this line. \n' >> notes.md
           git add notes.md
           git commit -m 'Introduce a Markdown-only issue'
-          run_linter false 1 "$RUNNER_TEMP/markdown-only.log"
+          run_linter false 2 "$RUNNER_TEMP/markdown-only.log"
           grep -F 'MD009' "$RUNNER_TEMP/markdown-only.log"
