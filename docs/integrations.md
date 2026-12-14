@@ -19,6 +19,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | reviewdog | Pull request scan with GitHub Actions | LintLang SARIF and a pinned reviewdog binary | The job annotates up to nine findings. | [reviewdog setup](github.md#show-lintlang-findings-in-reviewdog) |
 | Super-Linter | Existing Super-Linter job | Its built-in pre-commit runner and the pinned LintLang hook | The example blocks high and critical findings. | [Super-Linter setup](../examples/super-linter/README.md) |
 | GitLab Code Quality | Merge request and default-branch CI job from a versioned component or copied job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
+| MCP Inspector and Agentest | Before changing tool descriptions and after recording a call | Saved tool list, OTLP trace, uv and jq | Optional description and declaration checks | [Replay a tool choice](../examples/mcp-inspector/README.md) |
 | Promptfoo | Before validating and evaluating a suite | A local JSON chat file used by Promptfoo | Optional `--fail-on` gate before provider calls | [Promptfoo example](../examples/promptfoo/README.md) |
 | Langfuse Prompt Management | Before promoting a version, or on a synced prompt commit | Bulk export or Git-synced prompt JSON and LintLang 0.10.0 | Advisory by default with an optional finding threshold | [Langfuse prompt review](../examples/langfuse/README.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
@@ -29,6 +30,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Vim and Neovim with ALE | Editor lint event or `:ALELint` | ALE, the example on the runtime path, and LintLang 0.9.0 | Advisory findings from the current instruction buffer | [ALE example](../examples/ale/README.md) |
 | Zed | Run a project task for a saved file or the active worktree | Zed 1.32.0, local project tasks, and LintLang 0.10.0 | Advisory findings in the task terminal | [Zed tasks](../examples/zed/README.md) |
 | Aider | After editing a named instruction file or on demand with `/lint` | Separate Aider and LintLang installs in a project with a POSIX shell | Advisory feedback in Aider. A direct LintLang scan can block CI. | [Aider project configuration](../examples/aider/README.md) |
+| Claude Code project rules | Scan a named rule or check staged rule files | Project rules under `.claude/rules/` and LintLang 0.10.0 | Advisory by default with an optional finding threshold | [Claude Code project rules](#claude-code-project-rules) |
 | Claude Code | Supported `Write`/`Edit`; named-file audit on request | Claude Code plugin support; scanner runner | Non-blocking guidance; no file rewriting | [Claude Code guide](../integrations/claude-code/README.md) |
 | Factory Droid | After a successful edit to an eligible instruction file | Trusted project hook and LintLang 0.10.0 | Advisory guidance in the Droid session | [Factory Droid hook](../integrations/factory-droid/README.md) |
 | Kimi Code CLI | After a successful `Write` or `Edit` to an eligible instruction file | Trusted plugin, local Kimi Code CLI 2.10.0 and LintLang 0.10.0 | Advisory in the tool result | [Kimi Code setup](../integrations/kimi-code/README.md) |
@@ -131,7 +133,9 @@ does not run unconditionally on unrelated commits, and it does not need a
 configured path for that default behavior.
 
 With the `v0.10.0` pin above, use the [explicit-path check for Codex overrides](codex-instruction-overrides.md).
-The source hook in this checkout also selects `AGENTS.override.md` by name.
+The source hook in this checkout also selects `AGENTS.override.md` by name and
+Markdown under `.claude/rules/`. The [project rules setup](#claude-code-project-rules)
+shows how to opt into that layout with the released hook.
 
 An explicit `args:` entry is optional, and it is not a way to override the
 hook's selection. pre-commit appends the changed
@@ -212,6 +216,43 @@ before `-- AGENTS.md` when you want HIGH or CRITICAL findings to exit 1. With
 0.10.0, this gate also fails if a directory contains a Python file that cannot
 be read as UTF-8, even when the other files pass. The Feature installs the CLI.
 You choose when to run the scan.
+
+## Claude Code project rules
+
+Use `.claude/rules/` for shared project instructions. Claude Code reads nested
+`.md` files and can load a rule only for file patterns listed in its YAML
+`paths` field. [Claude Code project rules](https://code.claude.com/docs/en/memory#organize-rules-with-clauderules)
+
+With LintLang 0.10.0, name the rule you want to check. Run the same command
+after editing it. For example, a rule containing `Retry until success.`
+reports H2. Set an attempt limit and specify what happens if it is reached.
+
+```bash
+uvx --isolated --from lintlang==0.10.0 lintlang scan --fail-on fail -- .claude/rules/backend/retries.md
+```
+
+For recurring checks, add this hook to the `repos` list in
+`.pre-commit-config.yaml`. Keep a separate `lintlang` hook entry if you also
+use the standard filter for other instruction files.
+
+```yaml
+repos:
+  - repo: https://github.com/hermes-labs-ai/lintlang
+    rev: v0.10.0
+    hooks:
+      - id: lintlang
+        name: Lint Claude Code project rules
+        files: '^(?:[^/]+/)*\.claude/rules/(?:[^/]+/)*[^/]*\.md\Z'
+        args: [--fail-on, fail]
+```
+
+Run `pre-commit install` once. Stage a new or edited rule and run
+`pre-commit run lintlang`, or use `pre-commit run lintlang --all-files` to
+check every tracked rule.
+
+From a current source checkout, `lintlang scan --discover .` includes project
+rules at every depth. It checks each rule's body. Review any cross-file findings
+against the paths where those rules apply.
 
 ## Native host integrations
 
