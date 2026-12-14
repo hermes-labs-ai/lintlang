@@ -105,6 +105,10 @@ incorrect tool call](https://github.com/hermes-labs-ai/lintlang/tree/main/exampl
 with LintLang and Agentest. Both tools exist, but their original descriptions
 give the agent no reason to choose one over the other.
 
+**Did a client reject every tool?** [Find the malformed input schema](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#when-one-tool-breaks-discovery)
+in a two-tool catalog. The example uses a pinned source revision for a
+check missing from 0.10.0.
+
 ## How LintLang differs
 
 - **From LLM-as-judge reviewers:** no model calls and no network access during a scan. `pyyaml` is the only runtime dependency, and the test suite runs the CLI with outbound sockets disabled (`tests/test_first_run_recipe.py`). Findings and verdicts are deterministic: the same tree produces byte-identical JSON and SARIF (`tests/test_sarif.py`); only the terminal summary's elapsed time varies. That is what lets it gate CI.

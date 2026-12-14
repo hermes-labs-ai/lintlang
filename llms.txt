@@ -20,6 +20,7 @@ Primary CLI:
 Outputs:
 - ERROR, PASS, REVIEW, FAIL, or SKIPPED (nothing to inspect; never a pass) scan outcomes
 - an `inspected` count of the tools, prompts and messages each verdict covers
+- For a rejected MCP `tools/list`, [check for a non-object properties map](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#when-one-tool-breaks-discovery) using the pinned source revision. LintLang 0.10.0 can pass the malformed sample. A tool count does not verify client compatibility.
 - structural findings with pattern IDs `H1` to `H7`, `P1`, and `P2`
 - opt-in `O1` checks for direct conflicts across files with `lintlang scan --discover . --orchestration`
 - optional JSON output for CI pipelines
