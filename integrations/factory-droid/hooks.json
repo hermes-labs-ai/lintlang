@@ -1,0 +1,14 @@
+{
+  "PostToolUse": [
+    {
+      "matcher": "Create|Edit",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I \"$FACTORY_PROJECT_DIR\"/.factory/hooks/lintlang_post_tool.py",
+          "timeout": 12
+        }
+      ]
+    }
+  ]
+}
