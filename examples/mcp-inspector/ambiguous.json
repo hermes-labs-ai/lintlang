@@ -1,0 +1,40 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "get_user_info",
+        "description": "Get user info",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "The member's unique identifier."
+            }
+          },
+          "required": [
+            "user_id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "fetch_user_data",
+        "description": "Get user data from the system",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "The member's unique identifier."
+            }
+          },
+          "required": [
+            "user_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}
