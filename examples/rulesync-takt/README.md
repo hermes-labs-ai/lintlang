@@ -1,7 +1,7 @@
 # Run LintLang as a TAKT machine check
 
-Use [Rulesync](https://rulesync.dyoshikawa.com/tools/takt.html#checks-quality-gates)
-to generate a [TAKT machine check](https://github.com/nrslib/takt/blob/v0.80.0/docs/workflows.md#machine-checks)
+Use [Rulesync](https://rulesync.dyoshikawa.com/tools/takt.html#machine-checks)
+to generate a [TAKT machine check](https://github.com/nrslib/takt/blob/v0.80.0/docs/workflows.md#external-machine-checks-machine_checks)
 that scans the root `AGENTS.md` after the work phase of a named agent step.
 TAKT runs LintLang directly and can stop the workflow even when the agent says
 the work is complete. The check fits a TAKT project that already uses Rulesync
