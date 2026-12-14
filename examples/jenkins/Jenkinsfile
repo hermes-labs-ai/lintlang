@@ -1,9 +1,9 @@
 node {
     checkout scm
     stage('Lint agent instructions') {
+        sh 'rm -f lintlang.sarif'
         def status = sh(returnStatus: true, script: '''
             set -eu
-            rm -f lintlang.sarif
             report=$(mktemp ./lintlang.XXXXXX)
             trap 'rm -f "$report"' EXIT
             scan_status=0
