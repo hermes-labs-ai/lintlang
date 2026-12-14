@@ -317,7 +317,8 @@ def parse_yaml(text: str, source_file: str = "") -> AgentConfig:
 
 
 def parse_json(text: str, source_file: str = "") -> AgentConfig:
-    """Parse JSON agent config."""
+    """Parse a JSON agent config with an optional leading UTF-8 signature."""
+    text = text.removeprefix("\ufeff")
     marked_text = text
     try:
         data = json.loads(text)
