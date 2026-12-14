@@ -2,7 +2,7 @@
 
 Use the `lintlang` skill to audit a named `SKILL.md`, agent instruction file, or tool definition. LintLang reports rule IDs and repair guidance through a deterministic local scan. The bundle registers the skill at startup. Scanning runs on request through the normal DSH tool permissions.
 
-The bundle ships the [LintLang 0.10.0 skill](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/skills/lintlang/SKILL.md). Install LintLang 0.10.0 separately on the host's `PATH`, or make `uvx` available so the skill can fetch the pinned release. The scanner works offline once installed.
+Install the scanner version specified in the [bundled LintLang skill](skills/lintlang/SKILL.md) on the host's `PATH`, or make `uvx` available to fetch that release. The scanner works offline once installed.
 
 ## Install
 

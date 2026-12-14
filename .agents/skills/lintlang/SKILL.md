@@ -1,6 +1,6 @@
 ---
 name: lintlang
-description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime, and to check whether instruction files directly contradict each other. Zero-LLM static analysis; no model calls and no network calls during a scan.
+description: Check whether AGENTS.md, CLAUDE.md, or GEMINI.md disagree. Use when asked to compare agent instructions for conflicts, review SKILL.md for unbounded retries or missing stop conditions, or lint system prompts, prompts embedded in Python, agent configs, and MCP tool definitions for ambiguous descriptions, mixed output formats, or schema mismatches. LintLang runs deterministic static checks locally. Skip file inventories and runtime evaluations.
 version: 1.0.0
 license: Apache-2.0
 compatibility: Requires Python 3.10+ and lintlang 0.10.0 on PATH or uvx to fetch that release. Scans run fully offline once the release is present.
@@ -121,8 +121,10 @@ coverage failure for the affected inputs. Each finding carries `code` like
 
 The default scan reads each file on its own, so two files that contradict each
 other can both return `PASS`. When the user asks whether instruction files
-conflict or disagree, add `--orchestration` and include every file in question
-in one run, by name or through `--discover`:
+conflict or disagree, add `--orchestration`. Include all files that govern the
+same task in one run, by name or through `--discover`. Run independent pairs
+or control examples separately so a rule in one group cannot conflict with a
+rule in another:
 
 ```bash
 uvx --from lintlang==0.10.0 lintlang scan --format json --orchestration -- 'path/to/AGENTS.md' 'path/to/CLAUDE.md'

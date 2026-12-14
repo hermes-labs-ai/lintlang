@@ -42,7 +42,11 @@ GITLAB_EXAMPLE = Path("examples/gitlab-code-quality.yml")
 # The GitLab component accepts only X.Y.Z pins, the form of every published
 # release. Any other version leaves both GitLab pins on the prior stable release.
 STABLE_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-COMPATIBILITY_SKILL = Path(".agents/skills/lintlang/SKILL.md")
+# Name-based installers can pick a bundled copy before the portable skill.
+SKILL_COPIES = {
+    Path(".agents/skills/lintlang/SKILL.md"),
+    Path("integrations/deepseek-harness/skills/lintlang/SKILL.md"),
+}
 
 CURRENT_PIN_FILES = {
     Path("docs/baselines.md"),
@@ -58,7 +62,7 @@ CURRENT_PIN_FILES = {
     Path("mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml"),
     Path("mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml"),
     PORTABLE_SKILL,
-    COMPATIBILITY_SKILL,
+    *SKILL_COPIES,
 }
 
 JSON_VERSION_FILES = {
@@ -108,7 +112,7 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
 
 def _sync_current(path: Path, text: str, version: str) -> str:
     text = synchronized(text, version)
-    if path in {PORTABLE_SKILL, COMPATIBILITY_SKILL, Path("llms.txt"), Path("mega-linter-plugin-lintlang/README.md")}:
+    if path in {PORTABLE_SKILL, *SKILL_COPIES, Path("llms.txt"), Path("mega-linter-plugin-lintlang/README.md")}:
         # Only the links paired with the current scanner, never historical refs.
         text = re.sub(
             rf"(hermes-labs-ai/lintlang/(?:blob/)?v){VERSION}"
@@ -209,8 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         before = path.read_text(encoding="utf-8")
         relative = path.relative_to(root)
         source = before
-        if relative == COMPATIBILITY_SKILL and (root / PORTABLE_SKILL).is_file():
-            # Sparse-checkout installers copy only this directory.
+        if relative in SKILL_COPIES and (root / PORTABLE_SKILL).is_file():
             source = (root / PORTABLE_SKILL).read_text(encoding="utf-8")
         after = synchronized_release_surface(relative, source, args.version)
         if after == before:
