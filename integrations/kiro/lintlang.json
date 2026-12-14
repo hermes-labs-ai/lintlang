@@ -1,0 +1,19 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "LintLang after creating an instruction",
+      "trigger": "PostFileCreate",
+      "matcher": "(^|/)\\.kiro/(steering/.+\\.md|skills/[^/]+/SKILL\\.md)$",
+      "action": { "type": "command", "command": "python3 -I .kiro/scripts/lintlang-hook.py" },
+      "timeout": 15
+    },
+    {
+      "name": "LintLang after editing an instruction",
+      "trigger": "PostFileSave",
+      "matcher": "(^|/)\\.kiro/(steering/.+\\.md|skills/[^/]+/SKILL\\.md)$",
+      "action": { "type": "command", "command": "python3 -I .kiro/scripts/lintlang-hook.py" },
+      "timeout": 15
+    }
+  ]
+}
