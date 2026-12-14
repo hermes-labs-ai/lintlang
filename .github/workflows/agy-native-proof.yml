@@ -1,0 +1,81 @@
+name: Antigravity strict plugin validation
+
+on:
+  push:
+    branches: [codex/agy-native-proof-20261214]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Verify Antigravity and validate the exact public checkout offline
+        shell: bash
+        env:
+          BASE_URL: https://github.com/codemajin/agy-skills.git
+          BASE_SHA: 7f83ac157a7034d8ffcd8fdb5740a8d1e35bfe36
+          CANDIDATE_URL: https://github.com/roli-lpci/agy-skills.git
+          CANDIDATE_REF: refs/heads/feat/antigravity-skill-edit-checks
+          CANDIDATE_SHA: c68f4b4e9d1adb52352cd703a627e4330872c20f
+        run: |
+          set -euo pipefail
+          workspace="$RUNNER_TEMP/agy-strict-proof"
+          mkdir -p "$workspace/cli" "$workspace/baseline" "$workspace/candidate"
+          export GIT_TERMINAL_PROMPT=0
+
+          fetch_checkout() {
+            local destination=$1 remote=$2 ref=$3 expected=$4
+            git init --quiet "$destination"
+            git -C "$destination" -c credential.helper= fetch --quiet --no-tags --depth 1 "$remote" "$ref"
+            git -C "$destination" checkout --quiet --detach FETCH_HEAD
+            local observed
+            observed=$(git -C "$destination" rev-parse HEAD)
+            test "$observed" = "$expected"
+            printf 'Candidate input %s %s\n' "$(basename "$destination")" "$observed"
+            test -f "$destination/plugin.json"
+          }
+
+          fetch_checkout "$workspace/baseline" "$BASE_URL" "$BASE_SHA" "$BASE_SHA"
+          fetch_checkout "$workspace/candidate" "$CANDIDATE_URL" "$CANDIDATE_REF" "$CANDIDATE_SHA"
+          git -C "$workspace/candidate" ls-files .agents/
+
+          archive=agy_cli_linux_x64.tar.gz
+          artifact_url="https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.30/$archive"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 "$artifact_url" -o "$workspace/$archive"
+          printf '%s  %s\n' 716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060 "$workspace/$archive" | sha256sum --check
+          tar --no-same-owner --no-same-permissions -xzf "$workspace/$archive" -C "$workspace/cli" antigravity
+          mv "$workspace/cli/antigravity" "$workspace/cli/agy"
+          test -x "$workspace/cli/agy"
+          launcher=/official-agy/agy
+          image=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+          docker pull "$image"
+
+          run_validator() {
+            local variant=$1 exit_code=0
+            docker run --rm --pull=never --platform linux/amd64 --network none --read-only \
+              --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges \
+              --tmpfs /state:rw,nosuid,nodev,mode=1777 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+              --mount "type=bind,src=$workspace/cli,dst=/official-agy,readonly" \
+              --mount "type=bind,src=$workspace/$variant,dst=/checkout,readonly" \
+              --workdir /checkout "$image" \
+              /usr/bin/env -i HOME=/state/home PATH=/usr/bin:/bin TERM=dumb LANG=C.UTF-8 \
+              /bin/bash -ceu '
+                mkdir -m 700 "$HOME"
+                timeout 30s "$1" --version
+                timeout 75s "$1" plugin validate --strict
+              ' bash "$launcher" > "$workspace/$variant.log" 2>&1 || exit_code=$?
+            printf '\n=== %s stdout/stderr ===\n' "$variant"
+            cat "$workspace/$variant.log"
+            printf '=== %s exit %s ===\n' "$variant" "$exit_code"
+            return "$exit_code"
+          }
+
+          baseline_exit=0
+          run_validator baseline || baseline_exit=$?
+          candidate_exit=0
+          run_validator candidate || candidate_exit=$?
+          test "$baseline_exit" -eq 0
+          test "$candidate_exit" -eq 0
