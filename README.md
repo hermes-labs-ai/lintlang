@@ -66,6 +66,7 @@ for an on-demand audit of local files.
 **Already have a report?** Use the [Claude Directory plugin](https://claude.ai/customize/plugins/id/1ec97ac8-098c-4f3a-a404-531a50fa3e08%40anthropic-plugin-directory?via=directory)
 to interpret redacted results. Try the [two-file example](https://github.com/hermes-labs-ai/lintlang/blob/76d3b50eae5e1a9b6ad12ac379110397dc30b97d/integrations/claude-directory/README.md#try-a-report)
 to see why a file can pass while its instructions conflict with another file.
+For your own files, [compare two scans without pasting source](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-reports-without-pasting-source).
 [Choose the right plugin](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#choose-a-claude-plugin) if Claude asks for a report when you expected a scan.
 
 <div align="center">
