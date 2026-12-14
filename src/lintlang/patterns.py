@@ -149,8 +149,10 @@ _RERUN_CHECK = (
     r"\bre-?run[ \t]+(?:the[ \t]+)?(?:validation(?:[ \t]+step)?|check|test)"
     r"[ \t]+until[ \t]+it[ \t]+(?:passes|succeeds)\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
-_RERUN_NEIGHBOR = re.compile(
-    r"\b(?:stop|abort|attempts?|twice|once|retries|limit|deadline|example|avoid)\b", re.IGNORECASE
+_RERUN_CONTEXT = re.compile(
+    r"\b(?:examples?|avoid|anti[- ]?patterns?|stop|abort|deadline|attempts?|retries|"
+    r"failures|twice|only once|(?:try|rerun|retry|re-run) once|retry limit)\b",
+    re.IGNORECASE,
 )
 _RERUN_LEAD = re.compile(
     r"(?:(?:[-*+]|\d+[.)])\s+)?"
@@ -463,23 +465,32 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     """Require a direct imperative, not a description or a wrapped alternative."""
     start = text.rfind("\n", 0, match.start()) + 1
-    if not _RERUN_LEAD.fullmatch(text[start:match.start()].lstrip()):
+    lead = text[start:match.start()].lstrip()
+    if not _RERUN_LEAD.fullmatch(lead):
         return False
     # The previous line may introduce an example, and the next can finish
     # the sentence ("or the retry budget runs out") or supply an exit.
-    prev_end = max(0, start - 1)
-    previous = text[text.rfind("\n", 0, prev_end) + 1:prev_end].strip()
-    line_end = text.find("\n", match.end())
-    following = ""
-    if line_end != -1:
-        next_end = text.find("\n", line_end + 1)
-        following = text[line_end + 1:next_end if next_end != -1 else len(text)].strip()
-    if previous and not previous.endswith((".", "!", "?")):
+    prev_end = start
+    while prev_end and text[prev_end - 1].isspace():
+        prev_end -= 1
+    previous = text[text.rfind("\n", 0, prev_end) + 1:prev_end].lstrip()
+    next_start = match.end()
+    terminated = text.startswith(".", next_start)
+    next_start += int(terminated)
+    while next_start < len(text) and text[next_start].isspace():
+        next_start += 1
+    next_end = text.find("\n", next_start)
+    following = text[next_start:next_end if next_end != -1 else len(text)]
+
+    separate_items = _MD_LIST_ITEM_MARKER.match(previous) and _MD_LIST_ITEM_MARKER.match(lead)
+    if previous.endswith(":") or (
+        previous and not previous.endswith((".", "!", "?")) and not previous.startswith("#") and not separate_items
+    ):
         return False
-    if following and not re.match(r"(?:[-*+]|\d+[.)])\s+", following):
+    if following and not terminated and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#")):
         return False
     for neighbor in (previous, following):
-        if _STATED_BOUND.search(neighbor) or _RERUN_NEIGHBOR.search(neighbor):
+        if _STATED_BOUND.search(neighbor) or _RERUN_CONTEXT.search(neighbor):
             return False
     return True
 
