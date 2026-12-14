@@ -10,14 +10,23 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Integration/workflow | Trigger | Prerequisite | Advisory or blocking | Setup and limits |
 | --- | --- | --- | --- | --- |
 | Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
+| Rulesync | Before generating host skills or when shared skills change | Rulesync and a LintLang runner | Advisory by default; opt-in finding threshold | [Shared skill check](../examples/rulesync/README.md) |
 | GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Advisory by default; opt-in finding threshold | [Advisory GitHub check](github.md#try-one-advisory-check) |
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
+| reviewdog | Pull request scan with GitHub Actions | LintLang SARIF and a pinned reviewdog binary | The job annotates up to nine findings. | [reviewdog setup](github.md#show-lintlang-findings-in-reviewdog) |
 | GitLab Code Quality | Merge request and default-branch CI job from a versioned component or copied job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
 | Promptfoo | Before validating and evaluating a suite | A local JSON chat file used by Promptfoo | Optional `--fail-on` gate before provider calls | [Promptfoo example](../examples/promptfoo/README.md) |
+| Langfuse Prompt Management | Before promoting a version, or on a synced prompt commit | Bulk export or Git-synced prompt JSON and LintLang 0.10.0 | Advisory by default with an optional finding threshold | [Langfuse prompt review](../examples/langfuse/README.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
-| Dev Containers | Explicit scan inside the container | Debian or Ubuntu dev container and the published LintLang Feature | Advisory by default; opt-in severity gate | [Dev Container setup](#dev-containers) |
+| Dev Containers | Explicit scan inside the container | Debian or Ubuntu dev container and the published LintLang Feature | Advisory by default; opt-in severity gate | [Dev Container setup](#dev-containers) · [DevPod workspace](../integrations/devcontainer/examples/devpod/README.md) |
 | Vim and Neovim with ALE | Editor lint event or `:ALELint` | ALE, the example on the runtime path, and LintLang 0.9.0 | Advisory findings from the current instruction buffer | [ALE example](../examples/ale/README.md) |
+| Zed | Run a project task for a saved file or the active worktree | Zed 1.32.0, local project tasks, and LintLang 0.10.0 | Advisory findings in the task terminal | [Zed tasks](../examples/zed/README.md) |
 | Claude Code | Supported `Write`/`Edit`; named-file audit on request | Claude Code plugin support; scanner runner | Non-blocking guidance; no file rewriting | [Claude Code guide](../integrations/claude-code/README.md) |
+| Factory Droid | After a successful edit to an eligible instruction file | Trusted project hook and LintLang 0.10.0 | Advisory guidance in the Droid session | [Factory Droid hook](../integrations/factory-droid/README.md) |
+| Kimi Code CLI | After a successful `Write` or `Edit` to an eligible instruction file | Trusted plugin, local Kimi Code CLI 2.10.0 and LintLang 0.10.0 | Advisory in the tool result | [Kimi Code setup](../integrations/kimi-code/README.md) |
+| Kiro | After agent-driven file creation or save | Local workspace, Kiro CLI V3 or Kiro IDE, and LintLang 0.10.0 | Findings in the workspace hook result | [Kiro hooks](../integrations/kiro/README.md) |
+| Orca | Worktree setup or explicit scan in its terminal | Trusted Orca repository setup and uv | Advisory findings in the setup terminal | [Orca worktree setup](../integrations/orca/README.md) |
+| T3 Code | On demand or after a worktree thread settles | T3 Code project action and uv | The action returns nonzero on a medium-or-higher finding. | [T3 Code project action](../integrations/t3-code/README.md) |
 | Cursor | Named-file audit on request | Cursor marketplace plugin support; scanner runner | Advisory verdict; no file rewriting | [Cursor setup](../integrations/claude-code/README.md#use-in-cursor) |
 | GitHub Copilot CLI | Named-file audit on request | Copilot CLI plugin support; scanner runner | Advisory verdict; no file rewriting | [Copilot CLI guide](../integrations/copilot-cli/README.md) |
 | Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
@@ -25,6 +34,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5 and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
+| Qwen Code | After a successful write or edit to an eligible instruction file | Trusted project extension, local Qwen Code 0.30.0 and LintLang 0.10.0 | Advisory in the current session | [Qwen Code extension](../integrations/qwen-code/README.md) |
 | QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub skill 1.0.4, and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
 | Goose | Run a recipe against a bundled synthetic catalog | Goose CLI, a configured model provider, and LintLang | Advisory structural verdict through a read-only MCP tool | [Goose recipe](../integrations/goose/README.md) |
 | Herdr | Open an audit popup in a Git checkout | Herdr 0.9.5 and a [compatible scanner](../integrations/herdr/README.md) on the server's PATH | Advisory findings for root `AGENTS.md` | [Herdr plugin](../integrations/herdr/README.md) |
