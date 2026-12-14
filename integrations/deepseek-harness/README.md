@@ -6,7 +6,9 @@ Install the scanner version specified in the [bundled LintLang skill](skills/lin
 
 ## Install
 
-This bundle targets DeepSeek Harness `0.2.2-rc.5`. Use the full quoted URL, including the subdirectory. The repository root contains the Pi package. For a reproducible installation, replace `main` with the complete commit SHA shown in the marketplace or source history.
+Check your version with `dsh --version`. Bundle `0.1.1` supports DeepSeek Harness `0.2.2-rc.5` and `0.3.0-rc.2`. If DSH rejects an older bundle on `0.3.0-rc.2`, install the updated bundle below. Keep the host version check enabled.
+
+Use the full quoted URL, including the subdirectory. The repository root contains the Pi package. For a reproducible installation, replace `main` with the complete commit SHA shown in the marketplace or source history.
 
 ```sh
 dsh plugin --profile web add 'git+https://github.com/hermes-labs-ai/lintlang.git#main&path:/integrations/deepseek-harness'
