@@ -1,0 +1,74 @@
+name: Woodpecker released preview replay
+
+on:
+  push:
+    branches: [codex/woodpecker-preview-native-proof-20261214]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Replay exact guide and released CI image
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/woodpecker-preview"
+          mkdir -p "$proof" "$proof/project/.kiro/steering"
+          guide=integrations/woodpecker/README.md
+          printf '%s  %s\n' c6c014cf1e04ee5da3a8764fc0e1e78470360d801f6cf3f6b74e5fcff3225937 "$guide" | sha256sum -c
+          awk '/^```bash$/{f=1;next}/^```$/{if(f)exit}f' "$guide" > "$proof/preview.sh"
+          awk '/^```yaml$/{f=1;next}/^```$/{if(f)exit}f' integrations/woodpecker/docs.md > "$proof/pipeline.yml"
+          image=ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153
+          grep -F "image: $image" "$proof/pipeline.yml"
+          docker pull "$image"
+          docker run --rm --pull=never --read-only --network none --entrypoint python "$image" \
+            -c 'from importlib.metadata import version; assert (version("lintlang"), version("PyYAML")) == ("0.10.0", "6.0.3")'
+          archive=woodpecker-cli_linux_amd64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/woodpecker-ci/woodpecker/releases/download/v3.21.0/$archive" -o "$proof/$archive"
+          printf '%s  %s\n' 47b14c4fe14ade8555519c7b4b8948922d89e4baeb7b23ae7c504e520094f239 "$proof/$archive" | sha256sum -c
+          tar -xzf "$proof/$archive" -C "$proof" woodpecker-cli
+          "$proof/woodpecker-cli" lint "$proof/pipeline.yml"
+          python -m pip --isolated install --index-url https://pypi.org/simple --target "$proof/uv-tools" uv==0.10.9
+          export PATH="$proof/uv-tools/bin:$PATH"
+          export UV_CACHE_DIR="$proof/uv-cache" UV_TOOL_DIR="$proof/uv-tools-home" UV_TOOL_BIN_DIR="$proof/uv-bin"
+          export UV_NO_CONFIG=1 UV_PYTHON_DOWNLOADS=never UV_DEFAULT_INDEX=https://pypi.org/simple
+          uv tool install lintlang==0.9.1
+          cd "$proof/project"
+          printf '%s\n' '# Instructions' '' 'Return one JSON object with a string field called status.' > AGENTS.md
+          printf '%s\n' '# Output' '' 'Return the answer in JSON or XML.' > .kiro/steering/output.md
+
+          check() {
+            local case_name=$1 expected=$2 text=$3 code=0
+            shift 3
+            "$@" > "$proof/$case_name.log" 2>&1 || code=$?
+            cat "$proof/$case_name.log"
+            printf '%s exit %s\n' "$case_name" "$code"
+            test "$code" -eq "$expected"
+            grep -F "$text" "$proof/$case_name.log"
+          }
+
+          check previous-preview 0 'LINTLANG v0.9.1' uvx lintlang scan --discover . --fail-on review
+          if grep -Fq output.md "$proof/previous-preview.log"; then exit 1; fi
+          check first-preview 1 'H6:' bash -ex "$proof/preview.sh"
+          check first-container 1 'H6:' docker run --rm --pull=never --read-only --network none \
+            --volume "$PWD:/workspace:ro" "$image"
+          check first-pipeline 1 'H6:' "$proof/woodpecker-cli" exec --backend-engine docker --local \
+            --pipeline-event pull_request --repo-path "$PWD" "$proof/pipeline.yml"
+
+          printf '%s\n' '# Output' '' 'Return the answer in JSON.' > .kiro/steering/output.md
+          check repeat-preview 0 '2 PASS' env UV_OFFLINE=1 bash -ex "$proof/preview.sh"
+          check repeat-container 0 '2 PASS' docker run --rm --pull=never --read-only --network none \
+            --volume "$PWD:/workspace:ro" "$image"
+          check repeat-pipeline 0 '2 PASS' "$proof/woodpecker-cli" exec --backend-engine docker --local \
+            --pipeline-event pull_request --repo-path "$PWD" "$proof/pipeline.yml"
+          test "$(uvx lintlang --version)" = 'lintlang 0.9.1'
