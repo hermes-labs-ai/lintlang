@@ -40,12 +40,7 @@ LintLang 是一个本地运行、结果确定的静态检查工具，检查对�
 uvx --isolated lintlang scan --discover .
 ```
 
-用 pip 安装：
-
-```bash
-pip install lintlang
-lintlang scan --discover .
-```
+用 pip 安装时，请按[英文快速上手中的 pip 步骤](../../README.md#quickstart)创建项目虚拟环境。该处提供 macOS、Linux 和 Windows PowerShell 命令，也适用于报告 `externally-managed-environment` 的系统托管 Python。
 
 macOS 上用 Homebrew：
 

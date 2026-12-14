@@ -151,12 +151,30 @@ uvx --isolated lintlang scan agent.yaml
 
 For a broader directory scan that includes supported files outside the discovery paths, run `uvx --isolated lintlang scan .`.
 
-Install with pip:
+Install with pip in a virtual environment if you want a project-local copy.
+This works with system-managed Python installations that report
+`externally-managed-environment`.
+
+On macOS or Linux:
 
 ```bash
-pip install lintlang
-lintlang scan --discover .
+python3 -m venv .venv
+./.venv/bin/python -m pip install lintlang
+./.venv/bin/lintlang --version
+./.venv/bin/lintlang scan --discover .
 ```
+
+On Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install lintlang
+.\.venv\Scripts\lintlang.exe --version
+.\.venv\Scripts\lintlang.exe scan --discover .
+```
+
+After editing your instructions, rerun the scan with the same executable
+path. Use that path for the other `lintlang` commands below.
 
 Or install with pipx:
 
