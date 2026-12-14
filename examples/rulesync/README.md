@@ -74,11 +74,13 @@ download the pinned package.
 
 Run this command from the Rulesync project root in your existing CI job
 when canonical skills change. Its scope is regular `SKILL.md` files in
-the default `.rulesync/skills/` directory. Generated host copies stay out
-of the report.
+the default `.rulesync/skills/` directory. The exclude pattern keeps skills
+that Rulesync downloads into `.curated` out of the authored-source gate.
+To review a downloaded skill, scan its file explicitly in a separate run.
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan --discover .rulesync/skills
+uvx --from lintlang==0.10.0 lintlang scan \
+  --discover .rulesync/skills --exclude '**/.curated/**'
 ```
 
 Start advisory so the team can review existing findings. Add
@@ -98,7 +100,8 @@ instruction reference can be included alongside the discovered skills:
 
 ```sh
 uvx --from lintlang==0.10.0 lintlang scan \
-  .rulesync/skills/retry-task/reference.md --discover .rulesync/skills
+  .rulesync/skills/retry-task/reference.md \
+  --discover .rulesync/skills --exclude '**/.curated/**'
 ```
 
 If Rulesync reports stale output after a repair, run `rulesync generate`

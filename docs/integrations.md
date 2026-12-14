@@ -11,6 +11,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | --- | --- | --- | --- | --- |
 | Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
 | Rulesync | Before generating host skills or when shared skills change | Rulesync and a LintLang runner | Advisory by default; opt-in finding threshold | [Shared skill check](../examples/rulesync/README.md) |
+| TAKT with Rulesync | After the work phase of a named step | Rulesync, TAKT, an installed scanner, and project approval for the custom check | A required machine check can stop the workflow. | [TAKT machine check](../examples/rulesync-takt/README.md) |
 | Dify Workflow and Chatflow | DSL export after prompt edits | Workflow or Chatflow YAML with an LLM system or completion prompt | Advisory by default, optional `--fail-on` gate | [Dify guide](../integrations/dify/README.md) |
 | GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Advisory by default; opt-in finding threshold | [Advisory GitHub check](github.md#try-one-advisory-check) |
 | GitHub Code Scanning | SARIF upload after a scan | Eligible repository, feature enabled, upload permissions | Scan gate and upload outcome are separate | [Code scanning](github.md#code-scanning) |
@@ -19,7 +20,10 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Promptfoo | Before validating and evaluating a suite | A local JSON chat file used by Promptfoo | Optional `--fail-on` gate before provider calls | [Promptfoo example](../examples/promptfoo/README.md) |
 | Langfuse Prompt Management | Before promoting a version, or on a synced prompt commit | Bulk export or Git-synced prompt JSON and LintLang 0.10.0 | Advisory by default with an optional finding threshold | [Langfuse prompt review](../examples/langfuse/README.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
+| lint-staged | Commit hook or explicit staged-file check | An existing lint-staged setup and LintLang on its PATH | The sample blocks findings at medium or higher. | [lint-staged recipe](../examples/lint-staged/README.md) |
+| Trunk Check | Changed-file check or full scan | Trunk and the starter configuration | Use `--all` when enforcing the severity threshold across the selected files. | [Trunk starter](../examples/trunk/README.md) |
 | Dev Containers | Explicit scan inside the container | Debian or Ubuntu dev container and the published LintLang Feature | Advisory by default; opt-in severity gate | [Dev Container setup](#dev-containers) · [DevPod workspace](../integrations/devcontainer/examples/devpod/README.md) |
+| Nix | Explicit scan or recurring use from a project shell | Nix with flakes enabled | Advisory by default with an optional `--fail-on` gate | [Nix example](../examples/nix/README.md) |
 | Vim and Neovim with ALE | Editor lint event or `:ALELint` | ALE, the example on the runtime path, and LintLang 0.9.0 | Advisory findings from the current instruction buffer | [ALE example](../examples/ale/README.md) |
 | Zed | Run a project task for a saved file or the active worktree | Zed 1.32.0, local project tasks, and LintLang 0.10.0 | Advisory findings in the task terminal | [Zed tasks](../examples/zed/README.md) |
 | Claude Code | Supported `Write`/`Edit`; named-file audit on request | Claude Code plugin support; scanner runner | Non-blocking guidance; no file rewriting | [Claude Code guide](../integrations/claude-code/README.md) |
