@@ -101,14 +101,14 @@ def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
     assert "ghcr.io/" not in readme
 
     block = readme.split("```bash\nprintf ", 1)[1].split("```", 1)[0]
-    producer, scanner = block.replace("\\\n", "").split("|")
+    producer, scanner = block.split("|")
     broken = "\n".join(shlex.split(producer)[1:]) + "\n"
     replacement = "description: Summarize release notes when a new version is tagged."
     assert f"`'{replacement}'`" in readme
     fixed = broken.replace("description:", replacement)
     assert fixed != broken
 
-    command = shlex.split(scanner)
+    command = shlex.split(scanner.replace("\\\n", ""))
     assert command[:len(runner)] == runner
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONUTF8="1")
     for source, code, expected in (
