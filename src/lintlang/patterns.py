@@ -494,9 +494,9 @@ def _rerun_instructions(text: str) -> str:
         if fenced[index]:
             lines[index] = "#" * len(line)
             continue
-        heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
+        heading = re.match(r"^ {0,3}(#{1,6})[ \t]+(.+)", line)
         level = len(heading[1]) if heading else None
-        if (not level and not _MD_LIST_ITEM_MARKER.match(line)
+        if (not level and not line[0].isspace() and not _MD_LIST_ITEM_MARKER.match(line)
                 and index + 1 < len(lines) and re.fullmatch(r"=+|-+", lines[index + 1].strip())):
             level = 1 if "=" in lines[index + 1] else 2
         if level:

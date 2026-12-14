@@ -73,6 +73,8 @@ def test_direct_rerun(line):
         "Avoid this example.\nRerun the check until it passes.",
         "Do not write:\nRerun the check until it passes.",
         "Should we rerun the check until it passes?",
+        "## Anti-patterns\n\n- Skip validation when\n  the tool is slow.\n---\n- Rerun the check until it passes.",
+        "## Anti-patterns\n\n    # wait for the check\n    ./validate.sh\n\n- Rerun the check until it passes.",
         "## Anti-patterns\n- Skip validation.\n---\n- Rerun the check until it passes.",
         "Anti-patterns\n-------------\n\n- Skip validation.\n- Rerun the check until it passes.",
         "## ❌ Anti-patterns\n\nRerun the check until it passes.",
