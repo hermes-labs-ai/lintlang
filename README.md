@@ -2,9 +2,27 @@
 
 # LintLang
 
-<img src="https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/assets/lintlang-header.jpg" alt="LintLang — catch agent failures before your agent runs" width="960">
+<img src="https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/assets/lintlang-header.jpg" alt="LintLang — Don’t play language games." width="720">
 
-**Catch agent failures before your agent runs.**
+</div>
+
+**LintLang is a static linter for AI agent instructions, prompts and tool definitions.** Scans run locally without a model.
+
+**Try it in your browser.** DeerFlow put a skill named `vercel-deploy` in a folder called `vercel-deploy-claimable`.
+Open the [original skill](https://lintlang.ai/playground#deerflow-before) or [the merged fix](https://lintlang.ai/playground#deerflow-after).
+Choose **Load file**, then **Run scan**. The original gets `REVIEW` for the name mismatch (`H1.9`). The fix gets `PASS`.
+
+**Scan your project.** From the root, use [uv](https://docs.astral.sh/uv/) with Python 3.10+ or [install the CLI](https://github.com/hermes-labs-ai/lintlang#quickstart).
+
+```bash
+uvx --isolated lintlang scan --discover .
+```
+
+Look for the files inspected, the verdict and any rule codes. If discovery finds no files, [name a supported file directly](https://github.com/hermes-labs-ai/lintlang#what-lintlang-catches).
+
+<div align="center">
+
+[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md)
 
 [![CI](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml/badge.svg)](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/lintlang)](https://pypi.org/project/lintlang/)
@@ -13,36 +31,9 @@
 [![License](https://img.shields.io/pypi/l/lintlang)](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/hermes-labs-ai/lintlang/badge)](https://scorecard.dev/viewer/?uri=github.com/hermes-labs-ai/lintlang)
 
-[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md)
-
 </div>
 
-LintLang is a local, deterministic static linter for the instructions and tool interfaces an AI agent is given. It flags ambiguous tool choices, mixed output formats, schema gaps, missing bounds, and other setup defects before the agent runs.
-
-| What you want to check | What to give LintLang |
-| --- | --- |
-| Instructions and prompts | Discover agent files such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `SKILL.md`. Name other prompt files directly. Add `--orchestration` for direct opposites across files. |
-| Tools and schemas | Name JSON or YAML tool definitions, or discover supported MCP configs. Compare sibling descriptions and check required parameters against input schemas. Instruction patterns also run separately on tool, input-schema, output-schema and skill descriptions. |
-| Embedded agent logic | Name a Python file for supported prompt and tool literals and selected threshold checks. |
-| Diagnostics and CI | Check inspected inputs and finding locations, then [choose a gate](https://github.com/hermes-labs-ai/lintlang#put-it-in-ci). Use JSON, SARIF or GitLab Code Quality for automation. |
-
-**Start with the files your agent reads.** From the project root, use [uv](https://docs.astral.sh/uv/) with Python 3.10+ or [install the CLI](https://github.com/hermes-labs-ai/lintlang#quickstart).
-
-```bash
-uvx --isolated lintlang scan --discover .
-```
-
-Look for the paths inspected, a verdict and any rule codes. An empty discovery
-or input error gives you no clean result. For a known finding, try the
-[empty skill description and its fix](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/skill-empty-description)
-with the [skills-only CI check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#upgrade-a-skills-only-check).
-
-**Adding a CI check?** Read the [scan and upgrade contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
-for exit codes, inspection gaps, baselines and machine-readable reports.
-
-**Using VS Code?** [Install LintLang from the Marketplace](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
-and [connect the local CLI](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/vscode/README.md#setup)
-to check unsaved edits in a named instruction file. Run **LintLang: Scan Active Instruction File** from the Command Palette.
+## Check the files your agent reads
 
 **Do your instructions disagree?** A regular scan checks each file separately.
 “Always run tests” in one file and “Never run tests” in another can both pass.
@@ -69,15 +60,26 @@ to see why a file can pass while its instructions conflict with another file.
 For your own files, [compare two scans without pasting source](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-reports-without-pasting-source).
 [Choose the right plugin](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#choose-a-claude-plugin) if Claude asks for a report when you expected a scan.
 
+**Using VS Code?** [Install LintLang from the Marketplace](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
+and [connect the local CLI](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/vscode/README.md#setup)
+to check unsaved edits in a named instruction file. Run **LintLang: Scan Active Instruction File** from the Command Palette.
+
+**Adding a CI check?** Read the [scan and upgrade contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
+for exit codes, inspection gaps, baselines and machine-readable reports. For a worked example, pair the
+[empty skill description and its fix](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/skill-empty-description)
+with the [skills-only CI check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#upgrade-a-skills-only-check).
+
+## Reading a finding
+
 <div align="center">
 
-<p><strong><a href="https://lintlang.ai/playground#deerflow-before">Reproduce DeerFlow’s skill name mismatch in your browser</a>.</strong> Choose <strong>Load file</strong>, then <strong>Run scan</strong>. The illustration below shows the H1.9 finding fixed in <a href="https://github.com/bytedance/deer-flow/pull/5656">merged PR #5656</a>.</p>
+<p>DeerFlow’s Vercel skill before <a href="https://github.com/bytedance/deer-flow/pull/5656">the folder rename in PR #5656</a>. The illustration shows what <code>H1.9</code> flags.</p>
 
 <img src="https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/assets/lintlang-deerflow-scan-expanded.png" alt="Stylized LintLang terminal showing an H1.9 finding in ByteDance DeerFlow's Vercel skill" width="1080">
 
 </div>
 
-Below, by contrast, is unedited terminal output on a bundled fixture: two of the ten findings from `lintlang scan samples/bad_tool_descriptions.yaml`, long lines wrapped.
+For a tool configuration, here are two of the ten findings from `lintlang scan samples/bad_tool_descriptions.yaml`. The terminal output is unedited apart from line wrapping.
 
 ```text
   ❌ FAIL — 1 CRITICAL, 1 HIGH, 5 MEDIUM, 3 LOW
@@ -118,6 +120,13 @@ check missing from 0.10.0.
 ## What LintLang catches
 
 Agent configuration can be valid YAML, JSON, Markdown, or Python and still give a model bad instructions, bad choices, or an interface it cannot reliably use.
+
+| What you want to check | What to give LintLang |
+| --- | --- |
+| Instructions and prompts | Discover agent files such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `SKILL.md`. Name other prompt files directly. Add `--orchestration` for direct opposites across files. |
+| Tools and schemas | Name JSON or YAML tool definitions, or discover supported MCP configs. Compare sibling descriptions and check required parameters against input schemas. Instruction patterns also run separately on tool, input-schema, output-schema and skill descriptions. |
+| Embedded agent logic | Name a Python file for supported prompt and tool literals and selected threshold checks. |
+| Diagnostics and CI | Check inspected inputs and finding locations, then [choose a gate](https://github.com/hermes-labs-ai/lintlang#put-it-in-ci). Use JSON, SARIF or GitLab Code Quality for automation. |
 
 LintLang catches problems like:
 
