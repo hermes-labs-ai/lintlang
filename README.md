@@ -190,6 +190,9 @@ brew install hermes-labs-ai/tap/lintlang
 lintlang scan --discover .
 ```
 
+On Arch Linux, use the [source package recipe](examples/arch/README.md)
+to build and install LintLang with pacman.
+
 The CLI writes redirected output and diagnostics in UTF-8, including on Windows with a legacy code page or a different `PYTHONIOENCODING` setting. Read captured output as UTF-8.
 
 Preview an exact single-file rewrite with `lintlang scan AGENTS.md --fix --dry-run`.
