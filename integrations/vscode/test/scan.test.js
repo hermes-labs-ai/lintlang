@@ -95,6 +95,61 @@ test("released CLI regards virtual Cursor instruction content as the active file
   assert.deepEqual(restored, { kind: "findings", findings: [] });
 });
 
+test("Claude subagent discovery uses the unsaved buffer at any depth", async (t) => {
+  const root = await workspace(t);
+  const { execFileSync } = require("node:child_process");
+  const version = execFileSync(python, [
+    "-I", "-B", "-c", "from importlib.metadata import version; print(version('lintlang'))",
+  ], { encoding: "utf8" }).trim();
+  const document = "---\nname: review\ndescription: Reviews source files.\n---\nReturn the result as JSON and Markdown.\n";
+  const helper = "# Notes\nReturn the result as JSON and Markdown.\n";
+  for (const subdir of ["", "team"]) {
+    const relative = path.join(".claude", "agents", subdir, "review.md");
+    const filename = path.join(root, relative);
+    await fs.mkdir(path.dirname(filename), { recursive: true });
+    await fs.writeFile(filename, helper);
+    const inspect = (text) => scan(python, root, filename, relative, text);
+    const changed = await inspect(document);
+    if (legacyRunnerVersions.includes(version)) {
+      assert.deepEqual(changed, { kind: "unsupported" });
+      continue;
+    }
+    assert.equal(changed.kind, "findings");
+    assert.equal(changed.findings.find((f) => f.code === "H6")?.startLine, 5);
+    if (!subdir) assert.ok(changed.findings.some((f) => f.code === "H1.8"));
+    assert.equal(await fs.readFile(filename, "utf8"), helper);
+
+    await fs.writeFile(filename, document);
+    assert.deepEqual(await inspect(helper), { kind: "unsupported" });
+    if (subdir) continue;
+    for (const replacement of ["name: ''", "name: [invalid", "other: review"]) {
+      assert.deepEqual(await inspect(document.replace("name: review", replacement)), { kind: "unsupported" });
+    }
+    assert.deepEqual(await inspect(document.replace("description:", "other:")), { kind: "unsupported" });
+    const overLimit = "timeout: 1" + ":23".repeat(100);
+    assert.deepEqual(await inspect(document.replace("name:", overLimit + "\nname:")), { kind: "input-error" });
+  }
+  assert.deepEqual(await scan(python, root, path.join(root, "review.md"), "review.md", document), { kind: "unsupported" });
+});
+
+test("protocol 1 does not require Claude discovery helpers", async (t) => {
+  const { spawnSync } = require("node:child_process");
+  const root = await workspace(t);
+  const relative = path.join(".claude", "agents", "review.md");
+  for (const helper of ["instructions._is_claude_agent_candidate", "parsers.has_claude_agent_front_matter"]) {
+    const setup = `
+from lintlang import scanner, instructions, parsers
+scanner.EDITOR_SCAN_PROTOCOL = 1
+${helper} = None
+`;
+    const child = spawnSync(python, [
+      "-I", "-B", "-X", "utf8", "-c", setup + bridge, path.join(root, relative), relative,
+    ], { cwd: root, input: "---\nname: review\ndescription: Review changes.\n---\n", encoding: "utf8", timeout: 15000 });
+    assert.equal(child.status, 4, child.stderr);
+    assert.equal(child.stdout, "");
+  }
+});
+
 test("invalid YAML is an input error and ordinary Markdown is outside discovery", async (t) => {
   const root = await workspace(t);
   assert.deepEqual(

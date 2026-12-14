@@ -20,6 +20,19 @@ def _descriptor() -> dict:
     return yaml.safe_load(DESCRIPTOR.read_text(encoding="utf-8"))
 
 
+def test_default_docker_example_preserves_megalinter_checks() -> None:
+    readme = DESCRIPTOR.with_name("README.md").read_text(encoding="utf-8")
+    configure = readme.split("## Configure\n", 1)[1].split("\n## ", 1)[0]
+    remote, local = configure.split("```yaml\n")[1:3]
+
+    # Starting an ENABLE or ENABLE_LINTERS list changes activation for other linters.
+    for block in (remote, local):
+        example = yaml.safe_load(block.split("```", 1)[0])
+        assert set(example) == {"PLUGINS"}
+        [url] = example["PLUGINS"]
+        assert url.endswith(f"/{DESCRIPTOR.relative_to(ROOT).as_posix()}")
+
+
 def test_megalinter_descriptor_contract() -> None:
     descriptor = _descriptor()
 

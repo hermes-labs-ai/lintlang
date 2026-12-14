@@ -30,6 +30,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Lefthook | Pre-commit or explicit hook run | Lefthook, Python 3.10+, and LintLang on PATH | The job checks the indexed content and blocks high and critical findings. | [Lefthook recipe](../examples/lefthook/README.md) |
 | Trunk Check | Changed-file check or full scan | Trunk and the starter configuration | Use `--all` when enforcing the severity threshold across the selected files. | [Trunk starter](../examples/trunk/README.md) |
 | Dev Containers | Explicit scan inside the container | Debian or Ubuntu dev container and the published LintLang Feature | Advisory by default; opt-in severity gate | [Dev Container setup](#dev-containers) · [DevPod workspace](../integrations/devcontainer/examples/devpod/README.md) |
+| Eclipse Enclave | Explicit scan inside a sandbox | Enclave and the opt-in LintLang feature | Optional severity gate | [Enclave setup](../integrations/enclave/lintlang/README.md) |
 | Nix | Explicit scan or recurring use from a project shell | Nix with flakes enabled | Advisory by default with an optional `--fail-on` gate | [Nix example](../examples/nix/README.md) |
 | Arch Linux package | Install from source and scan after editing instructions | Arch Linux with `base-devel` and a compatible system PyYAML | Optional `--fail-on` gate | [Arch source package](../examples/arch/README.md) |
 | Vim and Neovim with ALE | Editor lint event or `:ALELint` | ALE, the example on the runtime path, and LintLang 0.9.0 | Advisory findings from the current instruction buffer | [ALE example](../examples/ale/README.md) |
@@ -50,7 +51,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
-| DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5 and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
+| DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5 or 0.3.0-rc.2, plus LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Qwen Code | After a successful write or edit to an eligible instruction file | Trusted project extension, local Qwen Code 0.30.0 and LintLang 0.10.0 | Advisory in the current session | [Qwen Code extension](../integrations/qwen-code/README.md) |
 | QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub skill 1.0.4, and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
@@ -563,12 +564,15 @@ Use `hermes plugins disable lintlang` to turn off the hook. The implementation b
 
 ## MegaLinter
 
-The external plugin is opt-in for an existing MegaLinter installation. Add its
-descriptor and `AI_LINTLANG` to your existing configuration as shown in the
-[MegaLinter guide](../mega-linter-plugin-lintlang/README.md). The guide owns default
-filename selection, deliberate scope overrides, runtime package installation,
-and failure behavior. Its in-process tests and recorded real-container trials
-are separate evidence; neither establishes runtime agent correctness.
+With a multi-linter Docker image and default checks, append the
+[LintLang descriptor](../mega-linter-plugin-lintlang/README.md#configure) to
+`PLUGINS` in `.mega-linter.yml`. Starting a new `ENABLE_LINTERS` list can turn off
+unrelated checks. If you already restrict the run with `ENABLE` or
+`ENABLE_LINTERS`, include `AI_LINTLANG` as needed and preserve inherited entries.
+Verify that the previous checks still run alongside LintLang.
+
+The [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) covers file
+selection, runtime installation, failure behavior and an isolated native trial.
 
 ## Public ecosystem references
 

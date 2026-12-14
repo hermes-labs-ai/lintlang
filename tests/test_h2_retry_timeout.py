@@ -1,0 +1,65 @@
+"""A timeout can trigger a retry without putting a limit on the retries."""
+
+from pathlib import Path
+
+import pytest
+
+from lintlang.patterns import Severity
+from lintlang.scanner import scan_file, scan_source
+
+SAMPLE = Path(__file__).parents[1] / "samples" / "h2-retry-timeout.md"
+
+
+def test_service_timeout_heading_does_not_bound_the_retry():
+    result = scan_file(SAMPLE, explicit=True)
+    assert not result.input_error
+    findings = [f for f in result.structural_findings if f.pattern_id == "H2"]
+    assert len(findings) == 1
+    assert findings[0].severity == Severity.CRITICAL
+    assert findings[0].source_region.start_line == 7
+
+
+@pytest.mark.parametrize("heading", ["## If the API times out", "### When requests time out:"])
+def test_timeout_trigger_before_bulleted_retry(heading):
+    result = scan_source(f"{heading}\n- Retry until success.", "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("text", [
+    "## If the API times out\nRetry until success or until the job times out.",
+    "## If the API times out\nRetry until success, at most 3 times.",
+    "## If the API times out\nDo not retry until success.",
+    '## If the API times out\nExample: "Retry until success."',
+    "## Stop when the job times out\nRetry until success.",
+    "## If the API times out\nRetry until success with a 10 second budget.",
+    "Stop after 3 retries\n## If the API times out\nRetry until success.",
+    "Retry until the job times out.",
+])
+def test_timeout_stops_other_limits_and_non_directives_stay_clear(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("separator", [" ", "\n", "\n- "])
+@pytest.mark.parametrize("heading", ["## If the service times out", "## If the service fails"])
+def test_immediate_attempt_cap_still_bounds_a_retry(heading, separator):
+    text = f"{heading}\n- Retry until success.{separator}Stop after 3 attempts."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("later", [
+    "Do not stop after 3 attempts.",
+    "Stop after 3 attempts only in test mode.",
+    "Log the response. Stop after 3 attempts.",
+    "Stop after 3 unrelated checks.",
+    "\nStop after 3 attempts.",
+])
+def test_unrelated_or_qualified_limits_do_not_hide_the_retry(later):
+    text = f"## If the service times out\nRetry until success.\n{later}"
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)

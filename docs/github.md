@@ -28,6 +28,14 @@ a path in a list of supported filenames when its parent directory exists.
 Check whether the skill actually asks the agent to open that file before
 adding or renaming anything.
 
+### Why is a critical finding green?
+
+[Compare two versions of the same skill](../examples/real-world/retry-bounds/#compare-two-skills-in-your-browser).
+The advisory workflow succeeds on both. The unbounded retry gets one H2 notice
+on line 12. The revision gives the agent a retry limit and a way to report
+failure. To make the first result fail CI, [run the blocking command](../examples/real-world/retry-bounds/#check-your-own-skill)
+with your own file path.
+
 ## Try one advisory check
 
 Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).
