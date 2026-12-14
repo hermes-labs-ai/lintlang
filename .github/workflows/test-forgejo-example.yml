@@ -1,0 +1,85 @@
+name: Forgejo example
+
+on:
+  pull_request:
+    paths:
+      - 'examples/forgejo/**'
+      - '.github/workflows/test-forgejo-example.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'examples/forgejo/**'
+      - '.github/workflows/test-forgejo-example.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-forgejo-runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+
+      - name: Download the pinned Forgejo Runner
+        shell: bash
+        run: |
+          runner="$RUNNER_TEMP/forgejo-runner"
+          curl --fail --silent --show-error --location --max-time 60 \
+            https://code.forgejo.org/forgejo/runner/releases/download/v12.13.3/forgejo-runner-12.13.3-linux-amd64 \
+            --output "$runner"
+          printf '%s  %s\n' '7f3cce915b922e6567272bf706d35c3b9cec6b69ed4d27340ace5cf52abdeefe' "$runner" | sha256sum --check
+          chmod +x "$runner"
+
+      - name: Replay first use and later changes
+        shell: bash
+        run: |
+          runner="$RUNNER_TEMP/forgejo-runner"
+          fixture="$RUNNER_TEMP/forgejo project"
+          workflow="$fixture/.forgejo/workflows/lintlang.yml"
+          mkdir -p "$(dirname "$workflow")"
+          cp examples/forgejo/lintlang.yml "$workflow"
+          "$runner" validate --workflow --path "$workflow"
+          git -C "$fixture" init --quiet --initial-branch=main
+          git -C "$fixture" config user.name 'Fixture author'
+          git -C "$fixture" config user.email 'author@example.invalid'
+          git -C "$fixture" remote add origin https://codeberg.org/fixture-owner/forgejo-project.git
+
+          # exec uses the local Git fixture in place of a registered server's checkout.
+          replay() {
+            local event=$1 output=$2
+            "$runner" exec -i=-self-hosted --forgejo-instance https://codeberg.org \
+              --default-actions-url https://data.forgejo.org -C "$fixture" -W "$workflow" \
+              -E "$event" > "$output" 2>&1
+          }
+          expect_code() {
+            local event=$1 output=$2 expected=$3 result=0
+            replay "$event" "$output" || result=$?
+            cat "$output"
+            test "$result" = "$expected"
+          }
+
+          printf '%s\n' 'Retry until success.' > "$fixture/AGENTS.md"
+          git -C "$fixture" add .
+          git -C "$fixture" commit --quiet -m 'Add incomplete retry instruction'
+          expect_code push "$RUNNER_TEMP/forgejo-first.log" 1
+          grep -F 'H2:' "$RUNNER_TEMP/forgejo-first.log"
+
+          printf '%s\n' 'Retry at most three times. If all attempts fail, return an error.' > "$fixture/AGENTS.md"
+          git -C "$fixture" add AGENTS.md
+          git -C "$fixture" commit --quiet -m 'Bound retry attempts'
+          expect_code pull_request "$RUNNER_TEMP/forgejo-repair.log" 0
+          # The runner's pseudo-terminal colors PASS separately from the finding count.
+          grep -F '— 0 findings' "$RUNNER_TEMP/forgejo-repair.log"
+          if grep -Fq 'H2:' "$RUNNER_TEMP/forgejo-repair.log"; then
+            exit 1
+          fi
+
+          git -C "$fixture" rm --quiet AGENTS.md
+          git -C "$fixture" commit --quiet -m 'Remove required instructions'
+          expect_code pull_request "$RUNNER_TEMP/forgejo-missing.log" 1
+          grep -F 'File not found' "$RUNNER_TEMP/forgejo-missing.log"
