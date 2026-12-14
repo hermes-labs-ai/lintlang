@@ -1,6 +1,6 @@
 ---
 name: lintlang
-description: Lint AI agent instruction files (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md), tool definitions, system prompts, and agent configs with the deterministic LintLang CLI. Use when writing, editing, or reviewing agent instructions to catch ambiguous tool descriptions, missing stop conditions, schema/description mismatches, mixed output formats, or prompts embedded in Python before they reach runtime. Zero-LLM static analysis; no model calls and no network calls during a scan.
+description: Check whether AGENTS.md, CLAUDE.md, or GEMINI.md disagree. Use when asked to compare agent instructions for conflicts, review SKILL.md for unbounded retries or missing stop conditions, or lint system prompts, prompts embedded in Python, agent configs, and MCP tool definitions for ambiguous descriptions, mixed output formats, or schema mismatches. LintLang runs deterministic static checks locally. Skip file inventories and runtime evaluations.
 version: 1.0.0
 license: Apache-2.0
 compatibility: Requires Python 3.10+ and lintlang 0.10.0 on PATH or uvx to fetch that release. Scans run fully offline once the release is present.
@@ -71,9 +71,11 @@ directory names such as `.git`, `node_modules`, `.venv`, and `build`, plus
 `*.egg-info` directories. Use the [directory rules](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/src/lintlang/scanner.py) in `NON_PROMPT_DIRS`
 along with `.lintlangignore` and any `--exclude` rules. Report unreadable
 subtrees and symlinked paths as outside verified coverage.
+Check which files exist in this checkout. These are possible discovery
+targets. A repository can omit any of them.
 Discovery recognizes `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
-`agent.yaml` / `.yml` / `.json`, `.mcp.json` / `mcp.json`,
-`.github/copilot-instructions.md`, `*.instructions.md` under
+`agent.yaml` / `.yml` / `.json` and `.mcp.json` / `mcp.json`.
+Other examples include `.github/copilot-instructions.md`, `*.instructions.md` under
 `.github/instructions/`, `*.mdc` (Cursor rules), `.windsurfrules` and Markdown
 files ending in `.md` under `.kiro/steering/`. Include `.md` files recursively
 under `.claude/agents/` when their opening YAML front matter declares a
@@ -114,6 +116,30 @@ The JSON array normally contains one object per file with `file`, `verdict`,
 multiple paths, for example when every input was skipped. Report that as a
 coverage failure for the affected inputs. Each finding carries `code` like
 `H1.1`, `severity`, `location`, `description`, and a fix `suggestion`.
+
+### Check for conflicting instructions across files
+
+The default scan reads each file on its own, so two files that contradict each
+other can both return `PASS`. When the user asks whether instruction files
+conflict or disagree, add `--orchestration`. Include all files that govern the
+same task in one run, by name or through `--discover`. Run independent pairs
+or control examples separately so a rule in one group cannot conflict with a
+rule in another:
+
+```bash
+uvx --from lintlang==0.10.0 lintlang scan --format json --orchestration -- 'path/to/AGENTS.md' 'path/to/CLAUDE.md'
+```
+
+A conflict is reported as `O1` (`MEDIUM`). It is listed under only one of the
+files, and its `location` names both lines.
+
+`O1` is narrow. It compares instruction lines in Markdown and text files: a line
+starting with `always`, `must`, `should`, `shall` or `do` against one starting
+with `never`, `do not`, `don't`, `must not`, `should not` or `shall not`, where
+the rest of the line states the same action in the same words. It does not
+detect paraphrases, and it cannot read standard input. Report a run without `O1`
+as "no direct opposite found", not as proof that the files agree. Before calling
+a finding a real conflict, check that both lines apply in the same scope.
 
 ## Read the verdict before anything else
 

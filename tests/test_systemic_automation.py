@@ -258,21 +258,44 @@ def test_version_sync_checks_the_tag_specific_release_notes(tmp_path):
     )
 
 
-def test_version_sync_refreshes_the_sparse_install_skill(tmp_path):
+def test_portable_skill_installs_match_even_when_a_bundle_wins_discovery():
+    primary = (REPO_ROOT / "skills/lintlang/SKILL.md").read_bytes()
+    sync = load_sync_script()
+    discovered = {
+        path.relative_to(REPO_ROOT)
+        for root in (".agents", "integrations")
+        for path in (REPO_ROOT / root).rglob("lintlang/SKILL.md")
+    }
+    assert discovered == sync.SKILL_COPIES
+    for copy in discovered:
+        assert (REPO_ROOT / copy).read_bytes() == primary, copy
+
+
+def test_version_sync_refreshes_sparse_and_bundled_skills(tmp_path):
     sync = load_sync_script()
     primary = tmp_path / sync.PORTABLE_SKILL
-    compatibility = tmp_path / sync.COMPATIBILITY_SKILL
+    copies = [
+        tmp_path / ".agents/skills/lintlang/SKILL.md",
+        tmp_path / "integrations/deepseek-harness/skills/lintlang/SKILL.md",
+    ]
     primary.parent.mkdir(parents=True)
-    compatibility.parent.mkdir(parents=True)
-    primary.write_text("Use `uvx --from lintlang==0.9.0`.\n", encoding="utf-8")
-    compatibility.write_text("Outdated install instructions.\n", encoding="utf-8")
+    primary.write_text(
+        "Use `uvx --from lintlang==0.9.0`. See hermes-labs-ai/lintlang/blob/v0.9.0/src/lintlang/scanner.py.\n",
+        encoding="utf-8",
+    )
+    for copy in copies:
+        copy.parent.mkdir(parents=True)
+        copy.write_text("Outdated install instructions.\n", encoding="utf-8")
     arguments = ["--version", "0.10.0", "--root", str(tmp_path)]
 
     assert sync.main([*arguments, "--check"]) == 1
-    assert compatibility.read_text(encoding="utf-8") == "Outdated install instructions.\n"
+    for copy in copies:
+        assert copy.read_text(encoding="utf-8") == "Outdated install instructions.\n"
     assert sync.main(arguments) == 0
-    assert primary.read_text(encoding="utf-8") == "Use `uvx --from lintlang==0.10.0`.\n"
-    assert compatibility.read_bytes() == primary.read_bytes()
+    assert "lintlang==0.10.0" in primary.read_text(encoding="utf-8")
+    assert "/blob/v0.10.0/" in primary.read_text(encoding="utf-8")
+    for copy in copies:
+        assert copy.read_bytes() == primary.read_bytes()
     assert sync.main([*arguments, "--check"]) == 0
 
 
