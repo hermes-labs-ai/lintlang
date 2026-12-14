@@ -951,11 +951,13 @@ class TestRepositoryDiscovery:
         plain = Path(".github/agents/planner.md")
         nested = Path(".github/agents/reviews/team/reviewer.agent.md")
         unrelated = Path(".github/archive/reviewer.agent.md")
+        hidden = Path(".github/agents/reviews/.scratch/reviewer.agent.md")
         profile = "---\ndescription: Use when the user requests a change review.\n---\n"
         for path, body in (
             (plain, "Report findings once.\n"),
             (nested, "Retry until success.\n"),
             (unrelated, "Retry until success.\n"),
+            (hidden, "Retry until success.\n"),
         ):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(profile + body, encoding="utf-8")

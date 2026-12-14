@@ -261,6 +261,7 @@ against the paths where those rules apply.
 Keep project profiles in `.github/agents/`. Copilot CLI loads `.agent.md`
 and `.md` files there, including subdirectories. Each profile has a
 description and instructions for the agent. A display name is optional.
+Copilot CLI skips dot-prefixed files and folders inside that directory.
 [GitHub Copilot project agents](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli)
 
 With LintLang 0.10.0, name the profile to check its instructions. For example,
@@ -282,7 +283,7 @@ repos:
     hooks:
       - id: lintlang
         name: Lint Copilot project agents
-        files: '^(?:[^/]+/)*\.github/agents/(?:[^/]+/)*[^/]+\.md\Z'
+        files: '^(?:[^/]+/)*\.github/agents/(?:[^/.][^/]*/)*[^/.][^/]*\.md\Z'
         args: [--fail-on, fail]
 ```
 

@@ -97,6 +97,8 @@ UNRECOGNIZED_PATHS = [
     ".github/instructions/.instructions.md",
     ".github/agents/reviewer.MD",
     ".github/agents/reviewer.md.bak",
+    ".github/agents/.reviewer.agent.md",
+    ".github/agents/team/.scratch/reviewer.agent.md",
     ".github/agent-backups/reviewer.agent.md",
     ".kiro/specs/review.md",
     ".kiro/Steering/review.md",

@@ -456,9 +456,11 @@ def is_copilot_agent_path(path: Path) -> bool:
     """Recognize project agent profiles used by GitHub Copilot."""
     if path.suffix != ".md":
         return False
-    parents = Path(os.path.normpath(path)).parts[:-1]
+    parts = Path(os.path.normpath(path)).parts
     return any(
-        parents[index : index + 2] == (".github", "agents") for index in range(len(parents) - 1)
+        parts[index : index + 2] == (".github", "agents")
+        and not any(part.startswith(".") for part in parts[index + 2 :])
+        for index in range(len(parts) - 2)
     )
 
 

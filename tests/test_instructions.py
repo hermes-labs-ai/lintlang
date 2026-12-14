@@ -105,6 +105,8 @@ class TestIsRecognizedInstructionPath:
             ".github/workflows/lintlang.yml",
             ".github/agents/reviewer.MD",
             ".github/agents/reviewer.md.bak",
+            ".github/agents/.reviewer.agent.md",
+            ".github/agents/team/.scratch/reviewer.agent.md",
             ".github/agents/../../docs/overview.md",
             ".github/instructions/notes.txt",
             "integrations/opencode/lintlang.js",
