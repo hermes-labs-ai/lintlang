@@ -1,0 +1,33 @@
+node {
+    checkout scm
+    stage('Lint agent instructions') {
+        def status = sh(returnStatus: true, script: '''
+            set -eu
+            rm -f lintlang.sarif
+            report=$(mktemp ./lintlang.XXXXXX)
+            trap 'rm -f "$report"' EXIT
+            scan_status=0
+            uvx --isolated lintlang@0.10.0 scan --discover . --format sarif --fail-on review > "$report" || scan_status=$?
+            if [ -s "$report" ]; then
+                mv "$report" lintlang.sarif
+            fi
+            exit "$scan_status"
+        ''')
+        def reportExists = fileExists('lintlang.sarif')
+        if (reportExists) {
+            archiveArtifacts artifacts: 'lintlang.sarif'
+            recordIssues(
+                tools: [sarif(pattern: 'lintlang.sarif', id: 'lintlang', name: 'LintLang')],
+                skipBlames: true,
+                skipPublishingChecks: true,
+                failOnError: true
+            )
+        }
+        if (status != 0) {
+            error("LintLang exited ${status}. Check the scan log and the SARIF artifact when present.")
+        }
+        if (!reportExists) {
+            error('LintLang did not produce a SARIF report.')
+        }
+    }
+}
