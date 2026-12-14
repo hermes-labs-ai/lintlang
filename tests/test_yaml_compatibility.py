@@ -40,6 +40,45 @@ def test_skill_metadata_merge():
     assert config.skill.description == "Read contact records."
 
 
+@pytest.mark.parametrize(
+    ("front_matter", "line", "column"),
+    [
+        ('name: sample\ndescription: First\n"description": Second', 4, 1),
+        ("name: sample\nmetadata:\n  - owner: first\n    owner: second", 5, 5),
+        ("metadata:\n  &owner owner: first\n  *owner: second", 4, 3),
+        ("a: &a {owner: first}\nb: &b {owner: second}\n<<: *a\n<<: *b", 5, 1),
+    ],
+)
+def test_skill_front_matter_rejects_duplicate_authored_keys(front_matter, line, column):
+    with pytest.raises(ValueError, match=rf"Duplicate YAML key in SKILL\.md front matter at line {line}, column {column}$"):
+        parse_source(f"---\n{front_matter}\n---\nReturn JSON.\n", "sample/SKILL.md")
+
+
+def test_skill_front_matter_preserves_merge_overrides_and_reused_aliases():
+    config = parse_source(
+        "---\nname: sample\n"
+        "a: &a {description: First}\n"
+        "b: &b {description: Second}\n"
+        "combined: &combined {<<: [*a, *b, *a], description: Local}\n"
+        "<<: [*combined, *a, *combined]\n"
+        "description: Selected\n"
+        '"<<": Literal\n'
+        "---\nReturn JSON.\n",
+        "sample/SKILL.md",
+    )
+    assert config.skill.description == "Selected"
+    assert config.system_prompt == "Return JSON."
+
+
+def test_duplicate_key_check_stays_in_skill_front_matter():
+    assert parse_source("system_prompt: First\nsystem_prompt: Second", "agent.yaml").system_prompt == "Second"
+    document = "---\nname: sample\ndescription: First\ndescription: Second\n---\nReturn JSON.\n"
+    assert parse_source(document, "docs/README.md").system_prompt == "Return JSON."
+    assert parse_source(document, ".claude/agents/sample.md").skill.description == "Second"
+    body = "description: First\ndescription: Second"
+    assert parse_source(body, "sample/SKILL.md").system_prompt == body
+
+
 @pytest.mark.parametrize("invalid", ["1", "[1]", "[{valid: 1}, []]"])
 def test_merge_member_requires_mapping(invalid):
     with pytest.raises(yaml.constructor.ConstructorError):

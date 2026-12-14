@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Hashable, Iterator
 from datetime import date, datetime
 from pathlib import Path
 
@@ -238,6 +238,43 @@ class _BoundedSafeLoader(yaml.SafeLoader):
 _BoundedSafeLoader.add_constructor("tag:yaml.org,2002:int", _BoundedSafeLoader.construct_yaml_int)
 
 
+class _SkillFrontMatterLoader(_BoundedSafeLoader):
+    """Check each authored skill mapping before merging inherited defaults."""
+
+    def __init__(self, stream: str):
+        super().__init__(stream)
+        self._key_marks: dict[yaml.MappingNode, list[yaml.Mark]] = {}
+        self._checked_mappings: set[yaml.MappingNode] = set()
+
+    def compose_node(self, parent: yaml.Node | None, index: yaml.Node | int | None) -> yaml.Node:
+        if isinstance(parent, yaml.MappingNode) and index is None:
+            # An alias node carries its definition's mark, so retain each key occurrence.
+            self._key_marks.setdefault(parent, []).append(self.peek_event().start_mark)
+        return super().compose_node(parent, index)
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        # Merges can revisit an alias whose inherited keys have already been flattened.
+        if node not in self._checked_mappings:
+            self._checked_mappings.add(node)
+            seen: set[Hashable] = set()
+            merge_key = object()
+            for (key_node, _), mark in zip(node.value, self._key_marks.get(node, ()), strict=True):
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    key = merge_key
+                elif key_node.tag == "tag:yaml.org,2002:value":
+                    key = key_node.value
+                else:
+                    key = self.construct_object(key_node)
+                if not isinstance(key, Hashable):
+                    continue  # SafeLoader reports invalid mapping keys.
+                if key in seen:
+                    raise ValueError(
+                        f"Duplicate YAML key in SKILL.md front matter at line {mark.line + 2}, column {mark.column + 1}"
+                    )
+                seen.add(key)
+        super().flatten_mapping(node)
+
+
 class _TolerantLoader(_BoundedSafeLoader):
     """SafeLoader that reads application tags (`!!python/name:...`, `!Ref`, `!ENV`)
     as plain data instead of failing. Nothing is constructed or executed."""
@@ -435,7 +472,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     Markdown instruction documents (AGENTS.md, CLAUDE.md, a SKILL.md body) are
     distinct from Markdown that explicitly presents itself as a chat prompt.
     Chat-prompt shape checks apply only when the content supplies that evidence.
-    A closed YAML front matter block in SKILL.md must parse successfully.
+    A closed YAML front matter block in SKILL.md must parse successfully
+    and have unique keys in each authored mapping.
 
     YAML front matter carrying ``name`` / ``description`` on a selection
     definition path is the selection-time metadata of a skill or sub-agent. It is read as such and kept out of the
@@ -452,8 +490,9 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
 
     match = _FRONT_MATTER.match(text)
     if match:
+        loader = _SkillFrontMatterLoader if path.name == "SKILL.md" else _BoundedSafeLoader
         try:
-            meta = yaml.load(match.group(1), Loader=_BoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
+            meta = yaml.load(match.group(1), Loader=loader)  # noqa: S506 - SafeLoader subclass
         except yaml.YAMLError as error:
             if path.name == "SKILL.md":
                 message = "Invalid YAML front matter in SKILL.md"
