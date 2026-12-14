@@ -467,7 +467,7 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 
 
 def _excluded_rerun_context(line: str) -> bool:
-    title = line.lstrip("# ").rstrip(" .:!?")
+    title = line.strip().lstrip("# \t").rstrip(" .:!?")
     return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.search(title))
 
 

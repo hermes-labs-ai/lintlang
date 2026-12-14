@@ -109,3 +109,13 @@ def test_rerun_after_prohibited_section():
     prompt = f"## Avoid\n- {line}\n## Procedure\n- {line}"
     findings = detect_h2(AgentConfig(system_prompt=prompt))
     assert [f.offset for f in findings] == [prompt.rindex("Rerun")]
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+@pytest.mark.parametrize("heading", ["Don’t", "Do not", "Never do this"])
+def test_prohibited_bullets_preserve_live_line(heading, eol):
+    step = "- Rerun the check until it passes."
+    body = eol.join([f"## {heading}", "- Check the draft.", step, "## Live", step])
+    result = scan_source(body, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [5]
