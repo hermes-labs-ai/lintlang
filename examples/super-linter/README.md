@@ -36,10 +36,10 @@ Replace the file with the
 and push again. The LintLang check passes. Installing the pinned hook can
 download its Git repository and Python dependencies on the first run.
 
-In a changed-file workflow, keep full checkout history (`fetch-depth: 0`).
-Super-Linter 9.0.0 gives pre-commit the before and after Git refs when it can
-resolve both. The hook selects changed agent-instruction files from those
-refs. With `VALIDATE_ALL_CODEBASE: "true"`, pre-commit checks all tracked files
+In a changed-file GitHub Actions workflow, keep full checkout history
+(`fetch-depth: 0`). Super-Linter 9.0.0 gives pre-commit the pull request merge
+base and head refs. The hook selects changed agent-instruction files from
+those refs. With `VALIDATE_ALL_CODEBASE: "true"`, pre-commit checks all tracked files
 that match its hooks. Changing only the hook configuration can produce a
 skip in a changed-file run. Include a matching test file to verify the
 installation.
@@ -52,7 +52,10 @@ From the repository root, run this with pre-commit installed:
 pre-commit run lintlang --config .github/linters/.pre-commit-config.yaml --files skills/release-notes-drafter/SKILL.md
 ```
 
-Change that config path if your workflow uses another location. A skipped
+Change that config path if your workflow uses another location. Super-Linter
+9.0.0 can check all matching files in its local Docker mode even when the
+GitHub Actions job selects changed files. Use pre-commit with explicit
+`--from-ref` and `--to-ref` values to reproduce that range locally. A skipped
 hook means its file selector found no matching input. Super-Linter's global
 file filters do not set the pre-commit hook's file scope. Narrow it with the
 hook's `files` or `exclude` settings. In a project using pre-commit locally,

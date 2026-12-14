@@ -25,6 +25,7 @@ jobs:
           image=ghcr.io/super-linter/super-linter:v9.0.0@sha256:496fe2e10c487771d42eede90cacfc767324db5ac9ddc9f3b2f490afa0a1db73
           fixture="$RUNNER_TEMP/super-linter-consumer"
           cache="$RUNNER_TEMP/super-linter-pre-commit"
+          event_file="$RUNNER_TEMP/super-linter-pull-request.json"
           skill=skills/release-notes-drafter/SKILL.md
           samples="$GITHUB_WORKSPACE/examples/real-world/skill-empty-description/fixtures"
           mkdir -p "$fixture/.github/linters" "$fixture/$(dirname "$skill")" "$cache"
@@ -40,13 +41,22 @@ jobs:
 
           run_linter() {
             local whole_tree="$1" expected_status="$2" logfile="$3"
-            local status=0
+            local status=0 fixture_head
+            fixture_head=$(git rev-parse HEAD)
+            # Exercise the released Action's PR event path, including its merge base.
+            jq -n --arg head "$fixture_head" \
+              '{number: 1, repository: {default_branch: "main"}, pull_request: {head: {sha: $head}}}' \
+              > "$event_file"
             docker run --rm \
-              -e RUN_LOCAL=true -e DEFAULT_BRANCH=main \
+              -e GITHUB_EVENT_NAME=pull_request -e GITHUB_EVENT_PATH=/tmp/fixture-event.json \
+              -e GITHUB_WORKSPACE=/tmp/lint -e "GITHUB_SHA=$fixture_head" \
+              -e MULTI_STATUS=false -e ENABLE_GITHUB_ACTIONS_STEP_SUMMARY=false \
+              -e ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT=false \
               -e "VALIDATE_ALL_CODEBASE=$whole_tree" \
               -e VALIDATE_PRE_COMMIT=true -e VALIDATE_MARKDOWN=true \
               -e PRE_COMMIT_HOME=/tmp/lintlang-pre-commit-cache \
               -v "$fixture:/tmp/lint" -v "$cache:/tmp/lintlang-pre-commit-cache" \
+              -v "$event_file:/tmp/fixture-event.json:ro" \
               "$image" > "$logfile" 2>&1 || status=$?
             cat "$logfile"
             printf 'Super-Linter exit %s (expected %s)\n' "$status" "$expected_status"
