@@ -37,8 +37,10 @@ LintLang 是一个本地运行、结果确定的静态检查工具，检查对�
 不安装，直接运行一次：
 
 ```bash
-uvx lintlang scan --discover .
+uvx --isolated lintlang scan --discover .
 ```
+
+`--isolated` 使用独立环境运行检查，即使已通过 `uv tool install` 安装 LintLang。首次运行可能需要下载依赖。
 
 用 pip 安装：
 
@@ -56,12 +58,12 @@ lintlang scan --discover .
 
 ## 第一次运行
 
-在项目目录下运行 `uvx lintlang scan --discover .`，查找常见位置中受支持的指令、技能和 MCP 配置。要扩大目录扫描范围，请运行 `uvx lintlang scan .`。也可以直接指定文件：
+在项目目录下运行 `uvx --isolated lintlang scan --discover .`，查找常见位置中受支持的指令、技能和 MCP 配置。要扩大目录扫描范围，请运行 `uvx --isolated lintlang scan .`。也可以直接指定文件：
 
 ```bash
-uvx lintlang scan AGENTS.md
-uvx lintlang scan SKILL.md
-uvx lintlang scan agent.yaml
+uvx --isolated lintlang scan AGENTS.md
+uvx --isolated lintlang scan SKILL.md
+uvx --isolated lintlang scan agent.yaml
 ```
 
 如何解读结果：

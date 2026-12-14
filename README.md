@@ -283,7 +283,7 @@ with the published 0.10.0 CLI. Replace `agents` and `skills` with your own
 directories.
 
 ```bash
-uvx --from lintlang==0.10.0 \
+uvx --from lintlang==0.10.0 --isolated \
   lintlang scan agents skills \
   --exclude "**/fixtures/**" \
   --min-severity high \
