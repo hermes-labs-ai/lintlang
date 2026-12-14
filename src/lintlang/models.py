@@ -77,8 +77,8 @@ class Finding:
 class SkillMeta:
     """``name`` / ``description`` front matter of a skill or sub-agent file.
 
-    The description is what a model reads when deciding whether to load the
-    skill, so it is a selection-time tool description in everything but name."""
+    For automatic invocation, the description helps a model select the skill.
+    Manual skills still need a description for people and portable tooling."""
 
     name: str
     description: str
@@ -134,6 +134,7 @@ class AgentConfig:
         self.rule_description: SkillMeta | None = None
         self.project_cursor_rule = False
         self.copilot_agent = False
+        self.manual_skill_invocation = False
         # This rule's body always loads. Its description is outside selection.
         self.rule_always_applies = False
         self.prompt_segments: list[tuple[int, int, str]] = []

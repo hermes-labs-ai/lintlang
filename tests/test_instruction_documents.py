@@ -546,3 +546,52 @@ def test_skill_consistency_reminder_after_explicit_heading_rules_is_not_flagged(
     assert len(results) == 1
     assert results[0]["ruleId"] == "H5"
     assert results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "unscoped/SKILL.md"
+
+
+@pytest.mark.parametrize("flag", ["true", "True", "TRUE"])
+def test_manual_skill_skips_automatic_trigger_advice(flag):
+    fixture = Path(__file__).parents[1] / "samples/fixtures/frontmatter-boundary/manual-report/SKILL.md"
+    text = fixture.read_text(encoding="utf-8")
+    assert not scan_source(text.replace(": true", f": {flag}"), fixture).structural_findings
+    automatic = text.replace("disable-model-invocation: true", "disable-model-invocation: false")
+    assert [f.code for f in scan_source(automatic, fixture).structural_findings] == ["H1.8"]
+
+
+@pytest.mark.parametrize("flag", [
+    "disable-model-invocation: false",
+    'disable-model-invocation: "true"',
+    "disable-model-invocation: on",
+    "disable-model-invocation: yes",
+    "disable-model-invocation: 1",
+    "user-invocable: false",
+    "metadata:\n  disable-model-invocation: true",
+    "metadata: &flag true\ndisable-model-invocation: *flag",
+    "metadata: &field disable-model-invocation\n*field: true",
+    "<<: {disable-model-invocation: true}",
+])
+def test_uncertain_or_unrelated_flag_keeps_trigger_check(flag):
+    text = f"---\ndescription: Writes a status summary from a template.\n{flag}\n---\nBody."
+    assert "H1.8" in {f.code for f in scan_source(text, "SKILL.md").structural_findings}
+
+
+@pytest.mark.parametrize("path", [
+    ".claude/agents/reviewer.md",
+    ".github/agents/reviewer.agent.md",
+    ".cursor/rules/reviewer.mdc",
+])
+def test_manual_skill_flag_does_not_exempt_other_formats(path):
+    text = "---\ndescription: Writes a status summary from a template.\ndisable-model-invocation: true\n---\nBody."
+    assert "H1.8" in {f.code for f in scan_source(text, path).structural_findings}
+
+
+@pytest.mark.parametrize(("description", "code"), [("", "H1.1"), ("Brief", "H1.2"), ("x" * 1025, "H1.7")])
+def test_manual_skill_keeps_description_name_and_body_checks(description, code):
+    text = (
+        f"---\nname: other\ndescription: {description}\ndisable-model-invocation: true  # manual\n---\n"
+        "If the build fails, keep trying until it works.\n"
+    )
+    found = {f.code: f for f in scan_source(text, "summary/SKILL.md").structural_findings}
+    assert {code, "H1.9", "H2"} <= found.keys()
+    assert "H1.8" not in found
+    assert "trigger" not in found[code].suggestion
+    assert "model" not in found[code].description
