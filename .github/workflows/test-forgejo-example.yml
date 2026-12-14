@@ -74,7 +74,8 @@ jobs:
           git -C "$fixture" commit --quiet -m 'Bound retry attempts'
           replay pull_request "$RUNNER_TEMP/forgejo-repair.log"
           cat "$RUNNER_TEMP/forgejo-repair.log"
-          grep -F 'PASS — 0 findings' "$RUNNER_TEMP/forgejo-repair.log"
+          # The runner's pseudo-terminal colors PASS separately from the finding count.
+          grep -F '— 0 findings' "$RUNNER_TEMP/forgejo-repair.log"
           if grep -Fq 'H2:' "$RUNNER_TEMP/forgejo-repair.log"; then
             exit 1
           fi

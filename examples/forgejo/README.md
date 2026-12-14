@@ -9,7 +9,8 @@ action URL so it resolves to the same source on different Forgejo instances.
 1. Copy [lintlang.yml](lintlang.yml) to `.forgejo/workflows/lintlang.yml` in
    your repository. If you already check out the project in a job, copy the
    scan step into that job after checkout.
-2. Replace the `docker` runner label with the label for your isolated runner.
+2. Replace the `docker` runner label with the label for your isolated Linux or
+   macOS runner.
    The job needs Git, Node.js 24 for checkout, Bash, and Python 3.10 or newer
    with `venv`. The install step needs access to a Python package index.
 3. Name the instruction file your project uses in the final command and
