@@ -470,7 +470,14 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
 
 
 def _excluded_rerun_context(line: str) -> bool:
-    title = re.sub(r"^[\W_]+|[\W_]+$", "", line)
+    # Trim only the edges. Searching for a trailing run can repeatedly
+    # rescan an interior divider when prose follows it.
+    left, right = 0, len(line)
+    while left < right and not line[left].isalnum():
+        left += 1
+    while right > left and not line[right - 1].isalnum():
+        right -= 1
+    title = line[left:right]
     title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+[\W_]*", "", title)
     return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.fullmatch(title))
 
@@ -489,7 +496,8 @@ def _rerun_instructions(text: str) -> str:
             continue
         heading = re.match(r"^[ \t]*(#{1,6})[ \t]+(.+)", line)
         level = len(heading[1]) if heading else None
-        if not level and index + 1 < len(lines) and re.fullmatch(r"=+|-+", lines[index + 1].strip()):
+        if (not level and not _MD_LIST_ITEM_MARKER.match(line)
+                and index + 1 < len(lines) and re.fullmatch(r"=+|-+", lines[index + 1].strip())):
             level = 1 if "=" in lines[index + 1] else 2
         if level:
             excluded_list = False
@@ -529,6 +537,7 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     wrapped = (
         previous and text.count("\n", prev_end, start) < 2 and not previous.endswith((".", "!", "?"))
         and not previous.startswith("#") and not _FENCE.match(previous) and not new_item
+        and not re.fullmatch(r"=+|-+", previous)
     )
     if _excluded_rerun_context(previous) or (not procedure and (previous.endswith(":") or wrapped)):
         return False
