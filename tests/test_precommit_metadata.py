@@ -82,6 +82,7 @@ UNRECOGNIZED_PATHS = [
     "agents.md",
     "AGENTS.txt",
     "AGENTS.override.md.bak",
+    "AGENTS.override.md\n",
     "agents.override.md",
     ".github/instructions/foo.txt",
     # HARD NEGATIVE: the layout's documented spelling is `*.instructions.md`;
