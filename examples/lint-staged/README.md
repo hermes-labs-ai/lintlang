@@ -15,7 +15,7 @@ plus GitHub Copilot instructions under the root `.github` directory.
    lintlang --version
    ```
 
-2. Copy the entry from [the example configuration](.lintstagedrc.json)
+2. Copy both entries from [the example configuration](.lintstagedrc.json)
    into your existing lint-staged configuration. For a project with no
    existing configuration, put the file at the repository root.
 3. Run the project's lint-staged command to try the configuration. The
@@ -66,4 +66,4 @@ The example blocks `REVIEW`, `FAIL`, and input errors. Change `review` to
 `--fail-on review` and use `--verbose` for advisory output. Input errors
 still fail the task. If a GUI Git client cannot find LintLang, check its
 hook environment or configure the executable's absolute path. Remove the
-LintLang entry from the lint-staged configuration to uninstall.
+LintLang entries from the lint-staged configuration to uninstall.
