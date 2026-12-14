@@ -220,7 +220,8 @@ class TestDanglingReferences:
 
     @pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md"])
     def test_missing_file_under_an_existing_directory(self, tmp_path, name):
-        found = self.repo(tmp_path, "Entry point is `src/app.py`.\nConfig loading lives in `src/config/loader.py`.\n", name)
+        body = "Entry point is `src/app.py`.\nConfig loading lives in `src/config/loader.py`.\n"
+        found = self.repo(tmp_path, body, name)
         assert [f.location for f in found] == ["reference:src/config/loader.py"]
         assert found[0].source_region.start_line == 2
 

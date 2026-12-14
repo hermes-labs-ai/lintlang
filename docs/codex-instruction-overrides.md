@@ -12,6 +12,8 @@ uvx --isolated lintlang@0.10.0 scan --fail-on review -- services/payments/AGENTS
 
 For a custom Markdown fallback name, substitute its path in the same command. To check guidance from more than one directory, list the selected files after `--`. LintLang scans those files independently by default. [Cross-file checks](https://lintlang.ai/docs/instruction-conflicts) look for direct contradictions and leave precedence decisions to the host and your team.
 
+Source builds with override discovery scan both `AGENTS.md` and `AGENTS.override.md` when they share a directory. To generate a workflow for the override, select it explicitly with `lintlang init --github --path services/payments/AGENTS.override.md`.
+
 ## Reproduce a finding and repair
 
 In a new empty directory, create a regular file and an override in the same subdirectory.
