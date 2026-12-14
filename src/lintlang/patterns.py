@@ -143,11 +143,13 @@ _RETRY_UNTIL_PATTERN = r"(?:retry(?:ing)?|try\s+again|repeat)\s+(?:until|as\s+ma
 _LOOP_OVER_THROUGH_PATTERN = r"loop\s+(?:through|over)"
 
 
-# A rerun is only a retry here when the same check must eventually succeed.
+# Repeated validation is open-ended when the same checks must eventually succeed.
 # Match the verb itself so the finding points to the action, not the list marker.
+_VALIDATION_TARGET = r"(?:validation(?:[ \t]+step)?|checks?|tests?)"
 _RERUN_CHECK = (
-    r"\bre-?run[ \t]+(?:the[ \t]+)?(?:validation(?:[ \t]+step)?|check|test)"
-    r"[ \t]+until[ \t]+it[ \t]+(?:passes|succeeds)\b(?=\.?[ \t]*\r?(?:\n|$))"
+    rf"\b(?:re-?run|retry)[ \t]+(?:the[ \t]+)?{_VALIDATION_TARGET}"
+    r"[ \t]+until[ \t]+(?:it[ \t]+(?:passes|succeeds)|they[ \t]+(?:pass|succeed))"
+    r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _RERUN_CONTEXT = re.compile(
     r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
@@ -158,12 +160,12 @@ _RERUN_EXCLUSION = re.compile(
     r"(?:forbidden|prohibited) (?:behaviou?rs?|steps?|commands?|instructions?)|"
     r"what not to do|(?:common )?anti[- ]?patterns?|(?:things |patterns |steps )?to avoid|"
     r"(?:avoid |do not use )?(?:(?:this|these|bad|good|usage|counter|negative|positive|retry|worked) )*"
-    r"examples?(?: of .+)?",
+    r"examples?(?: to avoid| of .+)?",
     re.IGNORECASE,
 )
 _RERUN_LEAD = re.compile(
     r"(?:(?:[-*+]|\d+[.)])\s+)?"
-    r"(?:if (?:the )?(?:validation|check|test) fails,\s+"
+    rf"(?:if (?:the )?{_VALIDATION_TARGET} fails?,\s+"
     r"(?:(?:iterate on|revise|fix|update) (?:the )?[\w-]+ and )?)?",
     re.IGNORECASE,
 )

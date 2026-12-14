@@ -54,12 +54,15 @@ def test_rerun_sample():
         "Rerun the check until it passes.\nThen apply the draft.",
         "1. Rerun the check until it passes.\n2. Once it passes, apply the change.",
         "If the test fails, rerun the test until it passes.",
+        "Retry tests until they pass.",
+        "If the tests fail, fix the draft and re-run the tests until they pass.",
+        "Retry the validation step until it succeeds.",
     ],
 )
 def test_direct_rerun(line):
     findings = detect_h2(AgentConfig(system_prompt=line))
     assert len(findings) == 1
-    assert line[findings[0].offset:].lower().startswith(("rerun ", "re-run "))
+    assert line[findings[0].offset:].lower().startswith(("rerun ", "re-run ", "retry "))
 
 
 @pytest.mark.parametrize(
@@ -117,6 +120,10 @@ def test_direct_rerun(line):
         "Make corrections and rerun the check until it passes or an error occurs.",
         "'Rerun the check until it passes.'",
         "Example:\n```text\nRerun the check until it passes.\n```",
+        "Do not retry the tests until they pass.",
+        "If tests fail, retry them once and report the errors.",
+        "## Examples to avoid\n\n- Retry the tests until they pass.",
+        "Retry the tests until they pass.\nStop after two failed attempts.",
     ],
 )
 def test_not_an_open_ended_command(line):
