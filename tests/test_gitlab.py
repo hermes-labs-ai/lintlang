@@ -1,6 +1,7 @@
 """GitLab Code Quality report and CLI contracts."""
 
 import json
+import os
 
 import pytest
 
@@ -93,6 +94,23 @@ def test_cli_cross_file_fingerprints_follow_the_pair_not_the_lines(tmp_path, mon
     )
     peer.write_text("Always run tests.\n")
     assert report(first, peer) == []
+
+
+def test_cli_conflict_from_subdirectory_with_baseline(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".git").mkdir()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.chdir(docs)
+    first = docs / "AGENTS.md"
+    peer = docs / ("B vs C.md" if os.name == "nt" else "B vs C:2.md")
+    first.write_text("Always run tests.\n")
+    peer.write_text("Never run tests.\n")
+    args = ["scan", first.name, peer.name, "--orchestration", "--format", "gitlab"]
+    assert main(args) == 0
+    [original] = json.loads(capsys.readouterr().out)
+    assert original["location"]["path"] == "docs/AGENTS.md"
+    assert main([*args, "--write-baseline", "baseline.json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [original]
 
 
 def test_python_fingerprint_does_not_depend_on_absolute_path_or_line(tmp_path):

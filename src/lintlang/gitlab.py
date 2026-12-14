@@ -22,6 +22,23 @@ _SEVERITIES = {
 }
 
 
+def _conflict_peer(
+    finding: Finding, source: str, path: str, paths: Mapping[str, str],
+) -> str:
+    """Keep the peer path in an O1 identity, without either directive's line."""
+    if finding.source_region is None:
+        return finding.location
+    # O1 uses invocation paths, or repository paths with a baseline. Anchor
+    # the exact primary location: both filenames may contain colons or " vs ".
+    for primary in (Path(source).as_posix(), path):
+        prefix = f"{primary}:{finding.source_region.start_line} vs "
+        if finding.location.startswith(prefix):
+            peer, _, line = finding.location[len(prefix):].rpartition(":")
+            if peer and line.isdecimal():
+                return paths.get(peer, peer)
+    return finding.location
+
+
 def format_gitlab(
     results: Mapping[str, ScanResult],
     *,
@@ -39,7 +56,7 @@ def format_gitlab(
     # a single view. Include unlocated findings in the same accounting.
     merged: dict[tuple, tuple[str, Finding, str]] = {}
     paths = {
-        result.file or key: unquote(repository_artifact_uri(
+        Path(result.file or key).as_posix(): unquote(repository_artifact_uri(
             result.file or key, repository_root=repository_root, source_base=source_base,
         ))
         for key, result in results.items() if result.input_error is None
@@ -47,7 +64,7 @@ def format_gitlab(
     for key, result in results.items():
         if result.input_error is not None:
             continue
-        path = paths[result.file or key]
+        path = paths[Path(result.file or key).as_posix()]
         counts: Counter[tuple] = Counter()
         for finding in result.structural_findings:
             # Python extractor locations carry the invocation path and source
@@ -56,10 +73,8 @@ def format_gitlab(
             location = finding.location
             if Path(result.file).suffix.lower() == ".py" and location.startswith(f"{result.file}:"):
                 location = "python-source"
-            elif finding.code == "O1" and finding.related_file is not None:
-                # The primary path is already in the signature. Use the peer's
-                # path, not the display string containing both line numbers.
-                location = paths.get(finding.related_file, location)
+            elif finding.code == "O1":
+                location = _conflict_peer(finding, result.file or key, path, paths)
             line = finding.source_region.start_line if finding.source_region else None
             signature = (path, finding.code, location, finding.description, finding.severity, line)
             counts[signature] += 1

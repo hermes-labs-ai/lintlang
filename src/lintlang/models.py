@@ -67,9 +67,6 @@ class Finding:
     """Character offset of the evidence inside ``AgentConfig.system_prompt``.
     The scanner turns it into a file line for text inputs."""
 
-    related_file: str | None = field(default=None, repr=False, compare=False)
-    """Other input of a cross-file finding, separate from its display location."""
-
     @property
     def code(self) -> str:
         """The most specific stable identifier for this finding."""
