@@ -34,13 +34,11 @@ LintLang 是一个本地运行、结果确定的静态检查工具，检查对�
 
 需要 Python 3.10+。
 
-不安装，直接运行一次：
+使用 `--isolated` 在独立环境中运行一次。首次运行可能需要下载依赖。
 
 ```bash
 uvx --isolated lintlang scan --discover .
 ```
-
-`--isolated` 使用独立环境运行检查，即使已通过 `uv tool install` 安装 LintLang。首次运行可能需要下载依赖。
 
 用 pip 安装：
 
