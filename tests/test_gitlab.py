@@ -105,7 +105,15 @@ def test_cli_conflict_from_subdirectory_with_baseline(tmp_path, monkeypatch, cap
     peer = docs / ("B vs C.md" if os.name == "nt" else "B vs C:2.md")
     first.write_text("Always run tests.\n")
     peer.write_text("Never run tests.\n")
-    args = ["scan", first.name, peer.name, "--orchestration", "--format", "gitlab"]
+    # This unrelated file has the same invocation path as the peer's
+    # repository-relative path. A baseline must not resolve the peer twice.
+    shadow = docs / "docs" / peer.name
+    shadow.parent.mkdir()
+    shadow.write_text("Use documentation.\n")
+    args = [
+        "scan", first.name, peer.name, str(shadow.relative_to(docs)),
+        "--orchestration", "--format", "gitlab",
+    ]
     assert main(args) == 0
     [original] = json.loads(capsys.readouterr().out)
     assert original["location"]["path"] == "docs/AGENTS.md"
