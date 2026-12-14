@@ -38,7 +38,7 @@ Key success condition:
 
 ## Cross-file checks after lintlang-audit
 
-- Agentic Awesome Skills 18.8.0 and OpenCode Skills Collection 5.0.0 bundle a skill pinned to CLI 0.8.0. It checks files independently and rejects `--orchestration`.
+- Agentic Awesome Skills 18.8.0 and OpenCode Skills Collection 5.0.0 bundle a skill pinned to CLI 0.8.0. That CLI version checks files independently and rejects `--orchestration`.
 - [Compare two named files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-files-after-a-bundled-audit) as a separate check when requested. One `O1` can cite both files even when the second file reports `PASS`.
 
 ## Claude Code

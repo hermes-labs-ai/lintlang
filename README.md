@@ -46,17 +46,18 @@ to check unsaved edits in a named instruction file. Run **LintLang: Scan Active 
 
 **Do your instructions disagree?** A regular scan checks each file separately.
 “Always run tests” in one file and “Never run tests” in another can both pass.
-Compare them in one run:
+Compare them in one run, substituting your two paths as needed:
 
 ```bash
 uvx --isolated lintlang scan --orchestration AGENTS.md CLAUDE.md
 ```
 
-`O1` (MEDIUM) names both lines. Check whether the instructions apply in the same
-context. Paraphrases can slip through. To compare discovered files,
+`O1` (MEDIUM) flags direct opposites with the same action and names both lines.
+Check whether they apply in the same context. A clean result can miss conflicts
+phrased differently. To compare discovered files,
 use `uvx --isolated lintlang scan --discover . --orchestration`.
 
-If a bundled `lintlang-audit` passes two conflicting files or rejects the flag,
+If a bundled `lintlang-audit` reports `PASS` for conflicting files or rejects the flag,
 [check the scanner version and replay the comparison](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-files-after-a-bundled-audit).
 
 See [Codex](https://github.com/hermes-labs-ai/lintlang#install-the-codex-skill) or [Claude Code](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#install-in-claude-code-from-the-marketplace)

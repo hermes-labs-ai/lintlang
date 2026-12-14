@@ -68,8 +68,8 @@ uvx --isolated lintlang==0.10.0 scan --orchestration AGENTS.md CLAUDE.md
 ```
 
 To reproduce the check, create both files in an empty directory with
-`# Instructions` on line 1. Put each instruction in the table on line 2 of
-its file. Run the command for the first row, change only `CLAUDE.md`, then
+`# Instructions` on line 1. On line 2 of each file, put the instruction
+shown below. Run the command for the first row, change only `CLAUDE.md`, then
 run it again for the second row.
 
 | AGENTS.md | CLAUDE.md | Result with the command above |
@@ -77,10 +77,11 @@ run it again for the second row.
 | Always run tests. | Never run tests. | `REVIEW` on AGENTS.md, `PASS` on CLAUDE.md |
 | Always run tests. | Always run tests. | Two `PASS` verdicts |
 
+Look for `2 of 2 inputs inspected`. The summary abbreviates `REVIEW` as `REV`.
 The first pair produces one `O1` at `AGENTS.md:2 vs CLAUDE.md:2`. Read both
 lines before deciding which to change. The rule looks for direct opposites
 with the same action and can miss paraphrases. Both examples exit 0 in advisory
-mode. Check that both files were inspected before interpreting the verdicts.
+mode.
 
 ## Report formats and upgrades
 
