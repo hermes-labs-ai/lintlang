@@ -61,6 +61,10 @@ default, so read the findings even when its exit status is zero.
 Use [behavioral evals](https://agentskills.io/skill-creation/evaluating-skills)
 to check what the agent actually does after all attempts fail.
 
+Before distributing a ZIP or `.skill` file, use the
+[skill package check](../examples/skill-package-audit/README.md) to verify that
+the archive contains the reviewed `SKILL.md` and scan those bytes.
+
 ## GitHub CI and Code Scanning
 
 From the repository root, generate a pinned workflow for a known path:
