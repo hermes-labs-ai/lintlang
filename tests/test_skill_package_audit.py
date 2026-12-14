@@ -3,7 +3,7 @@ import runpy
 import sys
 import zlib
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 
@@ -67,9 +67,12 @@ def test_rejects_a_missing_or_duplicated_entry(skill_source, tmp_path):
 )
 def test_rejects_ambiguous_instruction_names(skill_source, tmp_path, member, expected):
     package = tmp_path / "word-count.zip"
+    member_info = ZipInfo(member)
+    # Preserve the raw test name on Windows, where ZipInfo converts backslashes.
+    member_info.filename = member
     with ZipFile(package, "w") as archive:
         archive.write(skill_source, ENTRY)
-        archive.writestr(member, b"")
+        archive.writestr(member_info, b"")
 
     with pytest.raises(ValueError, match=expected):
         archived_instructions(skill_source, package)
