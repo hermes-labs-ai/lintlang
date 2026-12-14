@@ -22,12 +22,29 @@ _SEVERITIES = {
 }
 
 
+def _conflict_peer(
+    finding: Finding, primary: str, paths: Mapping[str, str],
+) -> str:
+    """Keep the peer path in an O1 identity, without either directive's line."""
+    if finding.source_region is None:
+        return finding.location
+    # Anchor the exact primary location. Both filenames can contain colons
+    # or " vs ", so splitting on the first delimiter is ambiguous.
+    prefix = f"{primary}:{finding.source_region.start_line} vs "
+    if finding.location.startswith(prefix):
+        peer, _, line = finding.location[len(prefix):].rpartition(":")
+        if peer and line.isdecimal():
+            return paths.get(peer, peer)
+    return finding.location
+
+
 def format_gitlab(
     results: Mapping[str, ScanResult],
     *,
     repository_root: str | Path,
     source_base: str | Path | None = None,
     show_suggestions: bool = True,
+    repository_relative_conflicts: bool = False,
 ) -> tuple[str, int]:
     """Return a Code Quality JSON array and the count lacking a source line.
 
@@ -38,21 +55,31 @@ def format_gitlab(
     # of their findings, counting a repeat only as often as it occurs in
     # a single view. Include unlocated findings in the same accounting.
     merged: dict[tuple, tuple[str, Finding, str]] = {}
+    paths = {
+        Path(result.file or key).as_posix(): unquote(repository_artifact_uri(
+            result.file or key, repository_root=repository_root, source_base=source_base,
+        ))
+        for key, result in results.items() if result.input_error is None
+    }
     for key, result in results.items():
         if result.input_error is not None:
             continue
-        path = unquote(repository_artifact_uri(
-            result.file or key,
-            repository_root=repository_root,
-            source_base=source_base,
-        ))
+        source = Path(result.file or key).as_posix()
+        path = paths[source]
         counts: Counter[tuple] = Counter()
         for finding in result.structural_findings:
             # Python extractor locations carry the invocation path and source
             # line. Neither belongs in a fingerprint that tracks an unchanged
             # violation after preceding source lines move.
             location = finding.location
-            if Path(result.file).suffix.lower() == ".py" and location.startswith(f"{result.file}:"):
+            if finding.code == "O1":
+                # Baseline mode already resolved both paths against the
+                # repository root. Do not interpret them relative to cwd.
+                if repository_relative_conflicts:
+                    location = _conflict_peer(finding, path, {})
+                else:
+                    location = _conflict_peer(finding, source, paths)
+            elif Path(result.file).suffix.lower() == ".py" and location.startswith(f"{result.file}:"):
                 location = "python-source"
             line = finding.source_region.start_line if finding.source_region else None
             signature = (path, finding.code, location, finding.description, finding.severity, line)

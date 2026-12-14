@@ -866,6 +866,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             repository_root=repository_root,
             source_base=invocation_root,
             show_suggestions=not args.no_suggestions,
+            repository_relative_conflicts=baseline_root is not None,
         )
         print(document, end="")
         gitlab_omitted = omitted
