@@ -446,6 +446,13 @@ _STATED_BOUND = re.compile(
     r"\btime(?:s)?\s*out\b|\btimeout\b|\blimit(?:ed)?\s+(?:of|to)\b|\bbudget\b|\bthen\s+stop\b|\bor\s+stop\b",
     re.IGNORECASE,
 )
+# A standalone attempt cap immediately after a retry applies to that retry.
+# Do not reach across paragraphs or absorb conditional or unrelated steps.
+_RETRY_STOP_AFTER = re.compile(
+    r"\.(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?)"
+    r"stop[ \t]+after[ \t]+[1-9]\d*[ \t]+(?:attempts?|retries|tries)\.?[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
 _RETRY_TIMEOUT_HEADING = re.compile(
     r"^ {0,3}#{1,6}[ \t]+(?:if|when)[ \t]+(?:[\w-]+[ \t]+)+"
     r"(times?[ \t]+out):?[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?\Z",
@@ -462,9 +469,12 @@ def _sentence_around(text: str, start: int, end: int) -> str:
     left = max(text.rfind(".", 0, start), text.rfind("\n\n", 0, start), text.rfind("!", 0, start), text.rfind("?", 0, start))
     rights = [i for i in (text.find(". ", end), text.find(".\n", end), text.find("\n\n", end)) if i != -1]
     right = min(rights) if rights else len(text)
-    # "## If the service times out" names the trigger for the next retry.
-    # Ignore only that verb, keeping any actual limits on either side.
     if text[start:end].lower().startswith("retry"):
+        cap = _RETRY_STOP_AFTER.match(text, right)
+        if cap:
+            right = cap.end()
+        # "## If the service times out" names the trigger for the next retry.
+        # Ignore only that verb, keeping any actual limits on either side.
         trigger = _RETRY_TIMEOUT_HEADING.search(text, left + 1, start)
         if trigger:
             return text[left + 1 : trigger.start(1)] + text[trigger.end(1) : right]
@@ -472,7 +482,7 @@ def _sentence_around(text: str, start: int, end: int) -> str:
 
 
 def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
-    """The same sentence states the bound, or 'loop' is a noun being described.
+    """The instruction has a bound, or 'loop' is a noun being described.
 
     "... runs a revise loop until the artifact meets the rubric, hits
     `max_iterations`, or is interrupted" names its limit. "block the agent loop

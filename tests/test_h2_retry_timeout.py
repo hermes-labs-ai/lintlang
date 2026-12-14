@@ -40,3 +40,26 @@ def test_timeout_stops_other_limits_and_non_directives_stay_clear(text):
     result = scan_source(text, "AGENTS.md", explicit=True)
     assert not result.input_error
     assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("separator", [" ", "\n", "\n- "])
+@pytest.mark.parametrize("heading", ["## If the service times out", "## If the service fails"])
+def test_immediate_attempt_cap_still_bounds_a_retry(heading, separator):
+    text = f"{heading}\n- Retry until success.{separator}Stop after 3 attempts."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("later", [
+    "Do not stop after 3 attempts.",
+    "Stop after 3 attempts only in test mode.",
+    "Log the response. Stop after 3 attempts.",
+    "Stop after 3 unrelated checks.",
+    "\nStop after 3 attempts.",
+])
+def test_unrelated_or_qualified_limits_do_not_hide_the_retry(later):
+    text = f"## If the service times out\nRetry until success.\n{later}"
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)
