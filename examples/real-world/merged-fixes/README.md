@@ -4,7 +4,7 @@ Run the released [LintLang 0.9.0](https://pypi.org/project/lintlang/0.9.0/) gate
 
 ## Run without a checkout
 
-From a new empty directory, download the [commit-pinned replay](https://github.com/hermes-labs-ai/lintlang/blob/b63df6e6db8c6a85463de2ee984d4e53e5ec39da/examples/real-world/merged-fixes/replay.py) and run it with uv. Both the script and the snapshots are public.
+From a new empty directory, use `curl` to download the [commit-pinned replay](https://github.com/hermes-labs-ai/lintlang/blob/b63df6e6db8c6a85463de2ee984d4e53e5ec39da/examples/real-world/merged-fixes/replay.py) and run it with uv. Both the script and the snapshots are public.
 
 ```bash
 curl --fail --silent --show-error --location \
