@@ -44,6 +44,45 @@ jobs:
           devcontainer up --workspace-folder . --config "$config" --no-lockfile
           devcontainer exec --workspace-folder . --config "$config" python3 integrations/devcontainer/examples/published-feature/smoke_test.py
 
+  devpod:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install DevPod and configure Docker provider
+        run: |
+          binary="$RUNNER_TEMP/devpod"
+          curl --fail --silent --show-error --location --output "$binary" \
+            https://github.com/loft-sh/devpod/releases/download/v0.6.15/devpod-linux-amd64
+          echo "cc50bce09229d5a6d448ac1d4494327f4b8f7a20321e5fcee3bfec1aef0d20c5  $binary" | sha256sum --check --status
+          chmod +x "$binary"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          export DEVPOD_HOME="$RUNNER_TEMP/lintlang-devpod"
+          echo "DEVPOD_HOME=$DEVPOD_HOME" >> "$GITHUB_ENV"
+          "$binary" context set-options -o SSH_ADD_PRIVATE_KEYS=false \
+            -o SSH_INJECT_DOCKER_CREDENTIALS=false -o SSH_INJECT_GIT_CREDENTIALS=false \
+            -o GIT_SSH_SIGNATURE_FORWARDING=false -o TELEMETRY=false
+          "$binary" provider add docker
+      - name: Scan in the DevPod workspace and after resuming it
+        timeout-minutes: 9
+        run: |
+          devpod up . --id lintlang-demo --ide none --configure-ssh=false \
+            --devcontainer-path .devcontainer/lintlang/devcontainer.json
+          devpod ssh lintlang-demo --agent-forwarding=false --start-services=false \
+            --command 'cd /workspaces/lintlang-demo && lintlang scan --fail-on fail -- samples/clean_config.yaml'
+          devpod stop lintlang-demo
+          devpod up lintlang-demo --ide none --configure-ssh=false
+          devpod ssh lintlang-demo --agent-forwarding=false --start-services=false \
+            --command 'cd /workspaces/lintlang-demo && python3 integrations/devcontainer/examples/published-feature/smoke_test.py'
+      - name: Remove the test workspace
+        if: always()
+        run: |
+          if command -v devpod >/dev/null; then
+            devpod delete lintlang-demo
+          fi
+
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: devcontainer-publish
