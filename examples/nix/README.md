@@ -6,8 +6,9 @@ add the scanner to the environment where your agent runs. The skill checks for
 
 ## Run your first scan
 
-Use Nix with `nix-command` and `flakes` enabled. Run these commands from the
-root of a project with an `AGENTS.md`, or substitute your instruction path.
+Use Nix with `nix-command` and `flakes` enabled on x86-64 or ARM64 Linux, or
+Apple Silicon macOS. Run these commands from the root of a project with an
+`AGENTS.md`, or substitute your instruction path.
 
 ```bash
 lintlang_flake='github:hermes-labs-ai/lintlang?dir=examples/nix#lintlang'
@@ -47,5 +48,5 @@ local store. For a team shell, add the flake as an input with
 `inputs.lintlang.url = "github:hermes-labs-ai/lintlang?dir=examples/nix"`
 and add `inputs.lintlang.packages.${system}.lintlang` to the shell packages.
 
-This package lives in the LintLang repository. Its build is checked on
-x86-64 Linux and Apple Silicon macOS.
+The [smoke workflow](../../.github/workflows/nix-example.yml) exercises the
+build and scanner on all three platforms.
