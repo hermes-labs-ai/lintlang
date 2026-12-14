@@ -82,6 +82,9 @@ reads the SARIF report from the runner's temporary directory and writes
 GitHub Actions annotations. The job uses read-only repository permissions.
 The reporter requires no API token, Code Scanning upload, or PR comment
 permissions. Its `nofilter` mode can annotate lines outside the PR diff.
+The workflow sends up to nine findings to reviewdog, with higher severity
+first. When the summary says more were found, run the direct scan below for
+the full findings.
 
 If no annotation appears, check that the **Scan agent instructions** step ran,
 the input path is relative to the checkout root, and the direct scan reports

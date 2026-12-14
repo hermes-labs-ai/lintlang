@@ -28,6 +28,20 @@ jobs:
           reviewdog_version: v0.21.3
 
       - name: Annotate instruction findings
+        shell: bash
         run: |
-          reviewdog -f=sarif -name=LintLang -reporter=github-annotations \
-            -filter-mode=nofilter -fail-level=none < "$RUNNER_TEMP/lintlang.sarif"
+          report="$RUNNER_TEMP/lintlang.sarif"
+          limit=9
+          count=$(jq -e '.runs[0].results | arrays | length' "$report")
+          if (( count > limit )); then
+            printf 'LintLang found %d results. Showing up to %d annotations.\n' \
+              "$count" "$limit" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # reviewdog 0.21.3 returns an error when it emits more than nine annotations.
+          jq --argjson limit "$limit" '
+            .runs[0].results |= (
+              sort_by(if .level == "error" then 0 elif .level == "warning" then 1 else 2 end)
+              | .[:$limit]
+            )
+          ' "$report" | reviewdog -f=sarif -name=LintLang -reporter=github-annotations \
+            -filter-mode=nofilter -fail-level=none
