@@ -58,6 +58,39 @@ lintlang init --github --advisory --path AGENTS.md
 Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
 runs on pull requests and reports findings in its log.
 
+## Show LintLang findings in reviewdog
+
+Save the [reviewdog example](../examples/github-reviewdog.yml) as
+`.github/workflows/lintlang-reviewdog.yml`. Replace both occurrences of
+`AGENTS.md` with a tracked instruction path. The pull request adding the
+workflow runs it. Later pull requests run it when that file or the workflow
+changes.
+
+For a first run with a known finding, copy the
+[broken skill](../examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md)
+to `skills/release-notes-drafter/SKILL.md` and point the workflow at that file.
+In the workflow run, open **Annotations** and look for H1.1 on line 3.
+Replace the skill with the
+[fixed revision](../examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md)
+and push to the same pull request. The next run produces no LintLang
+annotations for that file.
+
+The pinned Action runs LintLang 0.10.0 and leaves findings advisory. A
+high-severity annotation can appear as an error while the job passes. Missing or
+malformed input fails the scan step and stops annotation. reviewdog 0.21.3
+reads the SARIF report from the runner's temporary directory and writes
+GitHub Actions annotations. The job uses read-only repository permissions.
+The reporter requires no API token, Code Scanning upload, or PR comment
+permissions. Its `nofilter` mode can annotate lines outside the PR diff.
+
+If no annotation appears, check that the **Scan agent instructions** step ran,
+the input path is relative to the checkout root, and the direct scan reports
+a finding with a source line. With uv installed, reproduce the scan from the
+repository root with `uvx --isolated lintlang@0.10.0 scan -- AGENTS.md`.
+GitHub's **Files changed** view may omit annotations outside the diff. Open
+the workflow run's **Annotations** to see them. To use LintLang's own annotations,
+see [the single-skill workflow](#check-one-skill).
+
 ## Upgrade a skills-only check
 
 If CI already checks `skills/`, keep that scope. From the same project root
