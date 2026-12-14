@@ -12,11 +12,15 @@ From your repository root, run the plugin's scan with
 [uv](https://docs.astral.sh/uv/) and Python 3.10+:
 
 ```bash
-uvx lintlang scan --discover . --fail-on review
+uvx --isolated --with PyYAML==6.0.3 lintlang@0.10.0 scan --discover . --fail-on review
 ```
 
+This uses the scanner and YAML parser versions from the pinned CI image.
+`--isolated` keeps the check separate from any LintLang already installed through
+uv. The first run may download packages.
+
 `PASS` exits 0. `REVIEW`, `FAIL` and scan errors exit nonzero, as they do in
-the pipeline. Fix those first so the new step starts green.
+the pipeline. Rerun the same command after fixing your instructions.
 
 ## See it catch a problem
 
@@ -24,7 +28,8 @@ This example writes no files. It scans a skill with an empty description:
 
 ```bash
 printf '%s\n' '---' 'name: release-notes' 'description:' '---' '# Release notes' |
-  uvx lintlang scan - --stdin-filename release-notes/SKILL.md --fail-on review
+  uvx --isolated --with PyYAML==6.0.3 lintlang@0.10.0 \
+    scan - --stdin-filename release-notes/SKILL.md --fail-on review
 ```
 
 Expect `FAIL — 1 HIGH`, rule [H1.1](https://lintlang.ai/rules/h1.1) on line 3
@@ -40,9 +45,9 @@ it again. Expect `PASS — 0 findings` and exit 0.
   suggestion after `→`, then rerun the local check before you push.
 - **`No files were inspected`:** the checkout has no supported agent files. Add
   one, or remove the step from this repository.
-- **Passes locally, fails in CI:** `uvx` may use a different release from the
-  pinned image, and your working tree may differ from the pushed commit. Run the
-  released image locally with the Docker command in the
+- **Passes locally, fails in CI:** check that you used the pinned command above
+  and that your working tree matches the pushed commit. To reproduce the
+  container environment, run the released image with the Docker command in the
   [setup guide](https://lintlang.ai/integrations/woodpecker).
 
 A `PASS` covers LintLang's static checks. It does not predict how an agent will
