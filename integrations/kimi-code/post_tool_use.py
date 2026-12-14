@@ -7,8 +7,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,7 @@ MAX_WRITE_RESULT = 2000  # Kimi Code 2.10 sends at most this many characters.
 MAX_FILE_BYTES = 512 * 1024
 
 
-def result_path(payload: dict[str, Any]) -> tuple[Path, str] | None:
+def result_path(payload: dict[str, Any]) -> tuple[Path, Path, str] | None:
     tool = payload.get("tool_name")
     if payload.get("hook_event_name") != "PostToolUse" or tool not in ("Write", "Edit"):
         return None
@@ -38,29 +40,49 @@ def result_path(payload: dict[str, Any]) -> tuple[Path, str] | None:
         return None
     path = Path(filename)
     root = Path(cwd)
-    if not root.is_absolute() or path.name not in INSTRUCTION_NAMES or ".." in path.parts or filename.startswith("~"):
+    if not root.is_absolute() or ".." in root.parts:
+        return None
+    if path.name not in INSTRUCTION_NAMES or ".." in path.parts or filename.startswith("~"):
         return None
     try:
-        root = root.resolve(strict=True)
-        path = root / path
-        canonical = path.resolve(strict=True)
-        if canonical != path or not canonical.is_relative_to(root) or not canonical.is_file():
-            return None
-    except (OSError, RuntimeError, ValueError):
+        relative = (root / path).relative_to(root)
+    except ValueError:
         return None
-    return canonical, original
+    return root, relative, original
 
 
-def review(file: Path) -> str | None:
+def read_instruction(root: Path, relative: Path) -> bytes | None:
+    # Walk from the filesystem root using directory descriptors, as in the
+    # Herdr integration. A replaced workspace or parent cannot turn the next
+    # open into a traversal of an unrelated symlink.
+    search_only = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    directory_flags = search_only | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        with ExitStack() as stack:
+            directory = os.open(root.anchor, directory_flags)
+            stack.callback(os.close, directory)
+            for part in (*root.parts[1:], *relative.parts[:-1]):
+                directory = os.open(part, directory_flags, dir_fd=directory)
+                stack.callback(os.close, directory)
+            descriptor = os.open(relative.name, file_flags, dir_fd=directory)
+            stack.callback(os.close, descriptor)
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return None
+            with os.fdopen(descriptor, "rb", closefd=False) as source:
+                return source.read(MAX_FILE_BYTES + 1)
+    except (OSError, ValueError):
+        return None
+
+
+def review(file: Path, content: bytes) -> str | None:
+    if len(content) > MAX_FILE_BYTES:
+        return "Skipped because the file exceeds 512 KiB. Run LintLang manually to inspect it."
     fixed_path = os.pathsep.join(path for path in os.get_exec_path() if os.path.isabs(path))
     executable = shutil.which("lintlang", path=fixed_path)
     if executable is None:
         return f"Skipped because lintlang is unavailable on PATH. Run `{INSTALL}` and restart Kimi."
     try:
-        with file.open("rb") as source:
-            content = source.read(MAX_FILE_BYTES + 1)
-        if len(content) > MAX_FILE_BYTES:
-            return "Skipped because the file exceeds 512 KiB. Run LintLang manually to inspect it."
         environment = os.environ.copy()
         environment["PATH"] = fixed_path
         environment.pop("PYTHONPATH", None)
@@ -101,6 +123,8 @@ def review(file: Path) -> str | None:
 
 
 def main() -> None:
+    if os.name != "posix":
+        return
     try:
         payload = json.load(sys.stdin)
     except (ValueError, OSError):
@@ -108,8 +132,11 @@ def main() -> None:
     target = result_path(payload) if isinstance(payload, dict) else None
     if target is None:
         return
-    file, original = target
-    advisory = review(file)
+    root, relative, original = target
+    content = read_instruction(root, relative)
+    if content is None:
+        return
+    advisory = review(root / relative, content)
     if advisory:
         updated = f"{original}\n\nLintLang: {advisory}"
         print(json.dumps({"hookSpecificOutput": {"updatedToolOutput": updated}}))
