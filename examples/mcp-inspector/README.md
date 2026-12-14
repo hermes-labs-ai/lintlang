@@ -65,3 +65,48 @@ tool missing, expect `fail`, `false` and exit 1.
 Passing the Inspector export unchanged gives `n/a` for this trace. The command
 can exit zero even for `n/a` or `fail`, so the final jq expression requires an
 explicit pass.
+
+## When one tool breaks discovery
+
+A client can reject a whole `tools/list` result because one tool declares
+`"properties": "not-an-object"`. In the [two-tool sample](../../samples/mcp_invalid_properties.json),
+`parcel_status` is valid. The problem is in `list_pickup_points`.
+
+| Local check | First tool alone | Both tools | After replacing the string with `{}` |
+| --- | --- | --- | --- |
+| TypeScript MCP SDK 1.32.2, `ListToolsResultSchema.safeParse` | Accepted | Rejected at `tools[1].inputSchema.properties` | Accepted |
+| Python MCP SDK 2.3.0, `ListToolsResult.model_validate` | Accepted | Accepted | Accepted |
+
+These checks parse a saved result. They do not connect to a server.
+[JSON Schema requires an object for `properties`](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1)
+even when a client accepts the list.
+
+The 0.10.0 package on PyPI reports `PASS` on this sample. The source
+revision below still prints 0.10.0 but includes the new H3 check. To try it
+without changing your installed CLI, run the two blocks separately from
+the repository root. You need Git, uv and jq. The first run can download
+the pinned source revision and build dependencies.
+
+```sh
+uvx --isolated --from git+https://github.com/hermes-labs-ai/lintlang@0e6fa0c5b1f945c0ba7aeb76a468e1184b3a4387 \
+  lintlang scan samples/mcp_invalid_properties.json --fail-on fail
+```
+
+Expect `FAIL` and exit 1. H3 points to the second tool's `properties` on
+line 18. This example takes no named arguments. For a tool that does,
+supply a map of names to their schemas instead of discarding them.
+
+```sh
+jq '.tools[1].inputSchema.properties = {}' samples/mcp_invalid_properties.json |
+  uvx --isolated --from git+https://github.com/hermes-labs-ai/lintlang@0e6fa0c5b1f945c0ba7aeb76a468e1184b3a4387 \
+    lintlang scan - --stdin-filename tools.json --fail-on fail
+```
+
+Expect `PASS` and exit 0. The original file stays unchanged. For your
+own catalog, replace the first command's input with the saved JSON.
+H3 checks this shape at the tool input root and inside properties
+explicitly typed as objects. It does not validate every JSON Schema
+keyword or guarantee that your client will register a tool.
+
+Inspired by [a report about discovery in Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent/issues/165758).
+The sample is synthetic. We did not reproduce the reported server outage.
