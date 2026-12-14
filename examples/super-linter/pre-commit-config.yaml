@@ -1,0 +1,6 @@
+repos:
+  - repo: https://github.com/hermes-labs-ai/lintlang
+    rev: cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+    hooks:
+      - id: lintlang
+        args: [--fail-on, fail]
