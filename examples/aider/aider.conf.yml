@@ -1,0 +1,3 @@
+auto-lint: true
+lint-cmd:
+  - "markdown: sh scripts/lint-aider-instructions.sh"
