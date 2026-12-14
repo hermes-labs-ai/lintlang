@@ -18,7 +18,7 @@ Choose **Load file**, then **Run scan**. The original gets `REVIEW` for the name
 uvx --isolated lintlang scan --discover .
 ```
 
-Look for the files inspected, the verdict and any rule codes. If discovery finds no files, [name a supported file directly](https://github.com/hermes-labs-ai/lintlang#what-lintlang-catches).
+Look for the files inspected, the verdict and any rule codes. After a multi-file terminal scan, check the end of the summary for up to three groups of findings, highest severity first. Each group shows its count and an example file, with a line number when available. If discovery finds no files, [name a supported file directly](https://github.com/hermes-labs-ai/lintlang#what-lintlang-catches).
 
 <div align="center">
 
