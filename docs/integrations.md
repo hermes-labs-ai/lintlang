@@ -564,12 +564,15 @@ Use `hermes plugins disable lintlang` to turn off the hook. The implementation b
 
 ## MegaLinter
 
-The external plugin is opt-in for an existing MegaLinter installation. Add its
-descriptor and `AI_LINTLANG` to your existing configuration as shown in the
-[MegaLinter guide](../mega-linter-plugin-lintlang/README.md). The guide owns default
-filename selection, deliberate scope overrides, runtime package installation,
-and failure behavior. Its in-process tests and recorded real-container trials
-are separate evidence; neither establishes runtime agent correctness.
+With a multi-linter Docker image and default checks, append the
+[LintLang descriptor](../mega-linter-plugin-lintlang/README.md#configure) to
+`PLUGINS` in `.mega-linter.yml`. Starting a new `ENABLE_LINTERS` list can turn off
+unrelated checks. If you already restrict the run with `ENABLE` or
+`ENABLE_LINTERS`, include `AI_LINTLANG` as needed and preserve inherited entries.
+Verify that the previous checks still run alongside LintLang.
+
+The [MegaLinter guide](../mega-linter-plugin-lintlang/README.md) covers file
+selection, runtime installation, failure behavior and an isolated native trial.
 
 ## Public ecosystem references
 
