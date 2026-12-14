@@ -1,0 +1,12 @@
+{
+  "name": "lintlang",
+  "description": "The LintLang plugin for GitHub Copilot CLI.",
+  "owner": {"name": "Hermes Labs"},
+  "plugins": [
+    {
+      "name": "lintlang",
+      "source": "./integrations/copilot-cli",
+      "description": "Deterministic audits of named agent instruction and tool files."
+    }
+  ]
+}

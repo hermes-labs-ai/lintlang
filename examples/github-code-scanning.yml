@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
 
       - name: Run LintLang
-        uses: hermes-labs-ai/lintlang@175a9a19414aff9a1752d3b9850d6cf58d59fb32 # v0.7.0
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
           path: AGENTS.md
           fail-on: fail

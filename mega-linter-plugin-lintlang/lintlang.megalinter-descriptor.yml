@@ -12,6 +12,12 @@ linters:
     name: AI_LINTLANG
     linter_url: https://lintlang.ai/
     linter_repo: https://github.com/hermes-labs-ai/lintlang
+    linter_rules_url: https://lintlang.ai/rules
+    linter_rules_configuration_url: https://lintlang.ai/docs/cli
+    linter_spdx_license: Apache-2.0
+    linter_text: >-
+      This catalog entry uses the Docker descriptor. For a local scan without
+      Docker, see the [native beta setup with SARIF](https://lintlang.ai/integrations/megalinter#native-mode-beta).
     cli_lint_mode: list_of_files
     supported_cli_lint_modes:
       - list_of_files
@@ -19,6 +25,10 @@ linters:
       - scan
       - --fail-on
       - fail
+    can_output_sarif: true
+    cli_sarif_args:
+      - --format
+      - sarif
     cli_help_arg_name: --help
     cli_version_arg_name: --version
     examples:
@@ -26,4 +36,4 @@ linters:
       - lintlang scan agent.yaml tools.json --fail-on fail
     install:
       dockerfile:
-        - RUN pip install --no-cache-dir lintlang==0.8.3
+        - RUN pip install --no-cache-dir lintlang==0.10.0

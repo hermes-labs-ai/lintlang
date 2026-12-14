@@ -9,9 +9,13 @@ Use the [README](README.md) for onboarding, [integration guide](docs/integration
 for installation routes, and [research lineage](docs/research.md) for provenance.
 This reference describes the software contract, not a runtime-safety guarantee.
 
+In Claude Code, [choose the plugin by task](integrations/claude-code/README.md#choose-a-claude-plugin).
+Use the repository plugin for local files and the Claude Directory plugin
+for pasted, redacted reports. The command name alone cannot distinguish them.
+
 ## Install
 
-Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3`.
+Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3,<6.0.5`.
 
 ```bash
 uvx lintlang scan AGENTS.md
@@ -59,17 +63,26 @@ lintlang patterns
 lintlang init --github --path AGENTS.md
 ```
 
+`lintlang scan --discover . --orchestration` enables O1. It looks for direct
+opposites across files and can miss paraphrases. See the [integration
+contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
+for report fields, coverage gaps and process status.
+
 `--discover [ROOT]` (default `.`) additionally scans every recognized
 agent-instruction file found anywhere under `ROOT`: `AGENTS.md`, `CLAUDE.md`,
-`GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`,
+`GEMINI.md`, `SKILL.md`, `agent.yaml`/`.yml`/`.json`, `.mcp.json`/`mcp.json`,
 `.github/copilot-instructions.md`, `*.instructions.md` under
-`.github/instructions/`, and `*.mdc` under `.cursor/rules/`, matched
-case-sensitively. Plain Markdown files kept in either directory are not
-instruction surfaces. Editor and host layouts that remain out of discovery are
-`.claude/agents` and `.windsurfrules`; pass such a file as an explicit
-argument. Explicit file
-arguments
-stay canonical; `--discover` unions its discovered set with them, deduplicated.
+`.github/instructions/`, and `*.mdc` (Cursor rules) anywhere in the tree,
+matched case-sensitively. Discovery and pre-commit also select legacy
+`.windsurfrules` files and `.md` files anywhere under `.kiro/steering/`.
+Discovery selects `.md` subagent definitions recursively under
+`.claude/agents/` when their opening YAML front matter declares a subagent name
+and nonempty description. For nested definitions, LintLang scans the Markdown
+body as in an explicit scan. Selection-description checks apply to discovered
+direct children and explicit paths that include `.claude/agents/`.
+Ordinary Markdown under `.github/instructions/` needs the
+`.instructions.md` suffix. You can also name files explicitly. Discovery
+adds to that selection and keeps distinct interpretations of aliases.
 Symlinks are not followed, as in a directory scan; a recognized instruction
 file skipped for that reason is named on stderr, because an unscanned
 instruction file is a coverage gap rather than a clean result.
@@ -92,9 +105,6 @@ exit (2). One invocation takes one unambiguous source of files.
 case is an input/coverage error (see below).
 
 Scan arguments are files or directories, resolved from the invocation directory.
-Repository scans accept UTF-8 with or without one file-leading byte-order mark,
-including Python extraction and standard input. The mark is removed before
-parsing; embedded U+FEFF characters and the source file's bytes are preserved.
 `--patterns`/`-p` selects H1-H7 families, not individual sub-codes such as H1.6.
 `lintlang patterns` lists those structural families. P1/P2 are Python-specific
 checks; they still run in Python extraction mode when an H-series filter is set.
@@ -131,8 +141,15 @@ defaults its `fail-on` input to empty and only passes `--fail-on` when it is
 set, so it is advisory by default too; set `fail-on: fail` or `fail-on: review`
 to enforce.
 
-Input errors remain exit 1 regardless of severity filtering, a baseline, or the
-presence of another valid input. Baseline validation/write errors and SARIF
+Input errors on requested inputs remain exit 1 regardless of severity filtering,
+a baseline, or the presence of another valid input. A file swept in by a
+directory scan or `--discover` that cannot be parsed is reported as an `ERROR`
+result on that file and does not by itself change the exit status: the rest of
+the scan stands and produces its verdicts. It still exits 1 when a `--fail-on`
+threshold is set (a gate cannot certify a file it could not read), when
+`--write-baseline` is requested (a baseline never silently omits an unread
+file), or when no file in the scan could be inspected at all. Baseline
+validation/write errors and SARIF
 location/output errors are also nonzero. Invalid CLI arguments use argparse's
 nonzero usage-error exit (2). A positive `--fail-under` threshold can independently
 produce exit 1 when the HERM score is below it; baselines do not change that score.
@@ -283,7 +300,9 @@ Traversal errors remain input errors rather than disappearing as clean results.
 
 `.lintlangignore` is read at the root of each directory passed to the scanner.
 Its limited glob matching and `--exclude` operate on paths relative to that scan
-directory; blank/comment lines are ignored. They are not a promise of every
+directory; blank/comment lines are ignored. A trailing `/` names a directory at
+any depth (`charts/` filters everything below it); a leading `/` anchors a
+pattern to the scan directory. They are not a promise of every
 Git-ignore feature, nested ignore inheritance, or negation semantics. Use a
 known explicit input and inspect the report when scan coverage matters.
 
@@ -293,8 +312,8 @@ Python source is parsed, not imported or executed. The extractor recognizes
 string literals of at least 50 characters with a supported prompt signal.
 F-string literal portions are retained with `{...}` placeholders for expressions;
 runtime interpolation and data flow are not evaluated. Prompt candidates are
-deduplicated by their first 200 characters, so distinct strings with the same
-prefix can collapse to one candidate. Python syntax errors produce ERROR.
+deduplicated by their full extracted text. Shared prefixes do not hide
+distinct endings. Python syntax errors produce ERROR.
 
 Only H2, H4, H5, and H6 run on extracted prompts. Literal Python tool
 definitions provide a separate declared surface on which H1 and H3 run; H7
@@ -303,9 +322,15 @@ input provides no supported surface is not proof that the check passed. P1/P2
 still run independently of that selection.
 
 - **P1: Uncalibrated Threshold.** Inspects supported nonzero numeric assignments
-  to threshold/confidence-like names, excluding recognized counters. No recognized
-  nearby calibration comment produces MEDIUM; a recognized comment containing
-  uncertainty markers can produce LOW. This tests a documented justification
+  to threshold/confidence-like names, including annotated assignments and
+  excluding boolean flags and recognized counters. The detector checks Python
+  comments from three lines above through one line below the assignment. It
+  ignores hashes inside strings, simple denials such as “not empirically
+  validated”, and pending work such as “calibration experiment pending”.
+  If tokenization fails, the scan reports an input error and retains AST
+  extractions without inferring that a calibration comment is missing.
+  No recognized calibration comment produces MEDIUM. A recognized comment
+  containing uncertainty markers can produce LOW. This tests a documented justification
   signal, not whether the threshold was actually calibrated or is correct.
 - A string is extracted as a prompt when the code uses it as one: it is bound to
   a prompt-like name, keyword argument or message-dict key (`prompt`, `system`,
@@ -317,7 +342,9 @@ still run independently of that selection.
   literal `name`, a schema keyword (`inputSchema`, `input_schema`, `parameters`,
   `parameters_json_schema`, `args_schema`) and a literal or absent description —
   the way Python MCP servers declare `Tool(name=..., description=...,
-  inputSchema=...)`. H1 and H3 run on them, with the call's line. Tools declared
+  inputSchema=...)`. H1 and H3 run on them, with the start line of the
+  call expression or dictionary. Pairwise checks compare members of the same list, tuple
+  or set literal. Tools declared
   by decorator and docstring, or with a computed description, are not read. A
   dynamic or non-object schema expression is not evaluated: the literal name
   and description remain inspected, while the schema is excluded from
@@ -329,8 +356,14 @@ still run independently of that selection.
 
 A Python file with no recognized prompt may still have P1 findings. A clean scan
 cannot establish that dynamically assembled prompts or every pipeline were
-inspected. Python decoding currently ignores invalid UTF-8 bytes; ordinary
-text/configuration loading uses strict UTF-8. Neither path executes source code.
+inspected. Python files and stdin require UTF-8 and accept one optional leading
+UTF-8 byte-order mark. Invalid bytes now cause an input error even in comments.
+Earlier versions silently discarded them when reading Python files. Convert
+legacy files to UTF-8 before scanning. Python encoding declarations do not
+select another decoder. LintLang does not execute the source code.
+
+JSON repository scans also accept one leading UTF-8 byte-order mark. This
+applies to JSON files on disk and JSON supplied on standard input.
 
 ## Structural detectors (H1-H7)
 
@@ -442,16 +475,24 @@ instruction files and files with skill front matter, read from disk) reports a
 referenced project file that does not exist. It needs all of: a literal relative
 path with a directory part and a known file extension, in backticks or a Markdown
 link, outside fenced code; a first segment that exists beside the document or at
-the repository root; a path that resolves from neither; and a line that does not
-talk about creating, renaming, removing or exemplifying it. It reads the
-filesystem, so it does not run on standard input, and it is deliberately quiet:
-directories, globs, placeholders and paths into other projects are never reported.
+the repository root; a path that resolves from no directory between the document
+and the repository root, both included (nothing above the root is read); and a
+line that does not talk about creating, renaming, removing or exemplifying it. It
+reads the filesystem, so it does not run on standard input, and it is deliberately quiet:
+directories, globs, placeholders and paths into other projects are never reported,
+nor is a path whose resolved location would leave the repository, through
+`..` segments or a symlink.
 
 ### H5: Implicit Instruction Failure
 
 Checks selected vague qualifiers ("be concise", "be helpful", "use common sense"),
 ambiguous conditionals ("as needed", "when appropriate"), figurative verbs
-("lean into", "err on the side of", "keep it simple"). The instruction-count finding is LOW for a literal extracted from Python. In a
+("lean into", "err on the side of", "keep it simple"). A trailing "be consistent"
+reminder sentence is omitted when the immediately preceding live sentence in the
+same paragraph or list item states an explicit rule with a quoted or inline-code
+example bound to the reminder's scope. Each exempt reminder needs its own rule.
+Standalone, unscoped, or unrelated-topic "be consistent" instructions still
+report LOW. The instruction-count finding is LOW for a literal extracted from Python. In a
 Markdown document, H2 does not report "loop / repeat / continue until <condition>"
 (a stated termination condition) or text inside a quoted example. For chat prompts only
 (`.txt`, `.prompt`, a config's system prompt, an extracted Python literal) it also
@@ -541,7 +582,10 @@ repository-relative and URI-encoded; outside-root locations are rejected. Source
 regions are included only where the parser/extractor can justify them. LintLang
 does not invent line numbers for every logical YAML/JSON location.
 
-Input errors are invocation notifications rather than ordinary lint results.
+Input errors produce invocation notifications. When the scanner reports
+uninspected content, the invocation also carries one `LL_PARTIAL_INSPECTION`
+warning. This warning alone does not change execution success or the verdict.
+Check `not_inspected` in the JSON report for the affected entries.
 Reports do not include absolute source paths, source snippets, or custom
 fingerprints. Descriptions and suggestions can still contain source-derived
 text; SARIF is not a guarantee that diagnostics contain no sensitive information.
@@ -557,8 +601,11 @@ no supported source line cannot satisfy GitLab's required line field: the
 report omits it, reports the count on standard error, and exits nonzero even
 in advisory mode. Input, baseline, and outside-root path failures also remain
 nonzero while stdout stays a valid array.
-The [GitLab guide](docs/gitlab.md) provides a copyable CI job and complete
-severity mapping.
+The [published GitLab CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci)
+is `gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0`. Component 1.0.0 defaults
+to scanner 0.9.0. See the [GitLab guide](docs/gitlab.md) for the component
+inputs, a pinned source template for self-managed instances, and severity
+mapping.
 
 Use a report path different from every input and baseline. Shell redirection can
 truncate an input before the CLI starts; the CLI cannot undo that. The Action's
@@ -566,6 +613,16 @@ truncate an input before the CLI starts; the CLI cannot undo that. The Action's
 Report generation does not perform an upload. See
 [GitHub Code Scanning](docs/github.md#code-scanning) for the sole maintained full
 workflow, artifact handoff, least-privilege permissions, and fork restrictions.
+
+## Woodpecker CI Docker plugin
+
+The [Woodpecker plugin catalog](https://woodpecker-ci.org/plugins/lintlang)
+lists LintLang. Run the released
+`ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153` image with Woodpecker's
+Docker backend on Linux amd64 or arm64. The step discovers supported files
+in the checkout, reports findings in the job log, and exits nonzero on
+`REVIEW`, `FAIL`, or a scan error. See the
+[pipeline step](integrations/woodpecker/docs.md) for the YAML configuration.
 
 ## Baselines
 
@@ -665,7 +722,7 @@ From a source checkout:
 lintlang scan samples/bad_tool_descriptions.yaml
 ```
 
-Excerpt from `lintlang 0.8.3`:
+Excerpt from `lintlang 0.10.0`:
 
 ```text
 FAIL — 1 CRITICAL, 1 HIGH, 5 MEDIUM, 3 LOW
@@ -684,7 +741,7 @@ Only the install reaches the network to obtain the package and dependencies.
 Every `lintlang scan` below is offline.
 
 ```bash
-python -m pip install lintlang==0.8.3
+python -m pip install lintlang==0.10.0
 
 cat > /tmp/agent.yaml <<'YAML'
 system_prompt: |
@@ -702,7 +759,7 @@ YAML
 lintlang scan /tmp/agent.yaml --fail-on fail
 ```
 
-`lintlang 0.8.3` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
+`lintlang 0.10.0` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
 H1.1 identifies the empty tool description. This is a successful detection; do
 not hide the exit status with `|| true`. To use the newest package instead, run
 `python -m pip install --upgrade lintlang` and re-read the counts below as approximate.
@@ -760,7 +817,7 @@ left alone; review it before replacing it with `--force`. See
 Use the same inputs and outcomes with PowerShell-native temporary paths:
 
 ```powershell
-python -m pip install lintlang==0.8.3
+python -m pip install lintlang==0.10.0
 $badPath = Join-Path $env:TEMP "agent.yaml"
 $fixedPath = Join-Path $env:TEMP "agent-fixed.yaml"
 
@@ -806,6 +863,7 @@ python -m lintlang scan (Join-Path $env:TEMP "does-not-exist.yaml") --fail-on fa
 
 [GitHub CI](docs/github.md), [baselines](docs/baselines.md),
 [integrations and public ecosystem evidence](docs/integrations.md),
+[retry instruction comparison](examples/real-world/retry-bounds/README.md),
 [research lineage](docs/research.md), [product intent](INTENT.md),
 [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), and
 [Apache License 2.0](LICENSE). LintLang is maintained by

@@ -3,7 +3,20 @@ set -euo pipefail
 
 source dev-container-features-test-lib
 
-check "installed command reports the requested release" bash -c "lintlang --version | grep -Fx 'lintlang 0.7.0'"
+expected_version="${LINTLANG_EXPECTED_VERSION:-0.9.0}"
+# Each scenario names its base image's "ID VERSION_ID" so a mislabeled image fails.
+expected_os="${LINTLANG_EXPECTED_OS:?scenario must set LINTLANG_EXPECTED_OS}"
+install_root="/opt/lintlang-${expected_version}"
+
+# shellcheck disable=SC1091
+echo "Platform: $(. /etc/os-release && echo "${PRETTY_NAME}") $(uname -m); distribution $(/usr/bin/python3 --version)"
+"${install_root}/bin/python" -m pip list --format=freeze --disable-pip-version-check
+
+check "base image is ${expected_os}" bash -c ". /etc/os-release && [ \"\${ID} \${VERSION_ID}\" = '${expected_os}' ]"
+check "installed command reports the requested release" bash -c "lintlang --version | grep -Fx 'lintlang ${expected_version}'"
+check "command resolves into the pinned virtual environment" bash -c "[ \"\$(readlink -f \"\$(command -v lintlang)\")\" = '${install_root}/bin/lintlang' ]"
+check "virtual environment is built from the distribution interpreter" bash -c "grep -Eq '^home = /usr/bin/?$' '${install_root}/pyvenv.cfg'"
+check "distribution interpreter does not import LintLang" bash -c "! /usr/bin/python3 -c 'import lintlang' 2>/dev/null"
 
 cat > /tmp/lintlang-clean.yaml <<'YAML'
 system_prompt: |

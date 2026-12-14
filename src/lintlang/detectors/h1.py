@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from ..models import AgentConfig, Finding, Severity, SourceRegion, ToolDef, is_localization_reference
 
@@ -280,6 +281,63 @@ def _is_analysable(tool: ToolDef) -> bool:
     return len(_meaning_terms(tool)) >= _MIN_ANALYSABLE_TERMS
 
 
+_EMPHASIS_OPEN = re.compile(r"(?<![A-Za-z0-9_])_{1,3}(?=[^\s_])")
+_EMPHASIS_CLOSE = {
+    "_" * width: re.compile(r"(?<=[^\s_])" + "_" * width + r"(?![A-Za-z0-9_])")
+    for width in (1, 2, 3)
+}
+
+
+def _unwrap_emphasis(text: str) -> str:
+    """Strip one layer of balanced underscore emphasis outside identifiers."""
+    parts = []
+    start = 0
+    exhausted = set()
+    for opener in _EMPHASIS_OPEN.finditer(text):
+        marker = opener.group()
+        if opener.start() < start or marker in exhausted:
+            continue
+        closer = _EMPHASIS_CLOSE[marker].search(text, opener.end())
+        if closer is None:
+            # No later opener of this width can close either. Search the
+            # remaining suffix at most once per width on unbalanced input.
+            exhausted.add(marker)
+            continue
+        parts.extend((text[start:opener.start()], text[opener.end():closer.start()]))
+        start = closer.end()
+    if not parts:
+        return text
+    parts.append(text[start:])
+    return "".join(parts)
+
+
+def _mentions_tool_name(text: str, name: str) -> bool:
+    """Match an entire tool identifier, not a prefix or suffix of another."""
+    # Most tool pairs do not mention one another. Avoid constructing and
+    # compiling name-specific regexes for those pairs. Limit this fast path to
+    # ASCII so Unicode case-insensitive regex equivalences remain unchanged.
+    if text.isascii() and name.isascii() and name.lower() not in text.lower():
+        return False
+    # ASCII boundaries allow unspaced CJK prose around a name. Dots and hyphens
+    # join identifiers only when another identifier character is adjacent.
+    left = r"(?<![A-Za-z0-9_])(?<![A-Za-z0-9_][.-])"
+    right = r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])"
+    escaped = re.escape(name)
+    if re.search(left + escaped + right, text, re.IGNORECASE):
+        return True
+    # Emphasis may wrap a name or a whole phrase. Only remove paired
+    # delimiters outside identifiers, preserving host prefixes and suffixes.
+    # Handle a name inside an emphasized phrase without unbounded rescans.
+    for _ in range(2):
+        unwrapped = _unwrap_emphasis(text)
+        if unwrapped == text:
+            return False
+        if re.search(left + escaped + right, unwrapped, re.IGNORECASE):
+            return True
+        text = unwrapped
+    return False
+
+
 def _declared_alias(a: ToolDef, b: ToolDef) -> tuple[ToolDef, ToolDef] | None:
     """Return ``(alias, canonical)`` when one description admits it duplicates the other.
 
@@ -291,10 +349,19 @@ def _declared_alias(a: ToolDef, b: ToolDef) -> tuple[ToolDef, ToolDef] | None:
     for alias, canonical in ((a, b), (b, a)):
         if not canonical.name or not alias.description:
             continue
-        if _ALIAS_NOTICE.search(alias.description) and (
-            canonical.name.lower() in alias.description.lower()
-        ):
-            return alias, canonical
+        for notice in _ALIAS_NOTICE.finditer(alias.description):
+            # A status marker such as "SUPERSEDED by <id>" refers to a
+            # record's replacement id. A later mention of another tool that
+            # explains how to resolve the marker does not make that tool an
+            # alias. Restrict this exception to the explicit record-id
+            # placeholder; other "superseded by" wording keeps its existing
+            # alias behavior.
+            if notice.group(0).lower().startswith("superseded") and re.match(
+                r"\s+<\s*id\s*>", alias.description[notice.end() :], re.IGNORECASE
+            ):
+                continue
+            if _mentions_tool_name(alias.description, canonical.name):
+                return alias, canonical
     return None
 
 
@@ -311,11 +378,11 @@ def _cross_references(a: ToolDef, b: ToolDef) -> bool:
     measure. The best-written pairs would be the ones flagged.
     """
 
-    # Naming the sibling is not always disambiguation. "Compatibility alias for
-    # cogito_recall" names it in order to admit the two are the same tool — the
-    # most certain collision there is — and suppressing that inverts the check.
-    # Disambiguation says how the two differ; an alias notice says they do not.
-    if _ALIAS_NOTICE.search(a.description) or _ALIAS_NOTICE.search(b.description):
+    # Naming the sibling is not always disambiguation. A direct alias notice
+    # names it in order to admit the two are the same tool, so suppressing that
+    # inverts the check. Other status language (for example, a superseded-id
+    # marker) does not change what a separate tool-name reference means.
+    if _declared_alias(a, b) is not None:
         return False
 
     def mentions(text: str, target: ToolDef) -> bool:
@@ -334,7 +401,7 @@ def _cross_references(a: ToolDef, b: ToolDef) -> bool:
         # contain "ticket", and the prose "Get user data from the database"
         # opens with the exact word sequence of a sibling named `get_user`.
         # A real cross-reference names the tool, and naming it means writing it.
-        return target.name.lower() in text.lower()
+        return _mentions_tool_name(text, target.name)
 
     return mentions(a.description, b) or mentions(b.description, a)
 
@@ -452,8 +519,9 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     ones: ``name`` at most 64 characters of lowercase letters, digits and
     hyphens; ``description`` non-empty and at most 1024 characters.
     """
-    skill = config.skill
-    if skill is None:
+    cursor_rule = config.project_cursor_rule
+    skill = config.rule_description if cursor_rule else config.skill
+    if skill is None or config.rule_always_applies:
         return []
     findings: list[Finding] = []
 
@@ -473,28 +541,53 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             )
         )
 
-    label = skill.name or skill.dir_name or "this file"
+    source = Path(config.source_file)
+    # An unnamed command or sub-agent is called after its file by the host.
+    label = skill.name or skill.dir_name or source.stem or "this file"
+    subject = f"Cursor rule '{source.name}'" if cursor_rule else f"Skill '{label}'"
+    target = "rule" if cursor_rule else "skill"
+    selection = (
+        "An agent can use the description to decide when to apply a rule."
+        if cursor_rule
+        else "The description is the only text a model sees when deciding whether to load this skill."
+    )
     description = skill.description.strip()
     if not description:
         add(
             "H1.1", Severity.HIGH, "description", skill.description_line,
-            f"Skill '{label}' has front matter but no description. The description is the only text a model "
-            "sees when deciding whether to load this skill.",
-            "Add a 'description:' that says what the skill does AND when to use it.",
+            f"{subject} has front matter but no description. {selection}",
+            (
+                "Add a 'description:' that says what the rule governs and when the agent should apply it."
+                if cursor_rule
+                else "Add a 'description:' that says what the skill does AND when to use it."
+            ),
         )
     else:
-        if len(description) > _SKILL_DESCRIPTION_LIMIT:
+        if not cursor_rule and len(description) > _SKILL_DESCRIPTION_LIMIT:
+            # The 1024-character maximum is a field requirement of the Agent
+            # Skills specification
+            # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
+            # "Field requirements"). VS Code documents the same maximum
+            # (https://code.visualstudio.com/docs/agent-customization/agent-skills),
+            # so the message cites it as the durable host source. GitHub Copilot
+            # CLI 1.0.36 was reported to drop such skills without a warning
+            # (https://github.com/github/copilot-cli/issues/3494), but 1.0.69
+            # surfaces skill loading warnings, so the message does not cite it.
             add(
                 "H1.7", Severity.HIGH, "description", skill.description_line,
-                f"Skill '{label}' description is {len(description)} characters; the Agent Skills limit is "
-                f"{_SKILL_DESCRIPTION_LIMIT}. Hosts reject or truncate longer descriptions.",
+                f"Skill '{label}' description is {len(description)} characters; the Agent Skills "
+                f"specification and VS Code allow at most {_SKILL_DESCRIPTION_LIMIT}.",
                 "Move detail into the body. Keep the description to what the skill does and when to use it.",
             )
         if len(description) < 20:
             add(
                 "H1.2", Severity.MEDIUM, "description", skill.description_line,
-                f"Skill '{label}' has a very short description ({len(description)} chars): \"{description}\"",
-                "Say what the skill does and the situations that should trigger it.",
+                f"{subject} has a very short description ({len(description)} chars): \"{description}\"",
+                (
+                    "Say what the rule governs and when the agent should apply this rule."
+                    if cursor_rule
+                    else "Say what the skill does and the situations that should trigger it."
+                ),
                 evidence=description,
             )
         elif not _SKILL_TRIGGER.search(description):
@@ -504,8 +597,8 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 # this vocabulary does not know, so it is advice, not a verdict.
                 "H1.8", Severity.MEDIUM if len(description) < 120 else Severity.LOW, "description",
                 skill.description_line,
-                f"Skill '{label}' description says what the skill is but not when to use it. A model selects "
-                "a skill from its description alone.",
+                f"{subject} description says what the {target} is but not when to use it. "
+                + (selection if cursor_rule else "A model selects a skill from its description alone."),
                 "Add the trigger: 'Use when the user asks to ...', 'Use before ...', or the phrases that "
                 "should select it.",
                 evidence=description[:120],
@@ -522,10 +615,20 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 evidence=name,
             )
         elif name != skill.dir_name:
+            # The Agent Skills specification (https://agentskills.io/specification)
+            # says `name` must match the parent directory name. VS Code requires
+            # the match (https://code.visualstudio.com/docs/agent-customization/agent-skills),
+            # and `gh skill publish` (https://cli.github.com/manual/gh_skill_publish)
+            # rejects the mismatch with an error-level diagnostic. Claude Code
+            # (https://code.claude.com/docs/en/skills) resolves the command from
+            # the front matter `name` when present and supports a differing name,
+            # so a mismatch may be deliberate in a Claude Code-only skill.
             add(
                 "H1.9", Severity.MEDIUM, "name", skill.name_line,
                 f"Skill name '{name}' does not match its directory '{skill.dir_name}'. The Agent Skills "
-                "format requires them to be identical, and hosts resolve the skill by directory.",
+                "specification and VS Code require them to match, and `gh skill publish` rejects the "
+                "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
+                "in a Claude Code-only skill.",
                 f"Set 'name: {skill.dir_name}' or rename the directory.",
                 evidence=name,
             )

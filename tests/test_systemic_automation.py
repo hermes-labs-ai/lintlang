@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PROOF_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "proof-benchmark.yml"
 RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 RETIRED_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-sync.yml"
-RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.8.3.md"
+RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.9.0.md"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
 SYNC_SCRIPT = REPO_ROOT / "scripts" / "sync-version-docs.py"
@@ -63,7 +63,7 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert 'tags:\n      - "v*"' in text
     assert "workflow_dispatch:" in text
     assert not RETIRED_RELEASE_WORKFLOW.exists()
-    assert set(jobs) == {"build", "github-release", "publish"}
+    assert set(jobs) == {"build", "attest", "github-release", "publish"}
     assert all(
         job.get("permissions", {}).get("contents") != "write"
         for name, job in jobs.items()
@@ -97,7 +97,7 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert release_run.count("gh release create") == 1
     assert "dist/*.tar.gz" in release_run
     pypi = jobs["publish"]
-    assert pypi["needs"] == "github-release"
+    assert pypi["needs"] == ["build", "github-release"]
     assert pypi["environment"] == "pypi"
     assert pypi["permissions"] == {"actions": "read", "id-token": "write"}
     assert any(step.get("uses", "").startswith("pypa/gh-action-pypi-publish@") for step in pypi["steps"])
@@ -110,25 +110,18 @@ def test_release_workflow_is_tag_driven_and_publishes_curated_release_once():
     assert all(re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]) for step in action_steps)
 
 
-def test_curated_release_notes_match_the_083_public_contract():
+def test_curated_release_notes_match_the_090_public_contract():
     notes = RELEASE_NOTES.read_text(encoding="utf-8")
 
-    assert notes.startswith("# LintLang v0.8.3 — Better agent-file discovery and diagnostics\n")
-    assert "`.cursor/rules/*.mdc`" in notes
-    assert "Invalid YAML tool names" in notes
-    assert "which return a coverage error" in notes
-    assert "supported CrewAI" not in notes
-    assert "uvx --from lintlang==0.8.3 lintlang scan ." in notes
+    assert notes.startswith(
+        "# LintLang v0.9.0 — Descriptions are screened, and path flags are judged in context\n"
+    )
+    assert "uvx --from lintlang==0.9.0 lintlang scan ." in notes
     assert "No LLM calls during scanning" in notes
-    assert "v0.8.2...v0.8.3" in notes
-    assert "false positive" not in notes.lower()
-    assert "[@Soham-o](https://github.com/Soham-o)" in notes
-    assert "/pull/170" in notes
-    assert "/pull/174" in notes
-    assert "[@yunaremaia](https://github.com/yunaremaia)" in notes
-    assert "/pull/179" in notes
-    assert "/pull/180" in notes
-    assert "bounded NUL-density input-integrity guard" in notes
+    assert "v0.8.4...v0.9.0" in notes
+    assert "7 of 7 are genuine" in notes
+    assert "1,405 tools" in notes
+    assert "matched no eligible input" in notes
 
 
 def test_changelog_keeps_the_encoding_guard_claim_bounded():
@@ -217,6 +210,37 @@ def test_version_sync_updates_known_current_surfaces_and_preserves_held_pins():
     )
 
 
+def test_managed_files_state_the_current_version_in_prose_pins():
+    """Prose next to a pin must name the same version as the pin.
+
+    At the 0.8.4 bump the sync updated the machine-readable pins but left
+    the sentences explaining them at 0.8.3 ("Keep the `==0.8.3` pin" under a
+    `lintlang==0.8.4` command, a "0.8.3 or newer" acceptance floor under a
+    hook whose minimum version had moved). The sync patterns now cover
+    these shapes in the managed files; this test is the tripwire if a new
+    prose shape drifts.
+    """
+    sync = load_sync_script()
+    current = project_version()
+    shapes = (
+        re.compile(r"==(\d+\.\d+\.\d+)"),
+        re.compile(r"(\d+\.\d+\.\d+)\s+or newer"),
+        re.compile(r"differ from\s+(\d+\.\d+\.\d+)"),
+        re.compile(r"current\s+(\d+\.\d+\.\d+)\s+package"),
+    )
+    stale = []
+    for relative in sorted(sync.CURRENT_PIN_FILES):
+        path = REPO_ROOT / relative
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for shape in shapes:
+            for found in shape.findall(text):
+                if found != current:
+                    stale.append(f"{relative}: prose states {found}, current is {current}")
+    assert stale == []
+
+
 def test_version_sync_checks_the_tag_specific_release_notes(tmp_path):
     sync = load_sync_script()
     notes = tmp_path / ".github" / "releases" / "v0.8.4.md"
@@ -232,6 +256,24 @@ def test_version_sync_checks_the_tag_specific_release_notes(tmp_path):
     assert notes.read_text(encoding="utf-8") == (
         "# LintLang v0.8.4\n\n`uvx --from lintlang==0.8.4 lintlang scan .`\n"
     )
+
+
+def test_version_sync_refreshes_the_sparse_install_skill(tmp_path):
+    sync = load_sync_script()
+    primary = tmp_path / sync.PORTABLE_SKILL
+    compatibility = tmp_path / sync.COMPATIBILITY_SKILL
+    primary.parent.mkdir(parents=True)
+    compatibility.parent.mkdir(parents=True)
+    primary.write_text("Use `uvx --from lintlang==0.9.0`.\n", encoding="utf-8")
+    compatibility.write_text("Outdated install instructions.\n", encoding="utf-8")
+    arguments = ["--version", "0.10.0", "--root", str(tmp_path)]
+
+    assert sync.main([*arguments, "--check"]) == 1
+    assert compatibility.read_text(encoding="utf-8") == "Outdated install instructions.\n"
+    assert sync.main(arguments) == 0
+    assert primary.read_text(encoding="utf-8") == "Use `uvx --from lintlang==0.10.0`.\n"
+    assert compatibility.read_bytes() == primary.read_bytes()
+    assert sync.main([*arguments, "--check"]) == 0
 
 
 def test_version_sync_updates_versions_of_record_without_touching_other_fields():
@@ -252,3 +294,60 @@ def test_version_sync_updates_versions_of_record_without_touching_other_fields()
     assert 'version = "1.2.3"' in pyproject
     assert '"version": "0.8.4"' in metadata
     assert "/lintlang/0.8.4/" in metadata
+
+
+def test_core_sync_preserves_other_packages_and_host_contracts():
+    sync = load_sync_script()
+    text = "Install lintlang==0.9.1 with PyYAML==6.0.3. Keep the `==0.9.1` pin."
+    assert sync.synchronized_release_surface(Path("integrations/herdr/README.md"), text, "0.10.0") == (
+        "Install lintlang==0.10.0 with PyYAML==6.0.3. Keep the `==0.10.0` pin."
+    )
+    for path in ("package.json", "integrations/vscode/package.json", "integrations/opencode/v2/index.js"):
+        assert Path(path) not in sync.CURRENT_PIN_FILES | sync.JSON_VERSION_FILES
+    assert sync.synchronized_release_surface(
+        Path("integrations/opencode/README.md"), "Stable from `0.9.0` through `1.x`.", "0.10.0"
+    ) == "Stable from `0.9.0` through `1.x`."
+
+
+def test_core_sync_respects_host_specific_install_sections():
+    sync = load_sync_script()
+    path = Path("docs/integrations.md")
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    updated = sync.synchronized_release_surface(path, text, "9.8.7")
+    def section(doc, heading):
+        return doc.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    for heading in ("Pi", "Hermes Agent"):
+        assert "uvx --from lintlang==" in section(text, heading)
+        assert section(updated, heading) == section(text, heading)
+    assert "uvx --from lintlang==9.8.7 lintlang scan --format json -- .cursor/" in updated
+
+
+def test_release_instructions_follow_matching_source_tags():
+    sync = load_sync_script()
+    for filename, target in (
+        ("skills/lintlang/SKILL.md", "src/lintlang/scanner.py"),
+        ("llms.txt", "integrations/opencode/README.md"),
+        ("mega-linter-plugin-lintlang/README.md", "mega-linter-plugin-lintlang/native/"),
+    ):
+        path = Path(filename)
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        updated = sync.synchronized_release_surface(path, text, "9.8.7")
+        assert f"/v9.8.7/{target}" in updated
+        assert "lintlang==9.8.7" in updated
+        assert sync.synchronized_release_surface(path, updated, "9.8.7") == updated
+
+
+def test_readme_sync_only_advances_the_codex_skill(tmp_path):
+    sync = load_sync_script()
+    source = README.read_text(encoding="utf-8")
+    (tmp_path / "README.md").write_text(source, encoding="utf-8")
+    assert sync.main(["--version", "9.8.7", "--root", str(tmp_path)]) == 0
+    updated = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "lintlang --pin v9.8.7 --agent codex" in updated
+    assert updated == re.sub(
+        r"(gh skill install hermes-labs-ai/lintlang lintlang --pin v)[0-9.]+(?= --agent codex)",
+        r"\g<1>9.8.7",
+        source,
+        count=1,
+    )

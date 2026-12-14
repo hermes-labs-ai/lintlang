@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from importlib.metadata import EntryPoint
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+
+import yaml
 
 from lintlang.integrations.hermes_agent import _is_instruction_surface, pre_verify, register
 
@@ -27,6 +30,20 @@ def test_entry_point_loads_register_function() -> None:
         group="hermes_agent.plugins",
     )
     assert entry_point.load() is register
+
+
+def test_managed_plugin_declares_and_reuses_the_released_hook() -> None:
+    plugin = Path(__file__).resolve().parents[1] / "integrations" / "hermes-agent"
+    manifest = yaml.safe_load((plugin / "plugin.yaml").read_text(encoding="utf-8"))
+    assert manifest["name"] == "lintlang"
+    assert manifest["provides_hooks"] == ["pre_verify"]
+    assert manifest["python_dependencies"] == [f"lintlang=={manifest['version']}"]
+
+    spec = spec_from_file_location("managed_lintlang_plugin", plugin / "__init__.py")
+    assert spec is not None and spec.loader is not None
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.register is register
 
 
 def test_instruction_surface_scope_is_narrow() -> None:

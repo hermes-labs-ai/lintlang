@@ -9,6 +9,8 @@ Use this repo when you need to:
 - scan `.py` files for embedded prompts and uncalibrated thresholds (P1/P2 detectors)
 - preflight one present instruction plus explicit typed context before a host sends it
 
+Content patterns (missing bounds, conflicting requirements) run on prompts and instruction files, and over tool, parameter, and skill descriptions, each screened as its own segment; tool definitions are also checked structurally.
+
 Primary CLI:
 - `lintlang scan <file-or-dir>`
 - `lintlang scan <path> --format json`
@@ -19,6 +21,7 @@ Outputs:
 - ERROR, PASS, REVIEW, FAIL, or SKIPPED (nothing to inspect; never a pass) scan outcomes
 - an `inspected` count of the tools, prompts and messages each verdict covers
 - structural findings with pattern IDs `H1` to `H7`, `P1`, and `P2`
+- opt-in `O1` checks for direct conflicts across files with `lintlang scan --discover . --orchestration`
 - optional JSON output for CI pipelines
 - separate preflight states `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, and `ERROR`
 - exact preflight spans, stable `PF001`-`PF005` IDs, and source-bound optional corrections
@@ -33,8 +36,60 @@ Key success condition:
 - the same input files produce the same verdict and structural findings with no network or model calls
 - the same preflight request produces byte-stable redacted output; unavailable coverage never becomes clean
 
+## Claude Code
+
+- [Choose a Claude plugin](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#choose-a-claude-plugin). For a named file, use the local `lintlang@lintlang` plugin. The Hermes Labs marketplace also ships it as `lintlang@hermes-labs`.
+- For a pasted, redacted report, use `lintlang@anthropic-plugin-directory`. It cannot scan files. Both tasks use `/lintlang:lintlang-audit`. Check the enabled plugin ID before asking for an audit.
+
+## GitHub Actions advisory pull request check
+
+- [Advisory CI setup](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#try-one-advisory-check) shows how to scan one tracked instruction file on a pull request and where to read the findings.
+- [Copyable workflow](https://github.com/hermes-labs-ai/lintlang/blob/main/.github/workflows/lintlang-advisory.yml) uses an immutable release pin and repository read permission. Its Actions run annotation gives the finding count and a short preview. The run Summary lists up to 20 rule codes and available line numbers. Leave the finding threshold unset for an advisory run.
+- [Browser workflow builder](https://lintlang.ai/playground#advisory-check) generates the workflow from one tracked file path and supports copy and download.
+- In Context7, query `/hermes-labs-ai/lintlang` with `version=v0.9.0` as a hint for the 0.9.0 example and verify the returned workflow against the copyable source.
+
+## APM project skill for Codex and Claude Code
+
+- [Manifest and lockfile](https://github.com/hermes-labs-ai/lintlang/blob/main/examples/apm-team-skill/README.md) for Microsoft Agent Package Manager 0.39.4. From a consumer repository, `apm install --frozen` restores the exact on-demand skill to `.agents/skills/lintlang/` and `.claude/skills/lintlang/`. Its scanner is the released LintLang 0.9.0.
+
+## Pi project skill for team instruction reviews
+
+- From the target repository root, review the package source and project settings, then run `pi install git:github.com/hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 -l --approve`. Review and commit the resulting `.pi/settings.json` declaration. Teammates start Pi at the repository root and grant trust after reviewing project configuration.
+- In the Pi 1.8.0 check on v0.9.0, the trusted root loaded `skill:lintlang` from the project package in a fresh clone. Invoke `/skill:lintlang` for a named instruction file and confirm the scanner result. The skill uses an installed scanner or the pinned LintLang 0.10.0 `uvx` fallback for advisory checks.
+- Check the loaded skill source if you used the old manual setup. In Pi 1.8.0, a manual personal or project copy took precedence. Back up only the hand-copied LintLang directory outside skill discovery and restart Pi.
+- [Pi package setup, upgrade, and removal](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#pi). The [LintLang Pi guide](https://lintlang.ai/integrations/pi) also explains the named-file workflow.
+
+## OpenCode V2.4.5 project-local advisory plugin
+
+- For OpenCode 2.4.5, follow the [adapter installation guide](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/integrations/opencode/README.md) and install the matching CLI with `pipx install lintlang==0.10.0`. Older pinned installers may require a different version.
+- Restart OpenCode and use direct `write` with an absolute path to create `ticket-lookup/SKILL.md` with a mismatched frontmatter name. Look for `H1.9` in the tool result, then use direct `edit` to correct the name and confirm the guidance clears. The hook checks first writes with matching creation metadata and file content, and edits with changed-file metadata. Ordinary `write` overwrites, patches, relative paths, and nested Code Mode calls are outside its coverage.
+- The `lintlang.js` loader targets [OpenCode 1.18.27's legacy plugin API](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/opencode/README.md#opencode-v11827). Use the V2 directory plugin on OpenCode 2.4.5.
+
+## Trunk Check local custom linter
+
+- [Use the tested Trunk Check starter](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/trunk) with `lintlang@0.10.0` and selectors for `AGENTS.md`, `SKILL.md`, and `agent.yaml`.
+- Run `TRUNK_TELEMETRY=off trunk check --all --filter=lintlang --no-fix --print-failures` from the repository root to inspect matching files, including unchanged ones. Trunk reads LintLang's SARIF output and applies its own threshold. Use `level: none` for advisory findings. For a blocking audit, keep `--all` and set `level: medium` to reject medium and higher findings.
+- For changed-file review, omit `--all` and pass `--show-existing` to see findings whose source lines are outside the diff. Trunk can report those findings and still exit 0.
+
+## GitLab CI/CD Catalog
+
+- [LintLang CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci). Include `gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0` for the GitLab Code Quality report. The component defaults to LintLang scanner 0.9.0. See the [GitLab setup guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md).
+
+## Woodpecker CI plugin catalog
+
+- [LintLang in the Woodpecker plugin catalog](https://woodpecker-ci.org/plugins/lintlang). Run `ghcr.io/hermes-labs-ai/lintlang-woodpecker:0.10.0@sha256:3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153` with the Docker backend on Linux amd64 or arm64. See the [pipeline step](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/woodpecker/docs.md).
+
+## MegaLinter native beta and SARIF
+
+- [Run LintLang in MegaLinter without Docker](https://github.com/hermes-labs-ai/lintlang/blob/main/mega-linter-plugin-lintlang/README.md#run-without-docker) for the pinned descriptor, opt-in command, JSON file selection check, and SARIF report paths.
+
+## Testing retry instructions
+
+- [Replay the retry cases](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds) for H2 and compare two disagreements with SkillEvaluator. NVIDIA’s project reused the 12 cases in its own tests. Its opt-in rule has no LintLang dependency.
+
 ## Third-party adoption (public sources)
 
+- BMAD UltraCode Goal's [pinned package script](https://github.com/armelhbobdad/bmad-module-ultracode-goal/blob/4a28a4e8fce31f78a27c2312198c9773a8e56140/package.json) runs LintLang 0.8.1 on skill instructions and blocks HIGH or CRITICAL findings. The [pull request job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/47342464971/job/145073550162) and [post-merge job](https://github.com/armelhbobdad/bmad-module-ultracode-goal/actions/runs/47343467468/job/145076988120) both passed on December 4, 2026.
 - Character.AI's Larch repository pins `lintlang==0.3.1` in CI and fails on HIGH or CRITICAL findings; its linting reference links this repository as the upstream: https://github.com/character-ai/larch/blob/210d08a8f6c1b0dd14c27b709c66471bd31a5636/docs/linting.md (pin recorded in https://github.com/character-ai/larch/blob/7963b4c432747f32bcba22960745568a330344f3/.github/workflows/requirements-agent-linters.txt, merged via https://github.com/character-ai/larch/pull/7960)
 - MegaLinter's third-party plugin catalog lists lintlang as the `AI_LINTLANG` linter and resolves the descriptor from this repository; the linked record documents an opt-in plugin entry, not a bundled MegaLinter default: https://github.com/oxsecurity/megalinter/blob/9d4e685d4f31cecdd53743a08704cd23d9c01811/docs/plugins.md
 - Independent Gentoo packaging in the unofficial Haven overlay, which tracks upstream releases across successive ebuild bumps and whose `metadata.xml` records this repository as the upstream remote: https://github.com/thehaven/haven-overlay/tree/fbed4463d4e213a3bce98babbfc72ef78722d255/dev-util/lintlang

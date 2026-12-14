@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from lintlang.cli import main
 from lintlang.report import compute_verdict
-from lintlang.scanner import scan_file
+from lintlang.scanner import scan_file, scan_source
 
 LONG_GUIDE = (
     "# Guide\n\n" + "\n".join(f"- Step {i}: Run the formatter. Then commit the result." for i in range(40)) + "\n"
+)
+INVALID_SKILL = (
+    "---\n"
+    "name: invalid-yaml\n"
+    "description: Use when collecting logs: redaction-marker\n"
+    "---\n\n"
+    "Collect the requested log files.\n"
 )
 
 
@@ -53,14 +61,15 @@ def test_markdown_filename_alone_does_not_make_ordinary_prose_a_chat_prompt(tmp_
     assert result.inspected["instructions"] == 1
 
 
-def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_path):
+@pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md"])
+def test_documented_instruction_surface_stays_a_document_with_role_language(tmp_path, name):
     text = (
         "# Instructions\n\nYou are the repository maintainer.\n\n"
         + "\n".join(f"- Check repository requirement {i} and record the outcome." for i in range(12))
         + "\n"
     )
 
-    result = scan(tmp_path, "AGENTS.md", text)
+    result = scan(tmp_path, name, text)
 
     assert not any("priority ordering" in f.description for f in result.structural_findings)
     assert result.inspected["instructions"] == 1
@@ -74,10 +83,63 @@ def test_findings_carry_the_file_line_and_quote_the_whole_line(tmp_path):
 
 
 def test_front_matter_is_not_linted_as_prose(tmp_path):
+    # The front-matter block is not body prose: no detector reads it as
+    # document text. Since WP5 the description itself is screened as its
+    # own segment, located at skill.description — the text below FAILs as
+    # a system prompt, so it is caught there, and only there.
     text = "---\nname: retry-helper\ndescription: Use when a task says keep trying until it works.\n---\n\nBody.\n"
-    assert not [
-        f for f in scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings if f.pattern_id == "H2"
-    ]
+    findings = scan(tmp_path, "skills/retry-helper/SKILL.md", text).structural_findings
+    h2 = [f for f in findings if f.pattern_id == "H2"]
+    assert h2 and {f.location for f in h2} == {"skill.description"}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "expected_exit"),
+    [
+        (["SKILL.md"], 1),
+        (["SKILL.md", "--fail-on", "fail"], 1),
+        ([".", "--fail-on", "fail"], 1),
+        (["--discover", ".", "--fail-on", "fail"], 1),
+        (["--discover", "."], 0),
+    ],
+)
+def test_invalid_skill_front_matter_is_an_input_error(tmp_path, monkeypatch, capsys, inputs, expected_exit):
+    monkeypatch.chdir(tmp_path)
+    Path("SKILL.md").write_text(INVALID_SKILL, encoding="utf-8")
+    Path("AGENTS.md").write_text(LONG_GUIDE, encoding="utf-8")
+
+    assert main(["scan", *inputs, "--format", "json"]) == expected_exit
+    captured = capsys.readouterr()
+    rows = {Path(item["file"]).name: item for item in json.loads(captured.out)}
+    assert rows["SKILL.md"]["verdict"] == "ERROR"
+    assert rows["SKILL.md"]["input_error"] == (
+        "Failed to parse: Invalid YAML front matter in SKILL.md at line 3, column 38"
+    )
+    assert rows["SKILL.md"]["structural_findings"] == []
+    assert "redaction-marker" not in captured.out + captured.err
+    if "." in inputs:
+        assert rows["AGENTS.md"]["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("name", ["notes.md", "skill.md", ".claude/commands/sample.md"])
+def test_invalid_skill_yaml_does_not_change_other_markdown_parsing(name):
+    result = scan_source(INVALID_SKILL, name)
+    assert result.input_error is None
+    assert compute_verdict(result) == "PASS"
+
+
+def test_skill_without_front_matter_keeps_leading_markdown_thematic_break():
+    result = scan_source("---\n\n# Instructions\n\nCollect the requested log files.\n", "SKILL.md")
+    assert result.input_error is None
+    assert compute_verdict(result) == "PASS"
+    assert result.inspected["instructions"] == 1
+
+
+def test_skill_front_matter_constructor_error_is_safe_for_in_memory_scans():
+    source = "\ufeff---\r\nname: sample\r\ndescription: !redaction-marker Collect the logs\r\n---\r\n"
+    result = scan_source(source, "sample/SKILL.md")
+    assert compute_verdict(result) == "ERROR"
+    assert result.input_error == "Failed to parse: Invalid YAML front matter in SKILL.md at line 3, column 14"
 
 
 class TestSkillFrontMatter:
@@ -107,28 +169,59 @@ class TestSkillFrontMatter:
         )
 
     def test_description_over_the_limit(self, tmp_path):
-        assert "H1.7" in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1100)
+        found = self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1100)
+        finding = found["H1.7"]
+        assert finding.severity.value == "high"
+        assert finding.description == (
+            "Skill 'pdf-tools' description is 1109 characters; the Agent Skills specification "
+            "and VS Code allow at most 1024."
+        )
+        assert finding.suggestion.startswith("Move detail into the body.")
+        # The rule cites the documented limit; it claims nothing about how hosts enforce it.
+        assert "reject" not in finding.description.lower()
+        assert "truncate" not in finding.description.lower()
+        assert "silently" not in finding.description.lower()
+
+    def test_description_at_the_limit(self, tmp_path):
+        assert "H1.7" not in self.codes(tmp_path, "name: pdf-tools\ndescription: Use when " + "x" * 1015)
 
     def test_name_must_match_directory(self, tmp_path):
         found = self.codes(tmp_path, "name: pdf-helper\ndescription: Use when the user mentions a PDF file.")
-        assert "does not match its directory" in found["H1.9"].description
+        finding = found["H1.9"]
+        assert finding.severity.value == "medium"
+        assert finding.description == (
+            "Skill name 'pdf-helper' does not match its directory 'pdf-tools'. The Agent Skills "
+            "specification and VS Code require them to match, and `gh skill publish` rejects the "
+            "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
+            "in a Claude Code-only skill."
+        )
+        assert finding.suggestion == "Set 'name: pdf-tools' or rename the directory."
+        assert "resolve the skill by directory" not in finding.description
 
     def test_invalid_name(self, tmp_path):
         found = self.codes(
             tmp_path, "name: PDF_Tools\ndescription: Use when the user mentions a PDF file.", "PDF_Tools"
         )
-        assert "not a valid" in found["H1.9"].description
+        finding = found["H1.9"]
+        assert finding.severity.value == "medium"
+        assert finding.description == (
+            "Skill name 'PDF_Tools' is not a valid Agent Skills name (1-64 characters: "
+            "lowercase letters, digits and single hyphens)."
+        )
+        assert finding.suggestion == "Rename it, for example 'pdf-form-filler'."
 
 
 class TestDanglingReferences:
-    def repo(self, tmp_path, body):
+    def repo(self, tmp_path, body, name="AGENTS.md"):
         (tmp_path / ".git").mkdir()
         (tmp_path / "src").mkdir()
         (tmp_path / "src" / "app.py").write_text("")
-        return [f for f in scan(tmp_path, "AGENTS.md", body).structural_findings if f.code == "H4.5"]
+        return [f for f in scan(tmp_path, name, body).structural_findings if f.code == "H4.5"]
 
-    def test_missing_file_under_an_existing_directory(self, tmp_path):
-        found = self.repo(tmp_path, "Entry point is `src/app.py`.\nConfig loading lives in `src/config/loader.py`.\n")
+    @pytest.mark.parametrize("name", ["AGENTS.md", "AGENTS.override.md"])
+    def test_missing_file_under_an_existing_directory(self, tmp_path, name):
+        body = "Entry point is `src/app.py`.\nConfig loading lives in `src/config/loader.py`.\n"
+        found = self.repo(tmp_path, body, name)
         assert [f.location for f in found] == ["reference:src/config/loader.py"]
         assert found[0].source_region.start_line == 2
 
@@ -164,7 +257,7 @@ def test_ordinary_markdown_metadata_is_not_skill_selection(tmp_path, path, front
 
 @pytest.mark.parametrize("path", [
     "my-skill/SKILL.md", ".claude/agents/reviewer.md", ".claude/commands/review.md",
-    ".cursor/rules/style.mdc", ".claude/commands/release/deploy.md",
+    ".claude/commands/release/deploy.md",
 ])
 @pytest.mark.parametrize("front,code", [
     ("name: reviewer", "H1.1"),
@@ -173,6 +266,60 @@ def test_ordinary_markdown_metadata_is_not_skill_selection(tmp_path, path, front
 def test_selection_definition_metadata_keeps_findings(tmp_path, path, front, code):
     result = scan(tmp_path, path, f"---\n{front}\n---\n\nBody.\n")
     assert code in {f.code for f in result.structural_findings}
+
+
+@pytest.mark.parametrize("path,label", [
+    (".claude/commands/review.md", "review"),
+    (".claude/commands/release/deploy.md", "deploy"),
+    (".claude/agents/reviewer.md", "reviewer"),
+])
+def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, label):
+    # Commands rarely carry `name:`; the host names them after the file.
+    result = scan(tmp_path, path, "---\ndescription: Writes a status summary from a template.\n---\n\nBody.\n")
+    (finding,) = [f for f in result.structural_findings if f.code == "H1.8"]
+    assert finding.description.startswith(f"Skill '{label}' description")
+    assert "this file" not in finding.description
+
+
+@pytest.mark.parametrize("always_apply", ["false", "yes", "on", '"true"'])
+def test_cursor_rule_description_finding_names_the_rule_file(tmp_path, always_apply):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        f"---\nalwaysApply: {always_apply}\ndescription: style\n---\n\nUse two-space indentation.\n",
+    )
+    (finding,) = [f for f in result.structural_findings if f.code == "H1.2"]
+    assert finding.description.startswith("Cursor rule 'style.mdc'")
+    assert "rule" in finding.suggestion
+    assert finding.location == "frontmatter.description"
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("description", ["", "style", "A style guide for every file in the project."])
+@pytest.mark.parametrize("path", [".cursor/rules/style.mdc", ".cursor/rules/nested/style.mdc", "rules/style.mdc"])
+def test_always_applied_cursor_rule_checks_the_body_without_requiring_a_description(tmp_path, path, description):
+    result = scan(
+        tmp_path,
+        path,
+        f"---\nalwaysApply: true\ndescription: {description}\n---\n\nMaybe try to be helpful if possible.\n",
+    )
+    assert not any(f.pattern_id == "H1" for f in result.structural_findings)
+    assert result.inspected["instructions"] == 1
+    (finding,) = [f for f in result.structural_findings if f.code == "H5"]
+    assert finding.source_region.start_line == 6
+
+
+def test_always_applied_project_rule_keeps_dangling_reference_detection(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nalwaysApply: true\ndescription: style\n---\n\nRead `src/missing.py`.\n",
+    )
+    (finding,) = [f for f in result.structural_findings if f.code == "H4.5"]
+    assert finding.source_region.start_line == 6
+    assert "skill_description" not in result.inspected
 
 
 @pytest.mark.parametrize("front,code,exit_code", [
@@ -190,3 +337,103 @@ def test_directory_cli_scans_cursor_rules_without_classifying_assets(tmp_path, c
     assert code in {finding["code"] for finding in results[str(tmp_path / rule)]["structural_findings"]}
     for path in controls:
         assert not any(finding["pattern_id"] == "H1" for finding in results[str(tmp_path / path)]["structural_findings"])
+
+
+def test_cursor_rule_short_description_is_labelled_as_a_rule(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nYou should maybe try to be helpful.\n",
+    )
+    (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.2"]
+    assert "Cursor rule 'style.mdc'" in finding.description
+    assert "Skill" not in finding.description
+    assert "when the agent should apply this rule" in finding.suggestion
+
+
+def test_cursor_rule_missing_description_is_labelled_as_a_rule(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\nglobs: \"*.py\"\nalwaysApply: false\n---\n\nWrite clear code.\n",
+    )
+    (finding,) = [finding for finding in result.structural_findings if finding.code == "H1.1"]
+    assert "Cursor rule 'style.mdc'" in finding.description
+    assert "when the agent should apply it" in finding.suggestion
+
+
+def test_cursor_rule_with_always_apply_true_is_not_selection_checked(tmp_path):
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: style\nglobs: \"*.py\"\nalwaysApply: true\n---\n\nWrite clear code.\n",
+    )
+    assert not any(finding.pattern_id == "H1" for finding in result.structural_findings)
+
+
+def test_cursor_description_does_not_use_agent_skill_length_limit(tmp_path):
+    description = "Use this rule when editing Python files. " * 30
+    result = scan(tmp_path, ".cursor/rules/style.mdc", f"---\ndescription: {description}\n---\n\nBody.\n")
+    assert not any(f.code == "H1.7" for f in result.structural_findings)
+
+
+def test_project_cursor_rule_keeps_instruction_checks_with_prompt_heading(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    result = scan(
+        tmp_path,
+        ".cursor/rules/style.mdc",
+        "---\ndescription: Use when editing Python.\n---\n\n# Prompt\n\nRead `src/missing.py`.\n",
+    )
+    assert result.inspected["instructions"] == 1
+    assert any(f.code == "H4.5" for f in result.structural_findings)
+
+
+def test_cursor_collection_without_description_or_body_remains_uninspected(tmp_path):
+    result = scan(tmp_path, "rules/style.mdc", "---\nglobs: '*.py'\n---\n")
+    assert "skill_description" not in result.inspected
+    assert result.skipped
+
+
+def test_skill_consistency_reminder_after_explicit_heading_rules_is_not_flagged(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".git").mkdir()
+    bodies = {
+        "scoped": (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode". '
+            "Be consistent within a page.\n"
+        ),
+        "unscoped": "Be consistent within a page.\n",
+        "control": (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode".\n'
+        ),
+    }
+    for name, body in bodies.items():
+        skill = tmp_path / name / "SKILL.md"
+        skill.parent.mkdir()
+        skill.write_text(
+            f"---\nname: {name}\ndescription: Review a Markdown article when asked to check its headings.\n---\n\n"
+            f"# Review headings\n\n{body}",
+            encoding="utf-8",
+        )
+
+    monkeypatch.chdir(tmp_path)
+    targets = ["scoped/SKILL.md", "unscoped/SKILL.md", "control/SKILL.md"]
+    assert main(["scan", *targets, "--format", "json"]) == 0
+    rows = {Path(item["file"]).as_posix(): item for item in json.loads(capsys.readouterr().out)}
+
+    assert rows["scoped/SKILL.md"]["structural_findings"] == []
+    assert rows["control/SKILL.md"]["structural_findings"] == []
+    (finding,) = rows["unscoped/SKILL.md"]["structural_findings"]
+    assert finding["code"] == "H5"
+    assert finding["severity"] == "low"
+    assert finding["line"] == 8
+    assert rows["scoped/SKILL.md"]["herm"]["score"] == rows["control/SKILL.md"]["herm"]["score"]
+
+    assert main(["scan", *targets, "--patterns", "H5", "--format", "sarif"]) == 0
+    sarif = json.loads(capsys.readouterr().out)
+    results = sarif["runs"][0]["results"]
+    assert len(results) == 1
+    assert results[0]["ruleId"] == "H5"
+    assert results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "unscoped/SKILL.md"

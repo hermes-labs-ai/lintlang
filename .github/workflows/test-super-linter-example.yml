@@ -1,0 +1,88 @@
+name: Test Super-Linter example
+
+on:
+  pull_request:
+    paths:
+      - 'examples/super-linter/**'
+      - 'examples/real-world/skill-empty-description/fixtures/**'
+      - '.github/workflows/test-super-linter-example.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-super-linter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Replay first and recurring checks
+        shell: bash
+        run: |
+          image=ghcr.io/super-linter/super-linter:v9.0.0@sha256:496fe2e10c487771d42eede90cacfc767324db5ac9ddc9f3b2f490afa0a1db73
+          fixture="$RUNNER_TEMP/super-linter-consumer"
+          cache="$RUNNER_TEMP/super-linter-pre-commit"
+          event_file="$RUNNER_TEMP/super-linter-pull-request.json"
+          skill=skills/release-notes-drafter/SKILL.md
+          samples="$GITHUB_WORKSPACE/examples/real-world/skill-empty-description/fixtures"
+          mkdir -p "$fixture/.github/linters" "$fixture/$(dirname "$skill")" "$cache"
+          cp examples/super-linter/pre-commit-config.yaml "$fixture/.github/linters/.pre-commit-config.yaml"
+          cd "$fixture"
+          git init --initial-branch=main
+          git config user.name 'Fixture test'
+          git config user.email 'fixture@example.invalid'
+          cp "$samples/broken/release-notes-drafter/SKILL.md" "$skill"
+          printf '# Notes\n\nSample text.\n' > notes.md
+          git add .
+          git commit -m 'Test the instruction baseline and pre-commit config'
+
+          run_linter() {
+            local whole_tree="$1" expected_status="$2" logfile="$3"
+            local status=0 fixture_head
+            fixture_head=$(git rev-parse HEAD)
+            # Exercise the released Action's PR event path, including its merge base.
+            jq -n --arg head "$fixture_head" \
+              '{number: 1, repository: {default_branch: "main"}, pull_request: {head: {sha: $head}}}' \
+              > "$event_file"
+            docker run --rm \
+              -e GITHUB_EVENT_NAME=pull_request -e GITHUB_EVENT_PATH=/tmp/fixture-event.json \
+              -e GITHUB_WORKSPACE=/tmp/lint -e "GITHUB_SHA=$fixture_head" \
+              -e MULTI_STATUS=false -e ENABLE_GITHUB_ACTIONS_STEP_SUMMARY=false \
+              -e ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT=false \
+              -e "VALIDATE_ALL_CODEBASE=$whole_tree" \
+              -e VALIDATE_PRE_COMMIT=true -e VALIDATE_MARKDOWN=true \
+              -e PRE_COMMIT_HOME=/tmp/lintlang-pre-commit-cache \
+              -v "$fixture:/tmp/lint" -v "$cache:/tmp/lintlang-pre-commit-cache" \
+              -v "$event_file:/tmp/fixture-event.json:ro" \
+              "$image" > "$logfile" 2>&1 || status=$?
+            cat "$logfile"
+            printf 'Super-Linter exit %s (expected %s)\n' "$status" "$expected_status"
+            test "$status" -eq "$expected_status"
+          }
+
+          run_linter true 2 "$RUNNER_TEMP/first-finding.log"
+          grep -F 'Successfully linted MARKDOWN' "$RUNNER_TEMP/first-finding.log"
+          grep -F 'H1.1' "$RUNNER_TEMP/first-finding.log"
+
+          git checkout -b recurring
+          cp "$samples/fixed/release-notes-drafter/SKILL.md" "$skill"
+          git add "$skill"
+          git commit -m 'Repair the skill description'
+          run_linter false 0 "$RUNNER_TEMP/repaired.log"
+          grep -E 'LintLang agent instruction review.*Passed' "$RUNNER_TEMP/repaired.log"
+
+          git checkout -b unrelated main
+          printf '\nA change outside the hook scope.\n' >> notes.md
+          git add notes.md
+          git commit -m 'Edit only an unrelated file while the broken skill is unchanged'
+          run_linter false 0 "$RUNNER_TEMP/unrelated.log"
+          grep -E 'LintLang agent instruction review.*Skipped' "$RUNNER_TEMP/unrelated.log"
+
+          printf 'Markdown linter still checks this line. \n' >> notes.md
+          git add notes.md
+          git commit -m 'Introduce a Markdown-only issue'
+          run_linter false 2 "$RUNNER_TEMP/markdown-only.log"
+          grep -F 'MD009' "$RUNNER_TEMP/markdown-only.log"

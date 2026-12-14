@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^(write_file|edit)$",
+        "hooks": [
+          {
+            "name": "lintlang-instructions-after-edit",
+            "type": "command",
+            "shell": "bash",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/after_edit.py\"",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}

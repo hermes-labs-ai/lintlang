@@ -61,7 +61,7 @@ class TestStdinIdentity:
         assert exit_code == 0
         data = json.loads(capsys.readouterr().out)
         assert len(data) == 1
-        assert data[0]["file"] == "config/agent.json"
+        assert data[0]["file"] == str(Path("config/agent.json"))
         assert data[0]["input_error"] is None
 
     def test_virtual_path_is_used_for_locations(self, stdin_text, capsys):
@@ -72,7 +72,7 @@ class TestStdinIdentity:
 
         assert exit_code == 0
         data = json.loads(capsys.readouterr().out)
-        assert data[0]["file"] == "virtual/tools.yaml"
+        assert data[0]["file"] == str(Path("virtual/tools.yaml"))
         assert data[0]["structural_findings"]
 
     @pytest.mark.parametrize(
@@ -90,6 +90,45 @@ class TestStdinIdentity:
         from_stdin = capsys.readouterr().out
 
         assert from_stdin == from_file
+
+    def test_cursor_rule_stdin_matches_a_real_file_scan(self, tmp_path, stdin_text, capsys):
+        rule = tmp_path / ".cursor" / "rules" / "reviewer.mdc"
+        rule.parent.mkdir(parents=True)
+        args = ["--patterns", "H1", "--format", "json", "--fail-on", "fail"]
+
+        def scan_rule():
+            assert main(["scan", str(rule), *args]) == 1
+            from_file = json.loads(capsys.readouterr().out)
+            stdin_text(rule.read_text(encoding="utf-8"))
+            assert main(["scan", "-", "--stdin-filename", str(rule), *args]) == 1
+            from_stdin = json.loads(capsys.readouterr().out)
+            return from_file, from_stdin
+
+        def h1(result):
+            return [finding for finding in result["structural_findings"] if finding["pattern_id"] == "H1"]
+
+        keys = ("pattern_id", "code", "severity", "location", "line")
+        rule.write_text("---\nname: reviewer\n---\n\nBody.\n", encoding="utf-8")
+        from_file, from_stdin = scan_rule()
+        assert [result["file"] for result in from_file] == [result["file"] for result in from_stdin] == [str(rule)]
+        assert [finding["code"] for finding in h1(from_file[0])] == ["H1.1"]
+        assert [{key: finding[key] for key in keys} for finding in h1(from_file[0])] == [
+            {key: finding[key] for key in keys} for finding in h1(from_stdin[0])
+        ]
+        assert "Cursor rule 'reviewer.mdc'" in h1(from_stdin[0])[0]["description"]
+
+        # Clean control: a rule with a description is not H1.1 on either path.
+        rule.write_text(
+            "---\ndescription: Writes a status summary from a template.\n---\n\nBody.\n",
+            encoding="utf-8",
+        )
+        assert main(["scan", str(rule), *args]) == 0
+        clean_file = json.loads(capsys.readouterr().out)
+        stdin_text(rule.read_text(encoding="utf-8"))
+        assert main(["scan", "-", "--stdin-filename", str(rule), *args]) == 0
+        clean_stdin = json.loads(capsys.readouterr().out)
+        for result in (clean_file[0], clean_stdin[0]):
+            assert "H1.1" not in {finding["code"] for finding in h1(result)}
 
     def test_python_virtual_path_uses_extraction(self, stdin_text, capsys):
         stdin_text('CONFIDENCE_THRESHOLD = 0.75\n')
@@ -142,7 +181,7 @@ class TestStdinIdentity:
         data = json.loads(capsys.readouterr().out)
         assert [item["file"] for item in data] == [
             str(SAMPLES_DIR / "clean_config.yaml"),
-            "virtual/agent.yaml",
+            str(Path("virtual/agent.yaml")),
         ]
 
     def test_baseline_matches_on_the_virtual_path(self, tmp_path, monkeypatch, stdin_text, capsys):

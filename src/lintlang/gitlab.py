@@ -34,9 +34,10 @@ def format_gitlab(
     GitLab requires an integer line. An unlocated finding remains part of the
     scanner verdict, but cannot honestly be represented in this report.
     """
-    located: list[tuple[str, Finding, str]] = []
-    omitted = 0
-    seen_paths: set[str] = set()
+    # Two paths to one artifact can select different parsers. Keep the union
+    # of their findings, counting a repeat only as often as it occurs in
+    # a single view. Include unlocated findings in the same accounting.
+    merged: dict[tuple, tuple[str, Finding, str]] = {}
     for key, result in results.items():
         if result.input_error is not None:
             continue
@@ -45,24 +46,27 @@ def format_gitlab(
             repository_root=repository_root,
             source_base=source_base,
         ))
-        if path in seen_paths:
-            continue
-        seen_paths.add(path)
+        counts: Counter[tuple] = Counter()
         for finding in result.structural_findings:
-            if finding.source_region is None:
-                omitted += 1
-                continue
             # Python extractor locations carry the invocation path and source
             # line. Neither belongs in a fingerprint that tracks an unchanged
             # violation after preceding source lines move.
             location = finding.location
             if Path(result.file).suffix.lower() == ".py" and location.startswith(f"{result.file}:"):
                 location = "python-source"
-            located.append((path, finding, location))
+            line = finding.source_region.start_line if finding.source_region else None
+            signature = (path, finding.code, location, finding.description, finding.severity, line)
+            counts[signature] += 1
+            occurrence = (signature, counts[signature])
+            previous = merged.get(occurrence)
+            if previous is None or finding.suggestion > previous[1].suggestion:
+                merged[occurrence] = (path, finding, location)
 
+    located = [row for row in merged.values() if row[1].source_region is not None]
+    omitted = len(merged) - len(located)
     located.sort(key=lambda item: (
         item[0], item[1].source_region.start_line, item[1].code,
-        item[1].description, item[2],
+        item[1].description, item[2], item[1].severity.value, item[1].suggestion,
     ))
     occurrences: Counter[tuple[str, str, str, str]] = Counter()
     entries: list[dict[str, object]] = []

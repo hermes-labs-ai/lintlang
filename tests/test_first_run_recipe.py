@@ -219,13 +219,13 @@ def test_documented_paths_run_with_outbound_network_denied(fixtures, tmp_path):
     }
     proof = subprocess.run(
         [sys.executable, "-c", _DENY_OUTBOUND + "\nimport socket\nsocket.socket()\n"],
-        capture_output=True, text=True, env=env, cwd=os.fspath(tmp_path), check=False,
+        capture_output=True, text=True, encoding="utf-8", env=env, cwd=os.fspath(tmp_path), check=False,
     )
     assert proof.returncode != 0
     assert "OutboundNetworkDenied" in proof.stderr
     run = subprocess.run(
         [sys.executable, "-c", _DENY_OUTBOUND + _OFFLINE_DRIVER, str(bad), str(fixed), str(missing)],
-        capture_output=True, text=True, env=env, cwd=os.fspath(tmp_path), check=False,
+        capture_output=True, text=True, encoding="utf-8", env=env, cwd=os.fspath(tmp_path), check=False,
     )
     assert run.returncode == 0, run.stderr
     line = next(ln for ln in run.stdout.splitlines() if ln.startswith("RESULT "))

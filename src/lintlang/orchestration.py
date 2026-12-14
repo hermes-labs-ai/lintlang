@@ -1,0 +1,680 @@
+"""Conservative checks across separately scanned instruction documents."""
+
+from __future__ import annotations
+
+import re
+from bisect import bisect_right
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from .models import Finding, Severity, SourceRegion
+from .parsers import parse_text, read_file_text
+
+if TYPE_CHECKING:
+    from .scanner import ScanResult
+
+_LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
+_SUBJECT = r"(?:you\s+)?"
+_NEGATIVE_DIRECTIVE = re.compile(
+    rf"^{_LIST_PREFIX}{_SUBJECT}(?:must\s+not|mustn['’]t|should\s+not|shouldn['’]t|"
+    r"shall\s+not|do\s+not|don['’]t|never)\s+(?P<action>.+?)\s*[.!?]?$",
+    re.IGNORECASE,
+)
+_POSITIVE_DIRECTIVE = re.compile(
+    rf"^{_LIST_PREFIX}{_SUBJECT}(?:always|must|should|shall|do)\s+(?P<action>.+?)\s*[.!?]?$",
+    re.IGNORECASE,
+)
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+_LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|[0-9]{1,9}[.)])(?: {1,4}(?! )| )")
+_QUOTE = re.compile(r" {0,3}> ?")
+_EMPTY_ITEM = re.compile(r" {0,3}(?:[-*+]|[0-9]{1,9}[.)]) *$")
+_LINK_DEFINITION = re.compile(r" {0,3}\[[^\[\]]+\]: *\S")
+_HTML_TAG = re.compile(r" {0,3}<(/?)[A-Za-z][A-Za-z0-9-]*")
+_HTML_ATTR = re.compile(
+    r""" +[A-Za-z_:][A-Za-z0-9_.:-]*(?: *= *(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"""
+)
+_COMMENT_END = re.compile("-->")
+_HTML_BLANK = re.compile(r"^ *$")
+_PROMPT_TAG = re.compile(r" {0,3}<(p|pre|script|style|textarea)(?=[ />])", re.I | re.ASCII)
+_PARAGRAPH_END = re.compile(r"</p *>", re.I | re.ASCII)
+# In instruction documents a standalone prompt closer outside a quote
+# resumes the surrounding prompt. Quoted closers are still literal text.
+_PROMPT_CLOSE = re.compile(r" {0,3}</(?:examples?|instructions|rules|context|style) *> *", re.I | re.ASCII)
+_EXAMPLE_TAG = re.compile(r"<(/?)(examples?)(?=[ />])", re.I | re.ASCII)
+# CommonMark HTML blocks that end at a delimiter, even across blank lines.
+_HTML_DELIMITERS = (
+    (re.compile(r" {0,3}<(?:pre|script|style|textarea)(?: |>|$)", re.I | re.ASCII),
+     re.compile(r"</(?:pre|script|style|textarea)>", re.I | re.ASCII)),
+    (re.compile(r" {0,3}<!--"), _COMMENT_END),
+    (re.compile(r" {0,3}<\?"), re.compile(r"\?>")),
+    (re.compile(r" {0,3}<![A-Za-z]"), re.compile(">")),
+    (re.compile(r" {0,3}<!\[CDATA\["), re.compile(r"\]\]>")),
+)
+_HTML_BLOCK = re.compile(
+    r" {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|"
+    r"dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|"
+    r"head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|"
+    r"p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?: |/?>|$)",
+    re.IGNORECASE | re.ASCII,
+)
+_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s|$)")
+_EXAMPLE_HEADING = re.compile(r"^(?:#{1,6}\s*)?(?:examples?|for example|e\.g\.)\s*:?\s*$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class _Directive:
+    source_key: str
+    source_path: str
+    line: int
+    action: str
+    positive: bool
+    text: str
+
+
+def _strip_html_comments(line: str, in_comment: bool, *, markdown: bool = True) -> tuple[str, bool]:
+    visible: list[str] = []
+    cursor = 0
+    while True:
+        if in_comment:
+            end = line.find("-->", cursor)
+            if end < 0:
+                return "".join(visible), True
+            cursor = end + 3
+            in_comment = False
+            continue
+
+        start = line.find("<!--", cursor)
+        if start < 0:
+            visible.append(line[cursor:])
+            return "".join(visible), False
+        visible.append(line[cursor:start])
+        # The short forms <!--> and <!---> close on the same line.
+        cursor = start + (2 if markdown else 4)
+        in_comment = True
+
+
+def _break_start(line: str) -> int:
+    """Earliest possible thematic break after any list or quote markers."""
+    # Check the suffix once. Repeatedly matching from every nested marker
+    # would cost quadratic time on a long list ending in ordinary text.
+    token = line.rstrip(" ")[-1:]
+    if token in {"-", "*", "_"}:
+        start = len(line.rstrip(" " + token))
+        if line.count(token, start) >= 3:
+            return start
+    return len(line) + 1
+
+
+def _opens_fence(line: str) -> str:
+    match = _FENCE.match(line)
+    if match is None:
+        return ""
+    # Backticks in the info string make this an inline span.
+    if match.group(1).startswith("`") and "`" in line[match.end():]:
+        return ""
+    return match.group(1)
+
+
+def _interrupts_paragraph(item: re.Match[str]) -> bool:
+    # Only 1 can open an ordered list inside an existing paragraph.
+    marker = item[0].strip()
+    return not marker[0].isdigit() or int(marker[:-1]) == 1
+
+
+def _html_terminator(body: str) -> re.Pattern[str] | None:
+    return next((end for start, end in _HTML_DELIMITERS if start.match(body)), None)
+
+
+def _html_block_end(body: str, paragraph: bool) -> re.Pattern[str] | None:
+    """Return the end condition of a CommonMark HTML block, if one starts."""
+    if end := _html_terminator(body):
+        return end
+    if _HTML_BLOCK.match(body):
+        return _HTML_BLANK
+    # Generic tags must stand alone and cannot interrupt a paragraph.
+    # Consume one attribute at a time to avoid backtracking over a long
+    # sequence of attributes on a malformed tag.
+    if paragraph or not (tag := _HTML_TAG.match(body)):
+        return None
+    pos = tag.end()
+    closing = tag.group(1)
+    if not closing:
+        while attr := _HTML_ATTR.match(body, pos):
+            pos = attr.end()
+    tail = body[pos:].strip(" ")
+    if tail == ">" or (not closing and tail == "/>"):
+        return _HTML_BLANK
+    return None
+
+
+def _example_pairs(lines: list[str]) -> dict[int, tuple[int, int]]:
+    """Pair explicit example blocks once. An unmatched opener is ordinary text."""
+    stack: list[tuple[str, int, int]] = []
+    counts = {"example": 0, "examples": 0}
+    context = _Quote()
+    last_comment_end = next((i for i in reversed(range(len(lines))) if "-->" in lines[i]), -1)
+
+    def pop() -> int:
+        name, opening, _ = stack.pop()
+        counts[name] -= 1
+        return opening
+
+    pairs: dict[int, tuple[int, int]] = {}
+    for index, line in enumerate(lines):
+        block = line.expandtabs(4)
+        pos = len(block) - len(block.lstrip(" "))
+        if pos < len(block):
+            while stack and pos < stack[-1][2]:
+                pop()
+        # Use one Markdown container stack. Only a tag outside a quoted
+        # paragraph, literal, comment or code block can delimit an example.
+        owner = context.consume(block, 0, _break_start(block), examples=True)
+        # A literal sample may itself contain an unclosed comment marker.
+        # Only a closed comment can hide the end of the enclosing example.
+        if stack and index >= last_comment_end and context.html_end is _COMMENT_END:
+            context.html_end = None
+        if owner is None:
+            continue
+        pos = max(pos, owner)
+        # Count only block-leading openers, never prose mentioning a tag.
+        # A closer may follow text on its opener's line. Elsewhere require
+        # a leading closer so a quoted or inline mention cannot hide rules.
+        next_open = pos
+        for tag in _EXAMPLE_TAG.finditer(block, pos):
+            name = tag[2].lower()
+            end = tag.end()
+            if tag[1]:
+                while end < len(block) and block[end] == " ":
+                    end += 1
+                if not counts[name] or not block.startswith(">", end):
+                    continue
+                if tag.start() == next_open or (
+                    tag.start() > next_open and stack[-1][:2] == (name, index)
+                ):
+                    # Ignore unmatched inner tags without rescanning the stack
+                    # for every stray closer. Each entry is popped at most once.
+                    while stack[-1][0] != name:
+                        pop()
+                    start = pop()
+                    next_open = end + 1
+                    pairs[start] = index, next_open
+            elif tag.start() == next_open:
+                while attr := _HTML_ATTR.match(block, end):
+                    end = attr.end()
+                while end < len(block) and block[end] == " ":
+                    end += 1
+                if block.startswith(">", end) and block[end - 1] != "/":
+                    stack.append((name, index, owner))
+                    counts[name] += 1
+                    next_open = end + 1
+    return pairs
+
+
+def _prompt_html_end(body: str) -> re.Pattern[str] | None:
+    """Keep instructions inside prompt wrappers visible, even without blank lines."""
+    # Unlike block quotes, XML wrappers and layout tags are not evidence
+    # that following instructions are examples. Only skip explicit literals,
+    # comments (handled separately), and HTML paragraphs with actual text.
+    if tag := _PROMPT_TAG.match(body):
+        pos = tag.end()
+        while attr := _HTML_ATTR.match(body, pos):
+            pos = attr.end()
+        tail = body[pos:].lstrip(" ")
+        if not tail.startswith(">") or body[:pos].rstrip().endswith("/"):
+            return None
+        name = tag[1].lower()
+        if name == "p":
+            return _PARAGRAPH_END if tail[1:].strip() else None
+        if name == "style" and pos == tag.end():
+            # Prompt writers use bare style sections for tone instructions.
+            return None
+    if body.lstrip(" ").startswith("<!--"):
+        return None
+    return _html_terminator(body)
+
+
+def _consume_prompt_html(
+    body: str, end: re.Pattern[str], in_comment: bool,
+) -> tuple[re.Pattern[str] | None, bool]:
+    if end is _PARAGRAPH_END:
+        visible, in_comment = _strip_html_comments(body, in_comment)
+        if not body.strip() or end.search(visible):
+            return None, in_comment
+    elif close := end.search(body):
+        # Comment markers inside literal text have no effect after it ends.
+        _, in_comment = _strip_html_comments(body[close.end():], False)
+        return None, in_comment
+    return end, in_comment
+
+
+def _continues_paragraph(
+    body: str, *, outdented_item: bool = False, quoted: bool = False,
+) -> bool:
+    """A blank line or interrupting block ends lazy continuation."""
+    # A wide ordered marker may leave four or more spaces on an
+    # outdent. Check interruption relative to the item's content, but
+    # keep the three-space limit for opening a sibling list.
+    probe = body.lstrip(" ") if outdented_item else body
+    return (
+        bool(probe.strip()) and _break_start(probe) > 0
+        and not _LIST_ITEM.match(body) and not _EMPTY_ITEM.fullmatch(body)
+        and not _QUOTE.match(probe) and not _HEADING.match(probe)
+        and (quoted or not _PROMPT_CLOSE.fullmatch(body))
+        and not _opens_fence(probe) and not _html_terminator(probe) and not _HTML_BLOCK.match(probe)
+    )
+
+
+@dataclass
+class _Quote:
+    """Only a quoted paragraph can continue without another quote marker."""
+
+    # Each frame requires either a quote marker (None) or an item's
+    # continuation indentation relative to the preceding frame.
+    containers: list[int | None] = field(default_factory=list)
+    last_quote: int = -1
+    empty_item: bool = False
+    paragraph: bool = False
+    fence: str = ""
+    html_end: re.Pattern[str] | None = None
+    layout: bool = False
+
+    def consume(self, block: str, pos: int, thematic: int, *, examples: bool = False) -> int | None:
+        """Advance one Markdown block. In example mode return a tag's list content column."""
+        empty_item = self.empty_item
+        self.empty_item = False
+        matched = 0
+        last_quote = -1
+        content_end = len(block.rstrip(" "))
+        if not content_end:
+            self.layout = False
+        if not content_end and self.last_quote < 0:
+            # A blank inside a deep list need not walk each container.
+            if empty_item:
+                self.containers.pop()
+            self.paragraph = False
+            if self.html_end in (_HTML_BLANK, _PARAGRAPH_END):
+                self.html_end = None
+            return
+        for width in self.containers:
+            if width is None:
+                marker = _QUOTE.match(block, pos)
+                if marker is None:
+                    break
+                pos = marker.end()
+                last_quote = matched
+                if pos >= content_end and matched == self.last_quote:
+                    # A second blank closes an item without content. Keep
+                    # its ancestors without traversing the entire list.
+                    if empty_item:
+                        self.containers.pop()
+                    matched = len(self.containers)
+                    break
+            elif block.startswith(" " * width, pos):
+                pos += width
+            elif pos < content_end:
+                break
+            matched += 1
+
+        was_paragraph = self.paragraph
+        if matched < len(self.containers):
+            # Lazy paragraph text can omit markers. Keep the full stack for
+            # the next line, unless this line starts a new block.
+            if (
+                self.paragraph
+                and not (examples and self.last_quote < 0 and _EXAMPLE_TAG.match(block[pos:].lstrip(" ")))
+                and _continues_paragraph(
+                    block[pos:], outdented_item=self.containers[matched] is not None, quoted=last_quote >= 0,
+                )
+            ):
+                return
+            del self.containers[matched:]
+            self.last_quote = last_quote
+            self.layout = False
+            was_paragraph = False
+            self.fence = ""
+            self.html_end = None
+        self.paragraph = False
+        if self.fence:
+            close = _FENCE_CLOSE.match(block[pos:])
+            if close and close.group(1).startswith(self.fence):
+                self.fence = ""
+            return
+        if self.html_end:
+            if examples and self.last_quote < 0:
+                if self.html_end is _COMMENT_END:
+                    if not _strip_html_comments(block[pos:], True)[1]:
+                        self.html_end = None
+                else:
+                    self.html_end, comment = _consume_prompt_html(block[pos:], self.html_end, False)
+                    if comment:
+                        self.html_end = _COMMENT_END
+            elif self.html_end.search(block[pos:]):
+                self.html_end = None
+            return
+        while pos < thematic:
+            if item := _LIST_ITEM.match(block, pos):
+                if item.end() >= content_end:
+                    break  # Empty markers always use one column of padding.
+                if was_paragraph and not _interrupts_paragraph(item):
+                    break
+                self.containers.append(item.end() - pos)
+            elif item := _QUOTE.match(block, pos):
+                self.last_quote = len(self.containers)
+                self.containers.append(None)
+            else:
+                break
+            pos = item.end()
+            was_paragraph = False
+        body = block[pos:]
+        if not body.strip() or pos >= thematic:
+            return
+        if _EMPTY_ITEM.fullmatch(body):
+            if was_paragraph:
+                # A lone dash can underline a heading. Other empty items
+                # cannot interrupt paragraph text in the same container.
+                self.paragraph = not _SETEXT_UNDERLINE.fullmatch(body)
+            else:
+                self.containers.append(content_end - pos + 1)
+                self.empty_item = True
+            return
+        # Indented code cannot interrupt paragraph text or open markup.
+        # A blank ends both, so an indented tag after it stays literal.
+        if (
+            examples and self.last_quote < 0
+            and (was_paragraph or self.layout or not body.startswith("    "))
+            and _EXAMPLE_TAG.match(body.lstrip(" "))
+        ):
+            self.layout = True
+            return pos
+        if body.startswith("    "):
+            self.paragraph = was_paragraph
+            return
+        if _HEADING.match(body) or (was_paragraph and _SETEXT_UNDERLINE.fullmatch(body)):
+            # A heading starts a new section. Indented markup below it
+            # cannot inherit an earlier paragraph's example formatting.
+            self.layout = False
+            return
+        if examples and self.last_quote < 0:
+            # A layout wrapper contains live prompts but its text cannot
+            # lazily extend an HTML block past the end of a list item.
+            if end := _prompt_html_end(body):
+                self.html_end, comment = _consume_prompt_html(body, end, False)
+                if comment:
+                    self.html_end = _COMMENT_END
+                return
+            if "<!--" in body and _strip_html_comments(body, False)[1]:
+                self.html_end = _COMMENT_END
+                return
+            if _HTML_BLOCK.match(body):
+                self.layout = True
+        elif end := _html_block_end(body, was_paragraph):
+            if not end.search(body):
+                self.html_end = end
+            return
+        if not was_paragraph and _LINK_DEFINITION.match(body):
+            return
+        self.fence = _opens_fence(body)
+        self.paragraph = not self.fence and not self.layout
+
+
+def _extract_directives(
+    lines: list[str], first_line: int, source_key: str, source_path: str,
+) -> list[_Directive]:
+    directives: list[_Directive] = []
+    fence_char: str | None = None
+    fence_width = 0
+    list_indent = 0
+    containers: list[int] = []
+    example_indent = 0
+    list_example_depth = 6
+    paragraph = False
+    lazy = False
+    quote: _Quote | None = None
+    in_comment = False
+    html_end: re.Pattern[str] | None = None
+    example_pairs: dict[int, tuple[int, int]] | None = None
+    skip_until = -1
+    close_column = 0
+    example_depth: int | None = None
+
+    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
+    for index, line in enumerate(lines):
+        line_number = first_line + index
+        if index <= skip_until:
+            if index == skip_until:
+                _, in_comment = _strip_html_comments(line.expandtabs(4)[close_column:], False)
+            continue
+        lazy = lazy and paragraph
+        was_paragraph = paragraph
+        if markdown:
+            # Measure tabs at four-column stops. Pop only the containers
+            # that a nonblank outdent ends, including any fence they own.
+            block = line.expandtabs(4)
+            indent = len(block) - len(block.lstrip(" "))
+            if indent < len(block) and indent < list_indent:
+                matched = bisect_right(containers, indent)
+                outer_indent = containers[matched - 1] if matched else 0
+                if quote and quote.paragraph and _continues_paragraph(block[outer_indent:]):
+                    continue
+                del containers[matched:]
+                list_indent = outer_indent
+                quote = None
+                if example_indent > list_indent:
+                    example_indent = 0
+                lazy = paragraph
+                fence_char = None
+                html_end = None
+                # Inline comments follow lazy paragraph continuations.
+                # Block comments and new sibling items terminate at the outdent.
+                if not paragraph:
+                    in_comment = False
+            # Lazy lines may have already popped the list. Keep checking
+            # paragraph boundaries until the inline comment ends.
+            if in_comment and lazy and not _continues_paragraph(block[list_indent:]):
+                in_comment = False
+            paragraph = False
+            if html_end:
+                # HTML consumes literal lines, including fences, headings
+                # and list markers, until the block or its owner ends.
+                html_end, in_comment = _consume_prompt_html(block[list_indent:], html_end, in_comment)
+                continue
+            if fence_char is None and not in_comment:
+                thematic = _break_start(block)
+                while list_indent < thematic and (item := _LIST_ITEM.match(block, list_indent)):
+                    if was_paragraph and not lazy and not _interrupts_paragraph(item):
+                        break
+                    list_indent = item.end()
+                    containers.append(list_indent)
+                    lazy = False
+                    was_paragraph = False
+                    quote = None
+                if list_indent >= thematic:
+                    quote = None
+                    continue
+                if _QUOTE.match(block, list_indent):
+                    if quote is None:
+                        quote = _Quote()
+                    quote.consume(block, list_indent, thematic)
+                    continue
+                if quote is not None:
+                    if quote.paragraph and _continues_paragraph(block[list_indent:]):
+                        continue
+                    quote = None
+                body = block[list_indent:]
+                if _EXAMPLE_TAG.match(body.lstrip(" ")):
+                    if example_pairs is None:
+                        example_pairs = _example_pairs(lines)
+                    if index in example_pairs:
+                        skip_until, close_column = example_pairs[index]
+                        if index == skip_until:
+                            _, in_comment = _strip_html_comments(block[close_column:], False)
+                        continue
+                if end := _prompt_html_end(body):
+                    html_end, in_comment = _consume_prompt_html(body, end, False)
+                    continue
+            line = block[list_indent:]
+        if fence_char is not None:
+            close = _FENCE_CLOSE.match(line)
+            if close is not None and close.group(1)[0] == fence_char and len(close.group(1)) >= fence_width:
+                fence_char = None
+            continue
+        had_comment = in_comment or "<!--" in line or "-->" in line
+        visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
+        if had_comment:
+            # An inline comment can leave an ordinary paragraph open.
+            paragraph = (
+                markdown and bool(line.strip()) and not line.lstrip().startswith("<!--")
+                and (was_paragraph or bool(visible.strip()))
+            )
+            continue
+        fence = _FENCE.match(visible)
+        if fence is not None:
+            if markdown and not _opens_fence(visible):
+                paragraph = True
+                continue
+            fence_char = fence.group(1)[0]
+            fence_width = len(fence.group(1))
+            continue
+        if visible.startswith(("    ", "\t")):
+            paragraph = markdown and was_paragraph and bool(visible.strip())
+            continue
+        stripped = visible.strip()
+        if not stripped:
+            continue
+        heading = _HEADING.match(visible)
+        if _EXAMPLE_HEADING.fullmatch(stripped):
+            depth = len(heading.group(1)) if heading is not None else 6
+            if list_indent:
+                if not example_indent:
+                    example_indent, list_example_depth = list_indent, depth
+                elif example_indent == list_indent:
+                    list_example_depth = min(list_example_depth, depth)
+                continue
+            example_depth = depth if example_depth is None else min(example_depth, depth)
+            continue
+        if heading is not None:
+            depth = len(heading.group(1))
+            if example_indent and list_indent == example_indent and depth <= list_example_depth:
+                example_indent = 0
+            if not list_indent and example_depth is not None and depth <= example_depth:
+                example_depth = None
+            continue
+        if stripped.startswith(">") or (markdown and _SETEXT_UNDERLINE.fullmatch(visible)):
+            continue
+        paragraph = markdown and (was_paragraph or not _LINK_DEFINITION.match(visible))
+        if example_indent or example_depth is not None or "`" in stripped:
+            continue
+
+        # The underline must be in the same block as its heading.
+        if markdown and not lazy and index + 1 < len(lines):
+            underline = lines[index + 1].expandtabs(4)
+            if underline.startswith(" " * list_indent) and _SETEXT_UNDERLINE.fullmatch(underline[list_indent:]):
+                continue
+
+        match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
+        positive = False
+        if match is None:
+            match = _POSITIVE_DIRECTIVE.fullmatch(stripped)
+            positive = True
+        if match is None:
+            continue
+
+        action = " ".join(match.group("action").split()).rstrip(".!?")
+        if action:
+            directives.append(
+                _Directive(source_key, source_path, line_number, action, positive, lines[index].strip())
+            )
+    return directives
+
+
+def detect_cross_file_conflicts(
+    results: Mapping[str, ScanResult], *, baseline_root: Path | None = None,
+) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
+    """Find explicit opposite directives with the same action across files.
+
+    Only scanned instruction/system-prompt files are read. The check is
+    opt-in, exact-text based, and deliberately does not infer semantic
+    equivalence or combine directives from the same file.
+    """
+    directives: list[_Directive] = []
+    errors: list[tuple[str, str]] = []
+    seen_sources: set[Path] = set()
+
+    for key, result in sorted(results.items()):
+        if result.input_error is not None or result.skipped is not None:
+            continue
+        if not (result.inspected.get("instructions") or result.inspected.get("system_prompt")):
+            continue
+
+        path = Path(result.file)
+        if path.name != ".windsurfrules" and path.suffix.lower() not in {".md", ".markdown", ".mdc", ".txt", ".prompt"}:
+            continue
+        try:
+            resolved = path.resolve(strict=True)
+            if resolved in seen_sources:
+                continue
+            seen_sources.add(resolved)
+            text = read_file_text(path)
+            offset = parse_text(text, source_file=str(path)).prompt_line_offset
+            source_path = (
+                resolved.relative_to(baseline_root.resolve()).as_posix()
+                if baseline_root is not None
+                else path.as_posix()
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            errors.append((key, f"Could not read for cross-file analysis: {error}"))
+            continue
+        directives.extend(_extract_directives(text.splitlines()[offset:], offset + 1, key, source_path))
+
+    grouped: dict[str, dict[bool, list[_Directive]]] = {}
+    seen_directives: set[tuple[str, str, bool]] = set()
+    for directive in directives:
+        identity = (directive.source_path, directive.action, directive.positive)
+        if identity in seen_directives:
+            continue
+        seen_directives.add(identity)
+        grouped.setdefault(directive.action, {True: [], False: []})[directive.positive].append(directive)
+
+    findings: list[tuple[str, Finding]] = []
+    for action in sorted(grouped):
+        positive = grouped[action][True]
+        negative = grouped[action][False]
+        for affirmative in positive:
+            for prohibition in negative:
+                if affirmative.source_path == prohibition.source_path:
+                    continue
+                first, second = sorted(
+                    (affirmative, prohibition),
+                    key=lambda item: (item.source_path, item.line),
+                )
+                findings.append(
+                    (
+                        first.source_key,
+                        Finding(
+                            pattern_id="O1",
+                            pattern_name="Cross-file Instruction Conflict",
+                            severity=Severity.MEDIUM,
+                            location=(
+                                f"{first.source_path}:{first.line} vs "
+                                f"{second.source_path}:{second.line}"
+                            ),
+                            description=(
+                                "Two instruction files give opposite explicit directives "
+                                f"for the same action: {first.text!r} and {second.text!r}."
+                            ),
+                            suggestion=(
+                                "Review both instructions and reconcile them, or state the "
+                                "conditions that make each one apply."
+                            ),
+                            evidence=f"{first.text} | {second.text}",
+                            source_region=SourceRegion(first.line, first.line),
+                        ),
+                    )
+                )
+
+    findings.sort(key=lambda item: (item[1].location, item[0]))
+    return findings, errors

@@ -1,13 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly requested_version="${VERSION:-0.7.0}"
-readonly install_root="/opt/lintlang-${requested_version}"
+readonly requested_version="${VERSION:-0.9.0}"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "LintLang Feature must run as root during container build." >&2
     exit 1
 fi
+
+# Accept only an exact public release version, such as 0.9.0 or 1.0.0rc1.
+# Ranges, extras, URLs, local versions, and pip options are rejected before the
+# value is used in a path or package requirement.
+if ! [[ "${requested_version}" =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]]; then
+    echo "LintLang version must be an exact release version such as 0.9.0; found '${requested_version}'." >&2
+    exit 1
+fi
+readonly install_root="/opt/lintlang-${requested_version}"
 
 case "$(uname -m)" in
     x86_64|amd64|aarch64|arm64)
@@ -37,24 +45,36 @@ case "${ID:-}" in
         ;;
 esac
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install --no-install-recommends -y ca-certificates python3 python3-packaging python3-venv
-rm -rf /var/lib/apt/lists/*
+# Build the isolated environment from the distribution interpreter, never from
+# whichever python3 an image or user puts first on PATH.  Only missing
+# distribution packages are installed; no Python package is added outside the
+# LintLang virtual environment.
+readonly system_python=/usr/bin/python3
+missing_packages=()
+for package in ca-certificates python3 python3-venv; do
+    if ! dpkg-query -W -f='${Status}' "${package}" 2>/dev/null | grep -Fqx 'install ok installed'; then
+        missing_packages+=("${package}")
+    fi
+done
+if [ "${#missing_packages[@]}" -gt 0 ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install --no-install-recommends -y "${missing_packages[@]}"
+    rm -rf /var/lib/apt/lists/*
+fi
 
-if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'; then
-    echo "LintLang ${requested_version} requires Python 3.10 or newer; found $(python3 --version)." >&2
+if ! "${system_python}" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'; then
+    echo "LintLang ${requested_version} requires Python 3.10 or newer; found $("${system_python}" --version)." >&2
     exit 1
 fi
 
-if ! REQUESTED_VERSION="${requested_version}" python3 -c 'from packaging.version import Version; import os; Version(os.environ["REQUESTED_VERSION"])'; then
-    echo "LintLang version must be a valid PEP 440 version string; found '${requested_version}'." >&2
-    exit 1
-fi
-python3 -m venv "${install_root}"
+"${system_python}" -m venv "${install_root}"
+# Wheels only: installing LintLang never runs a package build backend.
 "${install_root}/bin/python" -m pip install \
     --disable-pip-version-check \
     --no-cache-dir \
+    --no-input \
+    --only-binary=:all: \
     "lintlang==${requested_version}"
 
 ln -sfn "${install_root}/bin/lintlang" /usr/local/bin/lintlang

@@ -26,10 +26,14 @@ class BaselineError(ValueError):
     """A baseline or its source paths cannot be used safely."""
 
 
+class BaselineCleanupError(BaselineError):
+    """The destination is complete but the temporary link could not be removed."""
+
+
 def _valid_path(value: object) -> bool:
     if not isinstance(value, str) or not value or "\\" in value:
         return False
-    if any(ord(character) < 32 for character in value):
+    if any(ord(character) < 32 or 0xD800 <= ord(character) <= 0xDFFF for character in value):
         return False
     path = PurePosixPath(value)
     return (
@@ -103,6 +107,23 @@ def _fingerprint(finding: Finding, source: str, relative_path: str) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def equivalent_aliases(first: ScanResult, other: ScanResult, source: Path) -> bool:
+    """Compare coverage and counted findings before merging two successful scans."""
+    def counts(result: ScanResult) -> Counter[str]:
+        return Counter(
+            _fingerprint(f, result.file, source.as_posix()) for f in result.structural_findings
+        )
+
+    return (
+        first.inspected == other.inspected
+        and first.skipped == other.skipped
+        and first.notes == other.notes
+        and first.herm == other.herm
+        and first.score == other.score
+        and counts(first) == counts(other)
+    )
+
+
 def create_baseline(results: dict[str, ScanResult], root: Path) -> dict:
     """Record current findings, rejecting empty scans and any input failure.
 
@@ -133,6 +154,8 @@ def write_baseline(path: Path, payload: dict) -> None:
     """Atomically publish a complete baseline without replacing any existing path."""
     validated = _validate(payload)
     temporary = None
+    published = False
+    failure = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
@@ -143,11 +166,21 @@ def write_baseline(path: Path, payload: dict) -> None:
         # A hard link publishes the completed file and atomically fails if the
         # destination exists, including a dangling symlink. replace() would clobber.
         os.link(temporary, path)
+        published = True
     except (OSError, UnicodeError) as error:
+        failure = error
         raise BaselineError(f"Cannot write baseline: {error}") from error
     finally:
         if temporary is not None:
-            temporary.unlink(missing_ok=True)
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError as cleanup:
+                detail = f"cannot remove temporary file {temporary}: {cleanup}"
+                if published:
+                    raise BaselineCleanupError(f"Baseline {path} was written but {detail}") from cleanup
+                if failure is not None:
+                    raise BaselineError(f"Cannot write baseline: {failure}. Also {detail}") from failure
+                # Preserve any unexpected exception that interrupted the write.
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict:

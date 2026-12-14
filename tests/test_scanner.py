@@ -209,7 +209,7 @@ class TestScanDirectory:
     def test_scan_nonexistent_directory(self):
         results = scan_directory("/nonexistent/path/12345")
         [result] = results.values()
-        assert result.input_error == "Directory not found: /nonexistent/path/12345"
+        assert result.input_error == f"Directory not found: {Path('/nonexistent/path/12345')}"
 
     def test_scan_file_through_directory_api_is_error(self, tmp_path):
         file_path = tmp_path / "config.yaml"
@@ -436,6 +436,17 @@ class TestFileTypeFiltering:
         assert "config.yaml" in scanned_names
         assert "draft.md" not in scanned_names
 
+    def test_lintlangignore_directory_line_filters_the_directory(self, tmp_path):
+        """`charts/` is the everyday gitignore line; it used to match nothing."""
+        (tmp_path / "config.yaml").write_text("system_prompt: You are helpful.")
+        templates = tmp_path / "deploy" / "charts" / "app" / "templates"
+        templates.mkdir(parents=True)
+        (templates / "svc.yaml").write_text("metadata:\n  name: {{ .Release.Name }}\n{{- if .Values.x }}\n")
+        (tmp_path / ".lintlangignore").write_text("charts/\n")
+
+        results = scan_directory(tmp_path)
+        assert {Path(p).name for p in results} == {"config.yaml"}
+
 
 class TestGlobTranslation:
     """One shared glob translator backs `--exclude`, `.lintlangignore`, and
@@ -471,6 +482,24 @@ class TestGlobTranslation:
         assert self._matches("CHANGELOG.md", "docs/CHANGELOG.md")
         assert self._matches("*.md", "docs/deep/a.md")
         assert self._matches("test_*", "test_config.yaml")
+
+    def test_trailing_slash_names_a_directory_at_any_depth(self):
+        assert self._matches("charts/", "charts/app/templates/svc.yaml")
+        assert self._matches("charts/", "deploy/charts/values.yaml")
+        assert not self._matches("charts/", "charts")
+        assert not self._matches("charts/", "mycharts/values.yaml")
+        assert self._matches("deploy/charts/", "deploy/charts/values.yaml")
+        assert not self._matches("deploy/charts/", "other/deploy/charts/values.yaml")
+
+    def test_leading_slash_anchors_to_the_scan_directory(self):
+        assert self._matches("/charts/", "charts/values.yaml")
+        assert not self._matches("/charts/", "deploy/charts/values.yaml")
+        assert self._matches("/CHANGELOG.md", "CHANGELOG.md")
+        assert not self._matches("/CHANGELOG.md", "docs/CHANGELOG.md")
+
+    def test_a_bare_name_still_matches_only_a_file(self):
+        """Unchanged: widening it would silently drop files existing configs scan."""
+        assert not self._matches("charts", "charts/values.yaml")
 
     def test_single_star_does_not_cross_a_separator(self):
         assert self._matches("*/drop/*", "skills/drop/SKILL.md")
@@ -526,3 +555,9 @@ class TestHealthScore:
         findings = [Finding(f"H{i}", "Test", Severity.CRITICAL, "loc", "desc", "fix") for i in range(20)]
         score = compute_health_score(findings)
         assert score >= 0
+
+
+def test_editor_bridge_declares_its_own_protocol():
+    from lintlang.scanner import EDITOR_SCAN_PROTOCOL
+
+    assert type(EDITOR_SCAN_PROTOCOL) is int and EDITOR_SCAN_PROTOCOL == 1

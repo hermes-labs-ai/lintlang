@@ -2,9 +2,11 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import lintlang.patterns as patterns
 from lintlang.patterns import (
     AgentConfig,
     Severity,
@@ -261,6 +263,111 @@ class TestH16Differentia:
         codes = self._codes(
             ("fidelis_recall", "Compatibility alias for cogito_recall. Recall stored facts."),
             ("cogito_recall", "Recall stored facts from memory."),
+        )
+        assert "H1.6" in codes
+
+    @pytest.mark.parametrize("other_name", ["search_records_v2", "my_search_records", "search_records-v2", "search_records2", "search_records.v2", "admin.search_records", "mcp__server__search_records", "search_records-next", "other-search_records", "search_records_", "_search_records"])
+    def test_alias_to_longer_identifier_does_not_name_sibling(self, other_name):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("old_lookup", f"Compatibility alias for {other_name}."),
+            ToolDef("search_records", "Search records by identifier."),
+        ]))
+        assert not any("declares itself an alias" in f.description for f in findings)
+
+    @pytest.mark.parametrize("punctuation", [".", ",", ")", "`"])
+    def test_exact_alias_name_with_punctuation_is_reported(self, punctuation):
+        codes = self._codes(
+            ("old_lookup", f"Compatibility alias for SEARCH_RECORDS{punctuation}"),
+            ("search_records", "Search records by identifier."),
+        )
+        assert "H1.6" in codes
+
+    def test_longer_alias_identifier_sample_is_not_declared_alias(self):
+        result = scan_file(SAMPLES_DIR / "discovery" / "alias-longer-identifier.json")
+        assert result.inspected.get("tools") == 2
+        assert not any("declares itself an alias" in f.description for f in result.structural_findings)
+
+    @pytest.mark.parametrize("reference", ["_search_records_", "__search_records__", "___search_records___", "search_records--use that", "search_records- use that", "search_records-", "请用search_records。", "検索はsearch_recordsを使用。"])
+    def test_formatted_and_cjk_alias_names_are_reported(self, reference):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("old_lookup", f"Compatibility alias for {reference}"),
+            ToolDef("search_records", "Search records by identifier."),
+        ]))
+        assert any("declares itself an alias" in f.description for f in findings)
+
+    @pytest.mark.parametrize("description", [
+        "_Compatibility alias for search_records._",
+        "__Compatibility alias for search_records__",
+        "_search_records replaces this deprecated alias_",
+        "Legacy lookup. _Compatibility alias for search_records._",
+        "__Compatibility alias for _search_records_.__",
+        "_See **details**. Please use __search_records__._",
+        "_Compatibility alias for search_records_.",
+        "_Compatibility alias for search_records._\n",
+    ])
+    def test_reference_in_emphasized_sentence(self, description):
+        from lintlang.detectors.h1 import _mentions_tool_name
+
+        assert _mentions_tool_name(description, "search_records")
+        assert not _mentions_tool_name(description.replace("search_records", "search_records_v2"), "search_records")
+
+    def test_unclosed_emphasis_does_not_mask_a_different_width(self):
+        from lintlang.detectors.h1 import _mentions_tool_name, _unwrap_emphasis
+
+        prefix = "search_records_v2 " + "_a " * 4000
+        assert _unwrap_emphasis(prefix) == prefix
+        assert not _mentions_tool_name(prefix, "search_records")
+        assert _mentions_tool_name(prefix + "__search_records__", "search_records")
+
+    def test_left_dash_reference_uses_recognized_alias_notice(self):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("old_lookup", "Deprecated--search_records replaces this."),
+            ToolDef("search_records", "Search records by identifier."),
+        ]))
+        assert any("declares itself an alias" in f.description for f in findings)
+
+    def test_cjk_cross_reference_prevents_domination_finding(self):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("get_forecast_hourly", "获取天气预报。每小时数据，每日请用get_forecast。"),
+            ToolDef("get_forecast", "获取天气预报"),
+        ]))
+        assert not any(f.code == "H1.6" for f in findings)
+
+    def test_cross_reference_requires_complete_identifier(self):
+        from lintlang.detectors.h1 import _cross_references
+
+        target = ToolDef("search_records", "Search records by identifier.")
+        for name in ("search_records_v2", "my_search_records", "search_records-v2", "search_records.v2", "admin.search_records"):
+            assert not _cross_references(ToolDef("old_lookup", f"See {name}."), target)
+        for reference in ("search_records.", "daily--search_records", "search_records- use that"):
+            assert _cross_references(ToolDef("old_lookup", f"See {reference}"), target)
+
+    def test_superseded_record_marker_reference_is_not_a_tool_alias(self):
+        """A replacement-id status marker can mention the separate lookup tool."""
+        codes = self._codes(
+            (
+                "fetch_item",
+                "Fetch one item by id. Resolve a `SUPERSEDED by <id>` marker from search_items.",
+            ),
+            ("search_items", "Search items by topic and return matching records."),
+        )
+        assert "H1.6" not in codes
+
+    def test_superseded_record_marker_sample_stays_clean(self):
+        result = scan_file(SAMPLES_DIR / "discovery" / "superseded-record-marker.json")
+        assert not any(f.code == "H1.6" for f in result.structural_findings)
+
+    def test_superseded_by_named_tool_is_a_genuine_alias_notice(self):
+        codes = self._codes(
+            ("old_lookup", "Superseded by search_v2."),
+            ("search_v2", "Search records with the current index."),
+        )
+        assert "H1.6" in codes
+
+    def test_superseded_tool_reference_without_record_marker_keeps_alias_behavior(self):
+        codes = self._codes(
+            ("old_lookup", "Superseded by the search tool; see search_records."),
+            ("search_records", "Search records by their stable identifier."),
         )
         assert "H1.6" in codes
 
@@ -1367,29 +1474,77 @@ class TestH4:
         findings = detect_h4(AgentConfig(system_prompt=prompt))
         assert not any("no context boundary" in f.description.lower() for f in findings)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="documented limitation: the statefulness gate is a recognizer and misses unlisted wording",
-    )
-    def test_unrecognized_statefulness_phrasing_should_be_reported(self):
-        """DESIRED BEHAVIOUR, not today's behaviour.
+    @pytest.mark.parametrize("tail", [
+        "Keep the running tally from earlier questions in mind.",
+        "Build on what the customer told you a moment ago.",
+        "Your notes from the last ticket stay relevant.",
+        "Please keep your decisions from prior cases in mind.",
+        "You should build on what the caller said earlier.",
+        "Your notes from past calls remain applicable.",
+        "Keep the total from the previous question in mind.",
+        "Build on what the client wrote last time.",
+        "Refer to the notes earlier in this conversation.",
+        "Use the details given earlier in this message chain.",
+        "Refer to the figures earlier in this message history.",
+        "Use the earlier customer message.",
+        "Support rules\n- Keep the running score from the last question in mind.",
+    ])
+    def test_long_prompt_carries_information_from_an_earlier_exchange(self, tail):
+        prompt = ("Answer support questions about billing. " * 20) + tail
+        findings = detect_h4(AgentConfig(system_prompt=prompt))
+        assert any("no context boundary" in f.description.lower() for f in findings)
 
-        These prompts do ask the agent to carry something between turns, but
-        they say so in wording the gate does not recognize, so the finding is
-        missed. Each is an ordinary way to write the risky instruction, so the
-        rule should report them. The day it does, this test passes, strict
-        xfail turns that into a suite failure, and the marker and the changelog
-        note both come off — a visible decision rather than a silent drift.
-        """
-        for tail in (
-            "Keep the running tally from earlier questions in mind.",
-            "Build on what the customer told you a moment ago.",
-            "Your notes from the last ticket stay relevant.",
+    @pytest.mark.parametrize("tail", [
+        "Keep the running tally of invoice items in mind.",
+        "Keep the running tally from earlier questions private.",
+        "The form lists details from the last ticket.",
+        "Keep your notes from earlier questions out of the reply.",
+        "Build on what the customer told you in the attached letter.",
+        "Build on what the customer told you earlier in this message.",
+        "Use the instructions earlier in this input.",
+        "Read the totals earlier in this request.",
+        "Use the details given earlier in this message thread.",
+        "- Keep the running score from the last question in mind\n  only for this request.",
+        "Build on what the client wrote earlier in the quoted transcript.",
+        "Keep the total from earlier questions in mind only for this request.",
+        "Your notes from the last ticket are irrelevant.",
+        "Check whether your notes from the last ticket stay relevant.",
+        "Your notes from the last ticket stay relevant only to that ticket.",
+        "Do not keep the running tally from earlier questions in mind.",
+        "Never\nbuild on what the customer told you a moment ago.",
+        "Other analysts keep the total from the previous question in mind.",
+        'Example: "Your notes from the last ticket stay relevant."',
+        "Example: `Build on what the client wrote last time.`",
+        "Keep the tally from earlier questions in mind for this session.",
+        "Keep the tally from earlier questions. Answer in mind maps.",
+    ])
+    def test_long_prompt_without_a_live_carryover_instruction(self, tail):
+        prompt = ("Answer support questions about billing. " * 20) + tail
+        findings = detect_h4(AgentConfig(system_prompt=prompt))
+        assert not any("no context boundary" in f.description.lower() for f in findings)
+
+    @pytest.mark.parametrize("separator", ["\n", "\r\n  ", "\n\n"])
+    @pytest.mark.parametrize("reverse", [True, False])
+    def test_unpunctuated_carryover_item_in_either_order(self, separator, reverse):
+        items = ["- Keep the running score from the last question in mind", "- Be polite"]
+        prompt = ("Answer support questions about billing. " * 20) + "\n" + separator.join(items[::-1] if reverse else items)
+        findings = detect_h4(AgentConfig(system_prompt=prompt))
+        assert any("no context boundary" in f.description for f in findings)
+
+    def test_carryover_requires_a_long_chat_prompt(self):
+        rule = "Your notes from the last ticket stay relevant."
+        prompt = "x" * (500 - len(rule) - 2) + ". " + rule
+        for config in (
+            AgentConfig(system_prompt=prompt),
+            AgentConfig(system_prompt="x" + prompt, kind="instructions"),
         ):
-            prompt = ("Answer support questions about billing. " * 20) + tail
-            assert len(prompt) > 500
-            findings = detect_h4(AgentConfig(system_prompt=prompt))
-            assert any("no context boundary" in f.description.lower() for f in findings), tail
+            assert not any("no context boundary" in f.description for f in detect_h4(config))
+        assert any("no context boundary" in f.description for f in detect_h4(AgentConfig(system_prompt="x" + prompt)))
+
+    def test_carryover_scanner_fixture(self):
+        result = scan_file(SAMPLES_DIR / "h4_carryover.yaml")
+        assert result.input_error is None
+        assert any(f.pattern_id == "H4" and "no context boundary" in f.description for f in result.structural_findings)
 
     @pytest.mark.parametrize("relative_path", _LINTLANG_INSTRUCTION_SURFACES)
     def test_lintlang_own_instruction_prose_is_not_boundary_erosion(self, relative_path):
@@ -1545,6 +1700,213 @@ class TestH5:
         findings = detect_h5(AgentConfig(system_prompt=_repo_text(relative_path)))
         assert not any("could be reframed positively" in f.description for f in findings), relative_path
 
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent within a page."
+            ),
+            (
+                '- **Headings.** Title Case for short label / noun-phrase headings ("Routing Behavior"); sentence\n'
+                '  case for full-phrase headings ("Choosing a checkpoint flow"). Be consistent within a page. No end\n'
+                "  punctuation."
+            ),
+            (
+                "Prefer `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            (
+                'Use ISO dates for database backups such as "backup-2026-12-01.sql". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped reminder: a line break is not a sentence end.
+            (
+                'Use title case for short labels such as "Routing Modes". Be consistent within a\n'
+                "page."
+            ),
+            # The bold topic label names the subject, and the rule starts after it.
+            (
+                "- **Module names:** Use `snake_case` (e.g., `tool_runner.py`). "
+                "Be consistent across module names."
+            ),
+            # The dot of "e.g." does not end the rule sentence.
+            (
+                'Write headings in title case, e.g. "Routing Modes", every time. '
+                "Be consistent within a page."
+            ),
+        ],
+    )
+    def test_scoped_consistency_reminder_after_explicit_rules_and_examples_is_exempt(self, prompt):
+        """HARD NEGATIVE (#262): consistency reminder after explicit rules + examples in the same paragraph."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in f.description.lower() for f in findings), prompt
+
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            "Be consistent within a page.",
+            (
+                'Use title case for short labels such as "Routing Modes".\n\n'
+                "Be consistent within a page."
+            ),
+            (
+                '- Use title case for short labels such as "Routing Modes".\n'
+                "- Be consistent within a page."
+            ),
+            "- **Headings.** Be consistent within a page.",
+            (
+                "Use title case for short labels and sentence case for full phrases. "
+                "Be consistent within a page."
+            ),
+            (
+                'Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent and helpful."
+            ),
+            (
+                'The legacy doc says "Use title case for short labels such as \'Routing Modes\'." '
+                "Be consistent within a page."
+            ),
+            (
+                "Use title case for short labels (don't, won't). "
+                "Be consistent within a page."
+            ),
+            (
+                'Headings should never look like "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across backup pages."
+            ),
+            (
+                'Use explicit retries such as "max_retries=3". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels. Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Keep database backups encrypted. Be consistent across database backups."
+            ),
+            # No scope: nothing says what the reminder applies to.
+            'Use title case for short labels such as "Routing Modes". Be consistent.',
+            'Use explicit retries such as "max_retries=3". Be consistent.',
+            # Words inside the example do not name the rule's subject.
+            (
+                'Use title case for short labels such as "Database Backups". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped tails are read to the end of the sentence.
+            'Use title case for short labels such as "Routing Modes". Be consistent\nand helpful.',
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across labels\nand database backups."
+            ),
+            # A modal with no procedure is not an explicit rule.
+            'The page should look nice, for example "Home". Be consistent within a page.',
+            # The rule, then the example, is quoted text rather than a live instruction.
+            (
+                'The legacy doc says "Always use title case" for labels such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for labels as "the guide (`Routing Modes`) says". '
+                "Be consistent within a page."
+            ),
+            # A question, a description, and a waiver mention a convention without requiring it.
+            'Should we use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Do pages always use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Some teams like title case for labels such as "Routing Modes". Be consistent within a page.',
+            'You don\'t need title case for labels such as "Routing Modes". Be consistent within a page.',
+            (
+                "We tried `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            # Coordinated into the rule sentence, so not a reminder sentence of its own.
+            'Use title case for labels such as "Routing Modes", and be consistent within a page.',
+        ],
+    )
+    def test_unscoped_or_unsupported_be_consistent_still_flags(self, prompt):
+        """POSITIVE CONTROL (#262): standalone or unsupported 'Be consistent' keeps its LOW H5 finding."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1, prompt
+        assert consistent[0].severity == Severity.LOW
+
+    def test_exempted_consistency_reminder_does_not_suppress_later_unscoped_occurrence(self):
+        """Deduplication in seen_vague must not silence a later unscoped 'Be consistent'."""
+        prompt = (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode". '
+            "Be consistent within a page.\n\n"
+            "## Style\n\n"
+            "Be consistent within a page."
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    def test_consistency_reminder_keeps_an_internal_semicolon_in_the_rule(self):
+        prompt = 'Use title case for headings such as "Routing Modes"; lowercase conjunctions. Be consistent within a page.'
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in finding.description.lower() for finding in findings)
+
+    def test_chained_consistency_reminder_needs_its_own_rule(self):
+        prompt = (
+            'Use title case for headings such as "Routing Modes"; '
+            'Be consistent within a page; Be consistent across page headings.'
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [finding for finding in findings if "be consistent" in finding.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    @pytest.mark.parametrize(("space", "terminator"), [(" ", "."), ("\n", "."), (" ", ";")])
+    def test_many_consistency_reminders_scan_sentence_boundaries_once(self, monkeypatch, space, terminator):
+        prompt = "**Headings**" + " " * 3000 + "— " + (
+            f'Use title case for short labels such as "Routing Modes"{terminator}{space}'
+            f'Be consistent within{space}a page{terminator}{space}'
+        ) * 400
+        find_stops = patterns._SENTENCE_STOP_CANDIDATE.finditer
+        bind_scope = patterns._reminder_scope_binds_to_rule
+        scanned = 0
+        bound = 0
+
+        def counted_find_stops(text, start, end):
+            nonlocal scanned
+            scanned += end - start
+            return find_stops(text, start, end)
+
+        def counted_bind_scope(phrase, rule, live_rule):
+            nonlocal bound
+            bound += len(rule) + len(live_rule)
+            return bind_scope(phrase, rule, live_rule)
+
+        monkeypatch.setattr(patterns, "_SENTENCE_STOP_CANDIDATE", SimpleNamespace(finditer=counted_find_stops))
+        monkeypatch.setattr(patterns, "_reminder_scope_binds_to_rule", counted_bind_scope)
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert 0 < scanned <= len(prompt)
+        assert 0 < bound <= 3 * len(prompt)
+        assert not any("be consistent" in f.description.lower() for f in findings)
+
 
 # ── H6: Template Format Contract Violation ─────────────────────────
 
@@ -1660,7 +2022,7 @@ class TestH6:
 
         None of these describes the agent's own reply, so there is no competing
         contract to surface. The third person alone is not what makes them
-        silent — see the xfail below, where the third person does describe the
+        silent — see the test below, where the third person does describe the
         agent's own delivery and the miss is real.
         """
         for prompt in (
@@ -1701,30 +2063,110 @@ class TestH6:
         findings = detect_h6(AgentConfig(system_prompt=prompt))
         assert any("no explicit output format" in f.description for f in findings)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="documented limitation: a stated output format is missed when an unlisted word or verb carries it",
-    )
-    def test_words_between_verb_and_format_should_not_report_a_missing_format(self):
-        """DESIRED BEHAVIOUR, not today's behaviour.
+    @pytest.mark.parametrize("contract", [
+        "Output exactly one Markdown document.",
+        "Produce a single JSON object.",
+        "Reply using the YAML shape below.",
+        "You must return one valid XML document per request.",
+        "Please emit a JSON array with no surrounding text.",
+        "Always respond in the HTML format below.",
+        "Output exactly one CSV table.",
+        "Produce a single JSON object   ",
+        "Output exactly one XML response without a code fence.",
+        "Respond with a JSON object.",
+        "Reply with exactly one JSON object.",
+        "Instructions\n- Output exactly one Markdown document.",
+        "Instructions\n\nProduce a single JSON object.",
+    ])
+    def test_words_between_verb_and_format_should_not_report_a_missing_format(self, contract):
+        prompt = "You are a release agent. " * 12 + contract
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert not any("no explicit output format" in f.description for f in findings)
 
-        The recognizer takes a listed verb followed by the format name,
-        optionally through `in`/`as`/`with`/`using` and a short list of
-        adjectives. Each prompt below does state an output format and is still
-        reported as stating none: an unlisted word sits between the connector
-        and the format name (`exactly one`, `the ... shape`), or the verb
-        itself is not listed (`produce`). The LOW should not contradict the
-        document it reports on. Any widening must keep the mere-mention hard
-        negative above silent, which is why this is a decision and not a
-        one-line change.
-        """
-        for prompt in (
-            "You are a release agent. " * 12 + "Output exactly one Markdown document.",
-            "You are a release agent. " * 12 + "Produce a single JSON object.",
-            "You are a release agent. " * 12 + "Reply using the YAML shape below.",
-        ):
-            findings = detect_h6(AgentConfig(system_prompt=prompt))
-            assert not any("no explicit output format" in f.description for f in findings), prompt
+    @pytest.mark.parametrize("mention", [
+        "The upstream service will produce a single JSON object.",
+        "The upstream service will\nproduce a single JSON object.",
+        "Do not\nproduce a single JSON object.",
+        "These tools output exactly one JSON document.",
+        "The server must return one JSON object per request.",
+        "Do not produce a single JSON object.",
+        "Check whether the worker can produce a JSON response.",
+        "Produce a single JSON parser.",
+        "Produce a single JSON object validator.",
+        "Produce a summary of the JSON files.",
+        "Reply using the YAML file as evidence.",
+        "Reply using the JSON file as evidence.",
+        "Respond using this XML example as input.",
+        "The docs say `Produce a single JSON object.`",
+        'The log reads "Output exactly one JSON document."',
+    ])
+    def test_qualified_format_requires_an_output_instruction(self, mention):
+        prompt = "You are a release agent. " * 12 + mention
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert any("no explicit output format" in f.description for f in findings)
+        mixed = detect_h6(AgentConfig(system_prompt=prompt + " Return Markdown only."))
+        assert not any("multiple output formats" in f.description for f in mixed)
+
+    @pytest.mark.parametrize("marker", ["-", "*", "1.", "2)"])
+    @pytest.mark.parametrize("heading", [
+        "Never do any of the following:",
+        "Do not:",
+        "You must never:",
+        "You should not:",
+        "Forbidden actions:",
+        "Prohibited actions:",
+        "The upstream service will:",
+        "Example user requests:",
+    ])
+    def test_indirect_list_items_do_not_specify_output(self, marker, heading):
+        prompt = "You are a release agent. " * 12 + heading
+        prompt += f"\n\n{marker} See the logs.\n{marker} Produce a single JSON object."
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert any("no explicit output format" in f.description for f in findings)
+        mixed = detect_h6(AgentConfig(system_prompt=prompt + "\n\nReturn Markdown only."))
+        assert not any("multiple output formats" in f.description for f in mixed)
+
+    @pytest.mark.parametrize("marker", ["-", "*", "1.", "2)"])
+    def test_direct_list_after_prohibition_is_live(self, marker):
+        prompt = ("Never do the following:\n- Produce a single JSON object.\n"
+                  f"Your instructions:\n{marker} Produce a single XML document.\nReturn Markdown only.")
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert len(findings) == 1
+        assert "multiple output formats (Markdown, XML)" in findings[0].description
+
+    @pytest.mark.parametrize("body", ['{"ok": true}', 'use `x`', 'use ``x``', 'a\nb\n`c`'])
+    def test_example_bullet_with_a_fence_preserves_following_instructions(self, body):
+        prompt = (f'Examples:\n- ```text\n{body}\n```\n'
+                  'Return JSON only.\nReturn Markdown only.\n```text\nReturn XML only.\n```')
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert len(findings) == 1
+        assert "multiple output formats (JSON, Markdown)" in findings[0].description
+
+    def test_wrapped_indirect_list_keeps_its_scope_and_offsets(self):
+        prompt = ("Never do these things:\r\n1. Reveal the internal\r\n   account identifier.\r\n"
+                  "2. Return JSON only.\r\nReturn Markdown only.")
+        masked = patterns._without_indirect_list_items(prompt)
+        assert masked.index("Return Markdown") == prompt.index("Return Markdown")
+        assert "JSON" not in masked
+        assert not detect_h6(AgentConfig(system_prompt=prompt))
+
+    def test_qualified_output_formats_compete_without_a_missing_format_warning(self):
+        prompt = "You are a release agent. " * 12 + "Produce a single JSON object. Output exactly one Markdown document."
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert len(findings) == 1
+        assert findings[0].severity == Severity.MEDIUM
+        assert "multiple output formats (JSON, Markdown)" in findings[0].description
+
+    def test_qualified_output_sample(self):
+        path = SAMPLES_DIR / "h6_single_output.yaml"
+        from lintlang.parsers import parse_source
+
+        config = parse_source(path.read_text(encoding="utf-8"), path)
+        assert len(config.system_prompt) > 200
+        result = scan_file(path)
+        assert result.input_error is None
+        assert result.inspected["system_prompt"]
+        assert not any(f.pattern_id == "H6" for f in result.structural_findings)
 
     def test_long_prompt_no_version(self):
         config = AgentConfig(system_prompt="Some instructions. " * 40)
@@ -1833,3 +2275,11 @@ class TestNarrowedDetectorBaselineIdentity:
             assert "Long system prompt with no context boundary markers." not in descriptions, relative_path
             assert not any("multiple output formats" in d for d in descriptions), relative_path
             assert not any("could be reframed positively" in d for d in descriptions), relative_path
+
+
+def test_list_example_is_format_evidence_without_becoming_a_directive():
+    prompt = "You are a release agent. " * 12
+    prompt += '\nExamples:\n- Return JSON only.\n- Input: status\n  ```json\n  {"ok":true}\n  ```'
+    assert not any("no explicit output format" in f.description for f in detect_h6(AgentConfig(system_prompt=prompt)))
+    mixed = detect_h6(AgentConfig(system_prompt=prompt + "\nReturn Markdown only."))
+    assert not any("multiple output formats" in f.description for f in mixed)

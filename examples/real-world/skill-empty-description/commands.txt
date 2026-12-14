@@ -1,0 +1,3 @@
+scan fixtures/broken/release-notes-drafter/SKILL.md
+scan fixtures/broken/release-notes-drafter/SKILL.md --fail-on fail
+scan fixtures/fixed/release-notes-drafter/SKILL.md --fail-on fail

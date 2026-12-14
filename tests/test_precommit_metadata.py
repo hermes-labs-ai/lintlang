@@ -17,8 +17,8 @@ from lintlang.instructions import is_recognized_instruction_path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS = yaml.safe_load((REPO_ROOT / ".pre-commit-hooks.yaml").read_text(encoding="utf-8"))
 CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
-LINTLANG_ACTION_VERSION = "v0.7.0"
-LINTLANG_V070_SHA = "175a9a19414aff9a1752d3b9850d6cf58d59fb32"
+LINTLANG_ACTION_VERSION = "v0.10.0"
+LINTLANG_V0100_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
 PROJECT_VERSION_MATCH = re.search(
     r'(?m)^version\s*=\s*"([^"]+)"',
     (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"),
@@ -46,6 +46,8 @@ def test_precommit_hook_is_explicit_and_advisory_by_default():
 # agree with lintlang.instructions.is_recognized_instruction_path.
 RECOGNIZED_PATHS = [
     "AGENTS.md",
+    "AGENTS.override.md",
+    "packages/payments/AGENTS.override.md",
     "CLAUDE.md",
     "GEMINI.md",
     "SKILL.md",
@@ -57,8 +59,18 @@ RECOGNIZED_PATHS = [
     ".github/copilot-instructions.md",
     ".github/instructions/foo.instructions.md",
     ".github/instructions/nested/foo.instructions.md",
+    ".kiro/steering/review.md",
+    ".kiro/steering/nested/style.md",
+    "packages/worker/.kiro/steering/review.md",
     ".cursor/rules/style.mdc",
     ".cursor/rules/nested/review.mdc",
+    "rules/style.mdc",
+    "docs/page.mdc",
+    ".mcp.json",
+    "mcp.json",
+    "packages/worker/mcp.json",
+    ".windsurfrules",
+    "sub/.windsurfrules",
 ]
 
 # Paths that must NOT be selected by the hook's `files:` regex.
@@ -69,15 +81,30 @@ UNRECOGNIZED_PATHS = [
     "src/lintlang/cli.py",
     "agents.md",
     "AGENTS.txt",
+    "AGENTS.override.md.bak",
+    "AGENTS.override.md\n",
+    "agents.override.md",
     ".github/instructions/foo.txt",
     # HARD NEGATIVE: the layout's documented spelling is `*.instructions.md`;
     # a plain Markdown file kept in that directory is not an instruction file.
     ".github/instructions/foo.md",
     ".github/instructions/README.md",
     ".github/instructions/.instructions.md",
+    ".kiro/specs/review.md",
+    ".kiro/Steering/review.md",
+    ".Kiro/steering/review.md",
+    ".kiro/steering/review.MD",
+    ".kiro/steering/review.markdown",
+    ".kiro/steering/.md",
+    ".kiro/steering/nested//review.md",
+    "packages//worker/.kiro/steering/review.md",
     ".cursor/rules/README.md",
     ".cursor/rules/style.md",
     ".cursor/rules/.mdc",
+    "docs/page.MDC",
+    ".mcp.json.bak",
+    ".windsurfrules.old",
+    "nested/.WindsurfRules",
     "pyproject.toml",
 ]
 
@@ -157,6 +184,7 @@ class TestHookInvokedAsPreCommitWouldInvokeIt:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
             env={**os.environ, "NO_COLOR": "1", "PYTHONPATH": str(REPO_ROOT / "src")},
         )
@@ -208,7 +236,7 @@ class TestHookInvokedAsPreCommitWouldInvokeIt:
 
         assert completed.returncode == 0, completed.stderr
         # The configured path AND every selected filename were scanned.
-        assert "docs/notes.md" in completed.stdout
+        assert os.fspath(Path("docs/notes.md")) in completed.stdout
         assert "CLAUDE.md" in completed.stdout
         assert "AGENTS.md" in completed.stdout
 
@@ -237,13 +265,15 @@ def test_reference_docs_show_exercised_install_and_hook_paths():
     assert "args: [AGENTS.md, --fail-on, fail]" in integration
     assert "pre-commit install" in integration
     assert "pre-commit run lintlang" in integration
-    assert f"hermes-labs-ai/lintlang@{LINTLANG_V070_SHA} # {LINTLANG_ACTION_VERSION}" in baseline
+    assert f"hermes-labs-ai/lintlang@{LINTLANG_V0100_SHA} # {LINTLANG_ACTION_VERSION}" in baseline
 
     # Preserve the immutable-pin guarantee added on main in POL-065.
     assert f"actions/checkout@{CHECKOUT_V7_SHA} # v7.0.1" in example
     for text in (reference, integration, baseline, github, example):
         assert "actions/checkout@v7" not in text
         assert "hermes-labs-ai/lintlang@v0.4.0" not in text
+        assert "uses: hermes-labs-ai/lintlang@v0.7.0" not in text
         assert f"uses: hermes-labs-ai/lintlang@{LINTLANG_ACTION_VERSION}" not in text
-    assert f"hermes-labs-ai/lintlang@{LINTLANG_V070_SHA} # v0.7.0" in example
+    assert f"hermes-labs-ai/lintlang@{LINTLANG_V0100_SHA} # {LINTLANG_ACTION_VERSION}" in example
+    assert "hermes-labs-ai/lintlang@v0.7.0" not in example
     assert f"hermes-labs-ai/lintlang@{LINTLANG_ACTION_VERSION}" not in example

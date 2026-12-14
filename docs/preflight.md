@@ -74,7 +74,11 @@ output. It never edits the input file or contacts a provider.
 
 ## Context JSON
 
-Context is data, not an instruction channel:
+Omit `--context` or supply `{}` to send no context. If you specify a context
+file, it must contain a JSON object. Empty and whitespace-only files produce
+`INVALID_CONTEXT_JSON` and exit code 2.
+
+The following context declares a required video format and supplies its value.
 
 ```json
 {

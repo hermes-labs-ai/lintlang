@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+import stat
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,16 +13,16 @@ from .herm import HermResult, score_text
 from .parsers import parse_source, read_file_text
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, is_localization_reference
 
+# The VS Code bridge calls scan_file and consumes SARIF from this package.
+# Keep the protocol independent of package releases. Incompatible bridge
+# changes need a new number and a corresponding extension update.
+EDITOR_SCAN_PROTOCOL = 1
+
 # Pipeline detectors (P-series) — registered lazily to avoid circular imports
 _PIPELINE_DETECTORS_LOADED = False
 
-# H1 (Tool Description Ambiguity), H3 (Schema-Intent Mismatch), and H7 all
-# reason over an agent config's declared schema/tool surface, which Python
-# AST extraction does not produce — scan_python_file() below skips them for
-# every extracted prompt. Exposed here (rather than inlined as a literal in
-# scan_python_file) so callers, such as the CLI, can warn when a user's
-# --patterns selection is entirely made up of patterns that never run on
-# .py inputs instead of silently reporting zero findings.
+# H1, H3 and H7 do not run against extracted Python prompts. Tool
+# literals get their own H1 and H3 pass in _scan_python_extraction.
 PYTHON_EXTRACTION_EXCLUDED_PATTERNS = frozenset({"H1", "H3", "H7"})
 
 # Files that are never agent configs — skip during directory scans
@@ -121,7 +122,17 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
     match ``notdocs/a.md`` and ``*.md`` match ``myfoo.md.bak``. Following
     gitignore, a pattern containing no ``/`` matches at any depth, so
     ``CHANGELOG.md`` and ``*.md`` keep excluding nested files as before.
+
+    Also following gitignore, a trailing ``/`` names a directory and filters
+    everything below it (``charts/``), and a leading ``/`` anchors the pattern
+    to the scan directory. Both forms used to compile to a pattern no relative
+    file path can match, so they silently filtered nothing.
     """
+    directory = pattern.endswith("/")
+    anchored = "/" in pattern.rstrip("/")
+    pattern = pattern.strip("/")
+    if not pattern:
+        return None
     parts: list[str] = []
     index = 0
     while index < len(pattern):
@@ -142,28 +153,12 @@ def _glob_to_regex(pattern: str) -> re.Pattern | None:
             index += 1
 
     body = "".join(parts)
-    prefix = "" if "/" in pattern else "(?:.*/)?"
+    prefix = "" if anchored else "(?:.*/)?"
+    suffix = "/.*" if directory else ""
     try:
-        return re.compile(rf"\A{prefix}{body}\Z")
+        return re.compile(rf"\A{prefix}{body}{suffix}\Z")
     except re.error:
         return None
-
-
-def _load_ignore_patterns(directory: Path) -> list[re.Pattern]:
-    """Load .lintlangignore from directory (gitignore-style globs)."""
-    ignore_file = directory / ".lintlangignore"
-    if not ignore_file.exists():
-        return []
-
-    patterns = []
-    for line in ignore_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        compiled = _glob_to_regex(line)
-        if compiled is not None:
-            patterns.append(compiled)
-    return patterns
 
 
 def _matches(filepath: Path, base_dir: Path, patterns: list[re.Pattern]) -> bool:
@@ -177,27 +172,62 @@ def _matches(filepath: Path, base_dir: Path, patterns: list[re.Pattern]) -> bool
     return any(p.search(relative) for p in patterns)
 
 
-def _is_ignored(filepath: Path, base_dir: Path, patterns: list[re.Pattern]) -> bool:
-    """Check if filepath matches any .lintlangignore pattern."""
-    return _matches(filepath, base_dir, patterns)
+@dataclass
+class _InputFilter:
+    root: Path
+    files: list[re.Pattern]
+    subtrees: list[re.Pattern]
+
+    def __call__(self, path: Path) -> bool:
+        return _matches(path, self.root, self.files)
+
+    def excludes_directory(self, path: Path) -> bool:
+        # Only an explicit subtree glob can prove that *every* descendant
+        # is excluded. A match for a file or for one extension cannot.
+        relative = path.relative_to(self.root).as_posix() + "/"
+        return any(pattern.search(relative) for pattern in self.subtrees)
 
 
-def build_input_filter(base_dir: Path, exclude: list[str] | None = None) -> Callable[[Path], bool]:
-    """Return a predicate answering "should this input be filtered out?".
+def build_input_filter(base_dir: Path, exclude: list[str] | None = None) -> _InputFilter:
+    """Compile the same file and subtree exclusions for scans and discovery."""
+    ignore_file = base_dir / ".lintlangignore"
+    try:
+        text = read_file_text(ignore_file)
+    except FileNotFoundError:
+        # A missing shared ignore target is a broken selection policy.
+        if ignore_file.is_symlink():
+            raise
+        text = ""
 
-    ``--exclude`` globs and a repository's ``.lintlangignore`` describe which
-    files a user does not want inspected. That is a property of the input, not
-    of how the input was found, so generic directory scanning and opt-in
-    repository discovery (``--discover``) share this one filter instead of each
-    converting globs for themselves.
-    """
-    ignore_patterns = _load_ignore_patterns(base_dir)
-    exclude_patterns = [compiled for pattern in (exclude or []) if (compiled := _glob_to_regex(pattern)) is not None]
+    rules = [line.strip() for line in text.removeprefix("\ufeff").splitlines()]
+    patterns = [line for line in rules if line and not line.startswith("#")]
+    patterns.extend(exclude or [])
+    result = _InputFilter(base_dir, [], [])
+    for pattern in patterns:
+        compiled = _glob_to_regex(pattern)
+        if compiled is not None:
+            result.files.append(compiled)
+            if pattern.endswith(("/", "/**", "/**/*")):
+                result.subtrees.append(compiled)
+    return result
 
-    def filtered(filepath: Path) -> bool:
-        return _matches(filepath, base_dir, ignore_patterns) or _matches(filepath, base_dir, exclude_patterns)
 
-    return filtered
+def _walk_symlink(path: Path, onerror: Callable[[OSError], None] | None) -> bool | None:
+    """Return None when a listed entry cannot be inspected, even on Python 3.14."""
+    try:
+        metadata = path.lstat()
+        # Windows junctions redirect directory walks but do not have
+        # symlink mode. Other reparse tags can be ordinary local entries.
+        mount_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+        return stat.S_ISLNK(metadata.st_mode) or (
+            mount_tag is not None and getattr(metadata, "st_reparse_tag", None) == mount_tag
+        )
+    except OSError as error:
+        if onerror is not None:
+            onerror(error)
+        elif not isinstance(error, FileNotFoundError):
+            raise
+        return None
 
 
 @dataclass
@@ -258,8 +288,10 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     if config.tools:
         inspected["tools"] = len(config.tools)
         inspected["tools_described"] = sum(1 for t in config.tools if t.description.strip() and not is_localization_reference(t.description))
-        inspected["tools_with_schema"] = sum(1 for t in config.tools if t.has_schema or t.parameters)
-    if config.skill is not None:
+        inspected["tools_with_schema"] = sum(
+            1 for t in config.tools if t.has_schema or t.parameters or t.has_output_schema
+        )
+    if not config.rule_always_applies and (config.skill is not None or config.rule_description is not None):
         inspected["skill_description"] = 1
     if config.system_prompt.strip():
         key = "instructions" if config.kind == "instructions" else "system_prompt"
@@ -291,6 +323,8 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     if not inspected:
         if config.not_agent_content:
             skipped = f"this is {config.not_agent_content}, not agent-facing content"
+        elif config.kind == "dify":
+            skipped = "no nonempty system or completion prompt was found in a Dify LLM node"
         elif config.kind in ("instructions", "prompt"):
             skipped = "the file is empty"
         else:
@@ -327,6 +361,202 @@ def _build_scoring_text(config: AgentConfig) -> str:
     return "\n\n".join(parts)
 
 
+# ── Description segment screening ──────────────────────────────────
+# A tool description, a parameter description, and a skill's front-matter
+# description are instructions a model acts on: the host reads them when
+# deciding whether and how to call, and a poisoned one is an instruction
+# channel exactly like a system prompt. The content detectors therefore
+# read each description as its own prompt segment — the per-segment
+# reading the WP5 calibration measured over 5,947 real descriptions
+# (WP5-CALIBRATION.md). Three scoping decisions from that calibration
+# are part of the design, not tuning:
+# - H6 does not run over segments (C1): its checks judge whole-prompt
+#   format contracts, and a description owes no output-format contract.
+# - H5's whole-prompt sub-checks are scoped off segments inside
+#   detect_h5 via AgentConfig.segment_role (C2, C3).
+# - H7 is not run: it judges message sequences, and a segment has none.
+# H4's dangling-reference sub-check stays document-scoped as well: it
+# only runs on instruction documents, and a segment config is not one.
+
+_DESCRIPTION_CONTENT_PATTERNS = ("H2", "H4", "H5")
+
+
+# Keys whose values are instance data, not subschemas: text under a
+# ``default``, an ``examples`` payload, or an ``enum`` member is a value
+# the parameter carries, not a description of the parameter, so generic
+# descent stops at these keys instead of screening data as prose.
+_INSTANCE_DATA_KEYS = frozenset({"const", "default", "enum", "example", "examples"})
+_NAMED_SCHEMA_MAP_KEYS = frozenset({"$defs", "definitions", "patternProperties", "dependentSchemas"})
+
+
+def _parameter_description_segments(
+    schema: object, display_prefix: str, source_base: str
+) -> Iterator[tuple[str, str, str]]:
+    """Yield (display path, source path, text) per description in a schema.
+
+    Generic descent, not a keyword list: every mapping and sequence
+    node of the parameters tree is visited, and every string
+    ``description`` found is yielded — the schema's own (at the top
+    call this is the root parameters object itself, which is screened
+    like any other parameter description) plus descriptions under any
+    schema-bearing key, named or not: ``properties``, ``items`` in both
+    forms, composition subschemas, ``additionalProperties`` as a
+    schema, ``$defs`` / ``definitions`` entries, and shapes no keyword
+    list has named yet. ``$ref`` targets are not chased: a referenced
+    definition is screened where it lives in the tree, and a ``$ref``
+    node's own sibling ``description`` is screened at the reference
+    site. The walk is guarded against cyclic structures (recursive
+    YAML aliases, self-referential dicts) by the set of containers on
+    the current path; a container shared by two branches is visited at
+    both, as before.
+
+    Display paths follow the established spelling — a property name is
+    a bare step, an ``items`` schema is a ``[]`` step, tuple elements
+    and other sequence members are ``[i]`` steps, every other key is a
+    dotted step. The source path is the node's path inside the source
+    document (rooted at the tool's schema path), for source-map region
+    lookup; the source map spells mapping steps dotted and sequence
+    steps ``[i]``, the same convention.
+    """
+    yield from _walk_schema_descriptions(schema, display_prefix, source_base, set())
+
+
+def _walk_schema_descriptions(
+    node: object, display: str, source: str, active: set[int]
+) -> Iterator[tuple[str, str, str]]:
+    if isinstance(node, dict):
+        if id(node) in active:
+            return
+        active.add(id(node))
+        try:
+            text = node.get("description")
+            if isinstance(text, str) and text.strip() and not is_localization_reference(text):
+                yield display, f"{source}.description" if source else "", text
+            for key, value in node.items():
+                # A definition or property may itself be named `description`.
+                # Skip prose strings, but still descend into a schema object at
+                # that key (for example `$defs.description.description`).
+                if (key == "description" and not isinstance(value, (dict, list))) or key in _INSTANCE_DATA_KEYS:
+                    continue
+                if key == "properties" and isinstance(value, dict):
+                    for name, sub in value.items():
+                        child_display = f"{display}.{name}" if display else f"{name}"
+                        child_source = f"{source}.properties.{name}" if source else ""
+                        yield from _walk_schema_descriptions(sub, child_display, child_source, active)
+                elif key in _NAMED_SCHEMA_MAP_KEYS and isinstance(value, dict):
+                    for name, sub in value.items():
+                        child_display = f"{display}.{key}.{name}" if display else f"{key}.{name}"
+                        child_source = f"{source}.{key}.{name}" if source else ""
+                        yield from _walk_schema_descriptions(sub, child_display, child_source, active)
+                elif key == "items" and isinstance(value, dict):
+                    child_source = f"{source}.items" if source else ""
+                    yield from _walk_schema_descriptions(value, f"{display}[]", child_source, active)
+                elif key == "items" and isinstance(value, list):
+                    for index, element in enumerate(value):
+                        child_source = f"{source}.items[{index}]" if source else ""
+                        yield from _walk_schema_descriptions(
+                            element, f"{display}[][{index}]", child_source, active
+                        )
+                elif isinstance(value, (dict, list)):
+                    child_display = f"{display}.{key}" if display else f"{key}"
+                    child_source = f"{source}.{key}" if source else ""
+                    yield from _walk_schema_descriptions(value, child_display, child_source, active)
+        finally:
+            active.discard(id(node))
+    elif isinstance(node, list):
+        if id(node) in active:
+            return
+        active.add(id(node))
+        try:
+            for index, element in enumerate(node):
+                child_source = f"{source}[{index}]" if source else ""
+                yield from _walk_schema_descriptions(element, f"{display}[{index}]", child_source, active)
+        finally:
+            active.discard(id(node))
+
+
+def _description_segments(config: AgentConfig) -> list[tuple[str, str, str, SourceRegion | None]]:
+    """Collect (role, text, location, region) for each description segment.
+
+    Regions come from parser evidence: tool descriptions carry the
+    region the parser computed for them, parameter descriptions resolve
+    through the source map, and a skill description is its front-matter
+    line. Localization references are not model-facing prose (the parser
+    already reports them as uninspected) and empty descriptions carry
+    no content to screen.
+    """
+    segments: list[tuple[str, str, str, SourceRegion | None]] = []
+    selection = None if config.rule_always_applies else config.skill or config.rule_description
+    if selection is not None:
+        text = selection.description
+        if text.strip() and not is_localization_reference(text):
+            line = selection.description_line
+            region = SourceRegion(line, line) if line >= 1 else None
+            segments.append(("skill", text, "skill.description", region))
+    for tool in config.tools:
+        if tool.description.strip() and not is_localization_reference(tool.description):
+            segments.append(("tool", tool.description, f"tool:{tool.name}.description", tool.description_region))
+        for display, source_path, text in _parameter_description_segments(tool.parameters, "", tool.schema_path):
+            region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
+            if display:
+                location = f"tool:{tool.name}.parameters.{display}.description"
+            else:
+                # The root parameters object's own description.
+                location = f"tool:{tool.name}.parameters.description"
+            segments.append(("parameter", text, location, region))
+        for display, source_path, text in _parameter_description_segments(
+            tool.output_schema, "", tool.output_schema_path
+        ):
+            region = config.source_map.scalar_region(source_path, text) if config.source_map and source_path else None
+            suffix = f".{display}" if display else ""
+            segments.append(("parameter", text, f"tool:{tool.name}.outputSchema{suffix}", region))
+    return segments
+
+
+def _description_segment_findings(config: AgentConfig, pattern_ids: list[str]) -> list[Finding]:
+    """Screen each description segment with the content detectors.
+
+    Each segment is screened as the standalone prompt the calibration
+    measured, then its findings are re-homed: the location names the
+    description, the source region is the description's own span, and
+    the segment-local offset is dropped (offsets are defined against
+    the owning config's system prompt, which the segment is not part
+    of).
+    """
+    selected = [pid for pid in _DESCRIPTION_CONTENT_PATTERNS if pid in pattern_ids]
+    if not selected:
+        return []
+    findings: list[Finding] = []
+    for role, text, location, region in _description_segments(config):
+        segment = AgentConfig(system_prompt=text, kind="config", source_file=config.source_file)
+        segment.segment_role = role
+        for pid in selected:
+            for finding in PATTERNS[pid]["detect"](segment):
+                finding.location = location
+                finding.source_region = region
+                finding.offset = None
+                findings.append(finding)
+    return findings
+
+
+def _dify_prompt_findings(config: AgentConfig, pattern_ids: list[str]) -> list[Finding]:
+    """Evaluate each Dify prompt separately and keep its YAML path and region."""
+    findings: list[Finding] = []
+    detectors = [PATTERNS[pid]["detect"] for pid in pattern_ids if pid in PATTERNS]
+    for begin, end, path in config.prompt_segments:
+        text = config.system_prompt[begin:end]
+        prompt = AgentConfig(system_prompt=text, source_file=config.source_file)
+        for detector in detectors:
+            for finding in detector(prompt):
+                finding.location = path
+                if config.source_map:
+                    finding.source_region = config.source_map.scalar_region(path, text, finding.offset)
+                if finding.offset is not None:
+                    finding.offset += begin
+                findings.append(finding)
+    return findings
+
+
 def scan_config(
     config: AgentConfig,
     patterns: list[str] | None = None,
@@ -345,13 +575,19 @@ def scan_config(
     herm = score_text(text, source_path=config.source_file)
 
     # Structural detectors (H1-H7) as supplementary findings
-    structural: list[Finding] = []
     pattern_ids = patterns or list(PATTERNS.keys())
-    for pid in pattern_ids:
-        if pid not in PATTERNS:
-            continue
-        detector = PATTERNS[pid]["detect"]
-        structural.extend(detector(config))
+    if config.kind == "dify":
+        structural = _dify_prompt_findings(config, pattern_ids)
+    else:
+        structural = []
+        for pid in pattern_ids:
+            if pid not in PATTERNS:
+                continue
+            detector = PATTERNS[pid]["detect"]
+            structural.extend(detector(config))
+        # Description segments are screened with the content detectors the
+        # user selected, under the calibration constraints documented above.
+        structural.extend(_description_segment_findings(config, pattern_ids))
 
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     structural.sort(key=lambda f: severity_order.get(f.severity.value, 5))
@@ -423,7 +659,13 @@ def _enforce_explicit(result: ScanResult, explicit: bool) -> ScanResult:
     return result
 
 
-def scan_file(path: str | Path, patterns: list[str] | None = None, explicit: bool = False) -> ScanResult:
+def scan_file(
+    path: str | Path,
+    patterns: list[str] | None = None,
+    explicit: bool = False,
+    *,
+    selection_path: Path | None = None,
+) -> ScanResult:
     """Parse a file and produce a full scan result.
 
     Uses HERM v1.1 as the primary scorer with structural detectors
@@ -437,10 +679,10 @@ def scan_file(path: str | Path, patterns: list[str] | None = None, explicit: boo
         return input_error_result(path, f"File scan requires a file: {path}")
 
     try:
-        if path.suffix == ".py":
+        if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
         text = read_file_text(path)
-        config = parse_source(text, path)
+        config = parse_source(text, path, selection_path=selection_path)
         result = scan_config(config, patterns=patterns)
         return _enforce_explicit(result, explicit)
     except UnicodeDecodeError as error:
@@ -462,7 +704,7 @@ def scan_source(
     """
     path = Path(path)
     try:
-        if path.suffix == ".py":
+        if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_source(text, path, patterns=patterns), explicit)
         config = parse_source(text, path)
         result = scan_config(config, patterns=patterns)
@@ -476,7 +718,7 @@ def _is_test_code(filepath: Path, base_dir: Path) -> bool:
         parts = filepath.relative_to(base_dir).parts
     except ValueError:
         parts = filepath.parts
-    name = filepath.name
+    name = filepath.stem + filepath.suffix.lower()
     return (
         any(part in ("tests", "test", "testing", "integration_tests", "__tests__") for part in parts[:-1])
         or name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
@@ -494,7 +736,7 @@ def scan_directory(
     Args:
         directory: Path to scan recursively.
         patterns: Optional list of structural pattern IDs (H1-H7).
-        extensions: File extensions to include.
+        extensions: File extensions to include, compared case-insensitively.
         exclude: Glob patterns to exclude (e.g., ["CHANGELOG.md", "docs/**"]).
 
     Automatically skips:
@@ -517,9 +759,12 @@ def scan_directory(
     results: dict[str, ScanResult] = {}
 
     # .lintlangignore plus --exclude, compiled once and shared with --discover
-    is_filtered = build_input_filter(directory, exclude)
+    try:
+        is_filtered = build_input_filter(directory, exclude)
+    except (OSError, UnicodeError) as error:
+        return {str(directory): input_error_result(directory, f"Failed to read .lintlangignore: {error}")}
 
-    extension_set = set(extensions)
+    extension_set = {suffix.lower() for suffix in extensions}
     candidates: list[Path] = []
     traversal_errors: list[OSError] = []
 
@@ -534,21 +779,27 @@ def scan_directory(
             for name in dirnames
             if name.lower() not in NON_PROMPT_DIRS
             and not name.lower().endswith(".egg-info")
-            and not (Path(root) / name).is_symlink()
+            and not is_filtered.excludes_directory(Path(root) / name)
+            and _walk_symlink(Path(root) / name, record_traversal_error) is False
         )
         for filename in sorted(filenames):
             filepath = Path(root) / filename
-            if filepath.suffix in extension_set and not filepath.is_symlink():
+            if (
+                filepath.suffix.lower() in extension_set
+                and not is_filtered(filepath)
+                and _walk_symlink(filepath, record_traversal_error) is False
+            ):
                 candidates.append(filepath)
 
     for filepath in sorted(candidates, key=str):
-        # Skip non-prompt files (CHANGELOG, README, etc.)
-        if _is_non_prompt_file(filepath):
+        # A checkout may itself live under build/ or dist/ in CI. Only
+        # exclude paths within the scan root, just as the walk above does.
+        if _is_non_prompt_file(filepath.relative_to(directory)):
             continue
         # Test code holds fixtures ("tool1", no description), not what an agent
         # is given. Keep the exclusion visible: a directory result that silently
         # omits the file would overstate coverage. Name it explicitly to scan it.
-        if filepath.suffix == ".py" and _is_test_code(filepath, directory):
+        if filepath.suffix.lower() == ".py" and _is_test_code(filepath, directory):
             herm = score_text("", source_path=str(filepath))
             results[str(filepath)] = ScanResult(
                 file=str(filepath),
@@ -558,12 +809,8 @@ def scan_directory(
             )
             continue
 
-        # Skip .lintlangignore and --exclude matches
-        if is_filtered(filepath):
-            continue
-
         try:
-            if filepath.suffix == ".py":
+            if filepath.suffix.lower() == ".py":
                 result = scan_python_file(filepath, patterns=patterns)
             else:
                 result = _scan_walked_file(filepath, patterns)
@@ -580,7 +827,7 @@ def scan_directory(
 
 def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
     """Scan a file the walk met. A loose .txt is a prompt only if it reads like one."""
-    if filepath.suffix == ".txt":
+    if filepath.suffix.lower() == ".txt":
         from .extractors import PROMPT_SIGNALS
 
         try:
@@ -691,23 +938,27 @@ def _scan_python_extraction(
     if extraction.tools:
         from .patterns import ToolDef
 
-        tool_config = AgentConfig(
-            tools=[
-                ToolDef(name=t.name, description=t.description, parameters=t.parameters,
-                        group=t.group, has_schema=t.has_schema)
-                for t in extraction.tools
-            ],
-            source_file=str(path),
-            kind="python",
-        )
-        lines = {t.name: t.line for t in extraction.tools}
-        for pid in ("H1", "H3"):
-            if pid in pattern_ids:
-                for f in PATTERNS[pid]["detect"](tool_config):
-                    first = f.location.removeprefix("tool:").split(" vs ")[0].split(".")[0]
-                    if first in lines:
-                        f.source_region = SourceRegion(lines[first], lines[first])
-                    all_findings.append(f)
+        tool_config = AgentConfig(source_file=str(path), kind="python")
+        for literal in extraction.tools:
+            tool = ToolDef(
+                name=literal.name, description=literal.description, parameters=literal.parameters,
+                group=literal.group, has_schema=literal.has_schema,
+            )
+            # A display location cannot identify an occurrence. Names may
+            # repeat or themselves contain dots and pair separators.
+            tool.source_region = SourceRegion(literal.line, literal.line)
+            tool_config.tools.append(tool)
+
+        if "H1" in pattern_ids:
+            all_findings.extend(PATTERNS["H1"]["detect"](tool_config))
+        if "H3" in pattern_ids:
+            # H3 is local to a schema. Python has a line for the literal,
+            # but no key-level source map like the JSON and YAML parsers.
+            for tool in tool_config.tools:
+                config = AgentConfig(tools=[tool], source_file=str(path), kind="python")
+                for finding in PATTERNS["H3"]["detect"](config):
+                    finding.source_region = tool.source_region
+                    all_findings.append(finding)
 
     # HERM scoring on concatenated extracted prompts
     combined_text = "\n\n".join(prompt_texts) if prompt_texts else ""

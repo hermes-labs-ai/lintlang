@@ -3,6 +3,8 @@ name: lintlang-release
 description: Prepare, verify, publish, resume, or dry-run a LintLang release from merged main. Use for release readiness, version synchronization, release publication, or post-release closeout. This entrypoint selects one phase of the maintained release protocol and delegates mechanical work to the repository's existing scripts and workflow.
 license: Apache-2.0
 compatibility: Requires a LintLang repository checkout; public release steps also require normal GitHub and PyPI maintainer access.
+metadata:
+  internal: true
 ---
 
 # Release LintLang
@@ -62,13 +64,39 @@ python -m twine check --strict dist/*
 Run the repository's full required checks and independent review required by the
 active phase before crossing its gate.
 
+When updating build tooling, change `.github/release-tools.in` and regenerate
+the hash lock for the Python 3.12 Ubuntu x86-64 release job:
+
+```bash
+uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+  --only-binary :all: --generate-hashes --no-annotate --no-header \
+  --output-file .github/release-tools.txt .github/release-tools.in
+```
+
 ## Publish or close
 
 `.github/workflows/publish.yml` is the only package release workflow. A pushed
-`v*` tag starts publication; `workflow_dispatch` is recovery for an existing tag.
-Do not create another release workflow, upload a separately built distribution, or
-infer PyPI success from a green GitHub job. Follow Phase 02 and verify the actual
-GitHub assets plus fresh installs from both the public wheel and sdist.
+`v*` tag starts publication. For recovery, rerun the failed jobs or dispatch the
+workflow from the exact release tag:
+
+```bash
+gh workflow run publish.yml --ref "v$VERSION" -f "tag=v$VERSION"
+```
+
+The workflow checks existing GitHub asset digests before resuming. A missing
+or mismatched asset on a published release requires maintainer review. Follow
+Phase 02 and verify the actual GitHub assets plus fresh installs from both the
+public wheel and sdist. For releases with GitHub build attestations, verify
+the downloaded files against the same tag:
+
+```bash
+gh attestation verify "lintlang-$VERSION-py3-none-any.whl" \
+  --repo hermes-labs-ai/lintlang --source-ref "refs/tags/v$VERSION"
+gh attestation verify "lintlang-$VERSION.tar.gz" \
+  --repo hermes-labs-ai/lintlang --source-ref "refs/tags/v$VERSION"
+```
+
+Check PyPI publisher provenance independently.
 
 After publication, follow Phase 03. Re-run `sync-version-docs.py --check` for this
 repository, classify current versus historical or held references before changing

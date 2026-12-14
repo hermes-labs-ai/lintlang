@@ -1,0 +1,24 @@
+version: 1.0.0
+title: Audit a tool catalog with LintLang
+description: Run the packaged read-only LintLang audit on one synthetic tool catalog.
+prompt: Call the catalog audit once. Report the structural verdict and any finding codes from its receipt.
+parameters:
+  - key: python
+    input_type: string
+    requirement: required
+    description: Absolute path to Python with LintLang installed.
+  - key: sample
+    input_type: select
+    requirement: required
+    description: Choose the synthetic tool catalog to audit.
+    options:
+      - unclear
+      - clear
+extensions:
+  - type: stdio
+    name: catalog
+    cmd: "{{ python }}"
+    args:
+      - extension.py
+      - "{{ sample }}"
+    timeout: 15

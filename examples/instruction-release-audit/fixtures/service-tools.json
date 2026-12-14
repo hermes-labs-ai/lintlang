@@ -1,0 +1,40 @@
+{
+  "tools": [
+    {
+      "name": "find_reservation",
+      "description": "Look up an existing reading room reservation using its ID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "description": "The identifier for the existing reservation."
+          }
+        },
+        "required": ["reservation_id"]
+      }
+    },
+    {
+      "name": "extend_reservation",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "description": "The identifier for the existing reservation."
+          }
+        },
+        "required": ["reservation_id"]
+      }
+    },
+    {
+      "name": "counter_status",
+      "description": "Check whether the reading room counter is currently open.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

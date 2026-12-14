@@ -1,5 +1,137 @@
 # GitHub CI and Code Scanning
 
+## Check one skill
+
+Save the [15-line caller](../examples/github-skill-advisory.yml) as
+`.github/workflows/lintlang-advisory.yml`. Replace both occurrences of
+`skills/release-notes-drafter/SKILL.md` with the path in your repository.
+The pull request adding the workflow runs it too.
+
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/.github/workflows/skill-advisory.yml)
+uses LintLang 0.10.0. Check the job summary for the count and **Annotations**
+for up to five notices with line numbers. A finding leaves the job green.
+A missing input or failed scan fails the job. No Code Scanning upload is needed.
+
+[Try the original skill](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md)
+and [the revision](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md).
+Choose **Load file**, then **Run scan**. The original has an empty description
+on line 3. The revision describes when to draft release notes.
+
+Check each notice against the surrounding text. For example, H4.5 can flag
+a path in a list of supported filenames when its parent directory exists.
+Check whether the skill actually asks the agent to open that file before
+adding or renaming anything.
+
+## Try one advisory check
+
+Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).
+Copy or download the YAML and save it as `.github/workflows/lintlang-advisory.yml` in
+your repository.
+
+For manual setup, copy the [advisory workflow](../.github/workflows/lintlang-advisory.yml) into
+your repository as `.github/workflows/lintlang-advisory.yml`. Replace
+`integrations/copilot-cli/skills/lintlang-audit/SKILL.md` in both `pull_request.paths` and the scan step's
+`path` with a tracked instruction file your agent reads, such as `AGENTS.md`.
+Keep the workflow's own path in the trigger so the pull request adding it runs
+the check.
+
+Open a pull request and select **LintLang advisory** in its checks. When the
+workflow includes **Summarize the advisory scan**, find the count and preview
+under **Annotations**. The run's **Summary** shows up to 20 rule codes and line
+numbers. The **Summarize the advisory scan** log contains the finding
+descriptions and suggestions. For workflows that report directly to the log,
+expand **Scan agent instructions** to read the verdict and findings. Fix a
+finding you can verify, then inspect the next run.
+The pinned v0.10.0 Action reports
+findings without failing on their verdicts. Input and execution errors still
+fail the job. The workflow needs Actions enabled and read access to the
+repository.
+
+With the 0.9.1 CLI, use the builder or copy the workflow above.
+Starting with 0.10.0, you can generate a read-only advisory workflow
+from the repository root.
+
+```bash
+lintlang init --github --advisory --path AGENTS.md
+```
+
+Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
+runs on pull requests and reports findings in its log.
+
+## Show LintLang findings in reviewdog
+
+Save the [reviewdog example](../examples/github-reviewdog.yml) as
+`.github/workflows/lintlang-reviewdog.yml`. Replace both occurrences of
+`AGENTS.md` with a tracked instruction path. The pull request adding the
+workflow runs it. Later pull requests run it when that file or the workflow
+changes.
+
+For a first run with a known finding, copy the
+[broken skill](../examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md)
+to `skills/release-notes-drafter/SKILL.md` and point the workflow at that file.
+In the workflow run, open **Annotations** and look for H1.1 on line 3.
+Replace the skill with the
+[fixed revision](../examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md)
+and push to the same pull request. The next run produces no LintLang
+annotations for that file.
+
+The pinned Action runs LintLang 0.10.0 and leaves findings advisory. A
+high-severity annotation can appear as an error while the job passes. Missing or
+malformed input fails the scan step and stops annotation. reviewdog 0.21.3
+reads the SARIF report from the runner's temporary directory and writes
+GitHub Actions annotations. The job uses read-only repository permissions.
+The reporter requires no API token, Code Scanning upload, or PR comment
+permissions. Its `nofilter` mode can annotate lines outside the PR diff.
+The workflow sends up to nine findings to reviewdog, with higher severity
+first. When the summary says more were found, run the direct scan below for
+the full findings.
+
+If no annotation appears, check that the **Scan agent instructions** step ran,
+the input path is relative to the checkout root, and the direct scan reports
+a finding with a source line. With uv installed, reproduce the scan from the
+repository root with `uvx --isolated lintlang@0.10.0 scan -- AGENTS.md`.
+GitHub's **Files changed** view may omit annotations outside the diff. Open
+the workflow run's **Annotations** to see them. To use LintLang's own annotations,
+see [the single-skill workflow](#check-one-skill).
+
+## Upgrade a skills-only check
+
+If CI already checks `skills/`, keep that scope. From the same project root
+and commit, compare the existing command with the proposed one. This example
+uses [uv](https://docs.astral.sh/uv/) and Python 3.10+.
+
+```bash
+uvx lintlang@0.8.2 scan skills --fail-on fail
+uvx --isolated lintlang@0.10.0 scan skills --fail-on fail
+```
+
+Run them separately so a nonzero exit from the first cannot hide the second.
+`--isolated` keeps the new run independent of an installed uv tool during
+an upgrade. If your job uses `--min-severity`, exclusions or a reviewed
+[baseline](baselines.md), pass the same options to both. Compare paths,
+skips, rule locations and exit codes. Identical totals can hide a change
+in individual findings. Check input errors separately. In 0.10.0, a malformed
+Python file can fail the job even alongside successfully scanned files.
+
+Prove the threshold with the [empty description pair](../examples/real-world/skill-empty-description)
+from a LintLang checkout. Run each from the checkout root.
+
+```bash
+uvx --isolated lintlang@0.10.0 scan examples/real-world/skill-empty-description/fixtures/broken --fail-on fail
+uvx --isolated lintlang@0.10.0 scan examples/real-world/skill-empty-description/fixtures/fixed --fail-on fail
+```
+
+Expect HIGH `H1.1` on line 3 and exit 1, then PASS and exit 0. MEDIUM findings
+remain reviewable without blocking at this threshold. A static pass cannot
+predict whether an agent will select the skill.
+
+Replace only the scanner invocation in your existing CI job or package script.
+Rerun it on the pull request. To undo the change, restore the previous command
+and rerun on the same revision. Leave the baseline intact and avoid adding a
+second hook or scanning unrelated documentation.
+
+## Generate a workflow with a finding threshold
+
 ```bash
 lintlang init --github --path AGENTS.md
 ```
@@ -45,21 +177,38 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The current template pins the released LintLang v0.7.0 Action by its full
-commit SHA. The Action runs the scanner from that release. Existing generated
-workflows require review before replacing their older pin.
+job. The Action runs the scanner from the release it pins.
 
-The complete maintained example is
-[examples/github-code-scanning.yml](../examples/github-code-scanning.yml).
-Use that example and the generated file rather than copying competing full
-workflows from several guides. Inspect the authoritative
-[Action inputs](../action.yml) when adapting a step.
+The Action pin in a generated workflow depends on which LintLang you run.
+
+| Source | Action pin |
+| --- | --- |
+| Published 0.10.0 CLI | v0.9.1 |
+| Initializer in the current source on `main` | v0.10.0 |
+| Maintained [code-scanning example](../examples/github-code-scanning.yml) | v0.10.0 |
+
+If your generated workflow pins v0.9.1, keep your input path and replace only the
+LintLang `uses:` line in the scan job to run the v0.10.0 Action.
+
+```yaml
+uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+```
+
+Check the [released Action inputs](https://github.com/hermes-labs-ai/lintlang/blob/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/action.yml)
+before adapting the step. The example above pins the reviewed v0.10.0 tag by commit.
+In a checkout with the tag, run `git rev-parse 'v0.10.0^{commit}'` to get it.
+When testing local changes, compare the pinned inputs with [this checkout's Action](../action.yml).
 
 ### Automatic path detection
 
 Without `--path`, the initializer chooses the first existing candidate in this
 order: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`,
-`.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`.
+`.github/instructions`, `GEMINI.md`, `agent.yaml`, `agent.yml`, `agent.json`,
+`SKILL.md`, `.mcp.json`, `mcp.json`, `AGENTS.override.md`.
+With LintLang 0.10.0, use `--path AGENTS.override.md` for a root override.
+[Check an override locally before adding CI](codex-instruction-overrides.md).
+Use local discovery for `.windsurfrules` when a workflow still pins v0.9.1.
+That Action can mistake colon-delimited rule text for a YAML mapping.
 It selects one target; it does not combine all detected instruction surfaces.
 
 Use `--path` when more than one candidate exists or when your repository uses a
@@ -67,8 +216,111 @@ different layout. The target must resolve to an existing file or directory
 inside the repository. A missing target, an outside path, or no automatic
 candidate causes a nonzero exit and no generated workflow. This existence check
 does not establish that the target contains recognized instruction structures.
-The Action's `path` input is one literal path, not a shell-expanded list. Use an
-appropriate directory or separate scan steps for several independent targets.
+The Action's `path` input takes one literal path, including any spaces.
+
+### Scan several roots together
+
+Scan several roots in one pass with the released CLI. Replace the paths with
+your own.
+
+```bash
+uvx --from lintlang==0.10.0 \
+  lintlang scan \
+  agents .claude/agents \
+  skills .claude/skills \
+  --min-severity high \
+  --fail-on fail
+```
+
+To apply the same gate in GitHub Actions and save a SARIF report, use this pinned
+step. In a generated workflow, replace the whole LintLang step with it. List only
+paths that exist in your repository.
+
+```yaml
+- name: Scan agent instructions
+  uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+  with:
+    paths: |
+      agents
+      .claude/agents
+      skills
+      .claude/skills
+    min-severity: high
+    fail-on: fail
+    sarif-file: lintlang.sarif
+```
+
+The `paths`, `min-severity` and `exclude` inputs require the v0.10.0 Action or
+later. The v0.9.1 Action accepts a single `path`.
+
+Supply either `path` or `paths`. Each nonblank line in `paths` names one file
+or directory. Spaces are preserved and globs are literal. One scan applies
+the same baseline and gate across all inputs and produces one report.
+
+`min-severity` filters findings **before** reporting and gating. Choose
+`info` (default), `low`, `medium`, `high`, or `critical`. Omit it to see
+lower-severity findings while still failing only on HIGH or CRITICAL with
+`fail-on: fail`. A missing input fails even in advisory mode.
+
+### Check instructions across files
+
+The Action's `orchestration` input runs the same cross-file check as
+`lintlang scan --orchestration`. It is not in any released tag yet, including
+v0.10.0. An Action without the input warns about an unexpected input and skips
+the check. Until a release includes it, you can preview it with this step, placed
+after your checkout step. List only paths that exist in your repository.
+
+```yaml
+- name: Check instructions across files
+  uses: hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe # unreleased main preview
+  with:
+    paths: |
+      AGENTS.md
+      CLAUDE.md
+    orchestration: "true"
+    fail-on: review
+```
+
+The pin is an unreleased commit on `main`, so the step runs the scanner source at
+that commit, although it still reports version 0.10.0. Its
+[action.yml](https://github.com/hermes-labs-ai/lintlang/blob/bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe/action.yml)
+lists the input.
+
+The check reports exact opposite directives, such as "Always ask before sending
+email" in one file and "Never ask before sending email" in another, as `O1`.
+It compares Markdown and plain-text instruction files; it does not compare YAML
+or JSON configs, or infer that differently worded actions mean the same thing.
+`O1` is a MEDIUM finding, so `fail-on: fail` reports it without failing the step,
+and `min-severity: high` or `critical` removes it.
+`fail-on: review` also fails on any other MEDIUM or higher finding.
+
+### Exclude test fixtures from directory scans
+
+A repository may ship agent instructions alongside deliberately malformed test
+fixtures. Skip those fixtures on the command line with `--exclude`.
+
+```bash
+uvx --from lintlang==0.10.0 \
+  lintlang scan skills \
+  --exclude "**/scripts/tests/fixtures/**" \
+  --fail-on fail
+```
+
+In GitHub Actions, insert this fragment under the existing `with:` in the v0.10.0
+step under [Scan several roots together](#scan-several-roots-together), at the
+same indentation as `paths`.
+
+```yaml
+    exclude: |
+      **/scripts/tests/fixtures/**
+```
+
+Keep `sarif-file` and the other inputs. Use exactly one of `path` or `paths`.
+
+Each nonblank line is one CLI glob. Patterns apply relative to each directory
+in `path` or `paths` alongside that directory's `.lintlangignore` rules.
+A file named explicitly still runs even when a pattern matches it. If the
+entire scan inspects no files, it fails even in advisory mode.
 
 ### Idempotence and existing workflows
 
@@ -83,7 +335,11 @@ lintlang init --github --path AGENTS.md --force
 
 `--force` replaces that workflow's content; it does not merge custom jobs or
 preserve edits. Other workflow files are not changed. Keep the old version in Git
-so a deliberate replacement remains reviewable.
+so a deliberate replacement remains reviewable. Initialization refuses symlinks
+and Windows junctions in the workflow path. A forced update requires a writable
+file and replaces it after staging the new content. It preserves ordinary
+permission bits. The new file may have different ownership, ACLs or extended
+attributes. Avoid editing the workflow concurrently.
 
 ## Findings, thresholds, and input errors
 
@@ -104,6 +360,17 @@ see [exit behavior](../llms-full.txt#verdicts-and-exit-behavior).
 Missing, unreadable, malformed, or otherwise uninspectable requested inputs stay
 on the fatal `ERROR` channel, regardless of the verdict threshold. Another valid
 input cannot mask such an error. Invalid command arguments are also nonzero.
+When the same path is selected more than once, an input error takes priority
+over a successful read, and an inspection takes priority over a directory
+skip. For example, naming a Python test file explicitly still scans it when
+its parent directory is also selected.
+
+A file swept in by scanning a directory (or by `--discover`) that cannot be
+parsed is reported as an `ERROR` result on that file only; the rest of the scan
+proceeds and its verdicts stand. Without a `--fail-on` threshold that file does
+not change the exit status. With one it does — a gate cannot certify a file it
+could not read — and `--write-baseline` likewise refuses to write a baseline
+that would silently omit an unread file.
 
 A file that was read and holds nothing LintLang inspects (a `package.json`, a
 JSON Schema, Python with no prompt) is `SKIPPED` with its reason, never `PASS`,
@@ -151,7 +418,7 @@ and location limits.
 
 The Action's optional `sarif-file` input generates a report but does not upload
 it. It writes through a temporary file outside the scanned tree, preserves the
-scanner's exit status, and rejects destinations that resolve to the input or
+scanner's exit status, and rejects destinations that resolve to any named input or
 baseline, including symlink aliases. Output-write errors remain fatal.
 
 The [canonical workflow](../examples/github-code-scanning.yml) separates two jobs:
@@ -197,6 +464,13 @@ Installation failures may prevent report creation; the workflow deliberately
 uses `if-no-files-found: error`. Check that producer and consumer use the same
 artifact name and report path.
 
+**Private package index or custom certificate:** The isolated installer needs
+package settings from the selected Python's installation-specific `pip.conf`
+or `pip.ini` in the Action step's `env`. It also reports settings to move to
+`env` when another pip configuration specifies an alternate interpreter or
+install destination. For example, use `PIP_INDEX_URL` for your package index or
+`PIP_CERT` for its CA bundle.
+
 **Upload denied or unavailable:** check the event restriction, repository feature
 eligibility, and upload-job permissions. A skipped fork upload is expected.
 When only scanning/artifacts are desired, remove the separate upload job rather
@@ -209,3 +483,9 @@ to those jobs. Leave unrelated workflows and repository instructions intact.
 
 Related: [integrations](integrations.md), [baselines](baselines.md),
 [technical reference](../llms-full.txt), [README](../README.md).
+
+## GitHub Agentic Workflows
+
+Use the [importable gh-aw component](../examples/gh-aw/README.md) to add the
+released LintLang check before agent execution. Its default is advisory;
+callers can explicitly opt into a failing verdict threshold.

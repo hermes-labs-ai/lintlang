@@ -5,6 +5,11 @@ By default, it selects conventionally named agent-instruction, prompt, tool,
 skill, and system files for LintLang's deterministic local scan. The scanner
 makes no LLM calls; loading the plugin and installing its package can use the network.
 
+For a local scan without Docker, [run the native beta with SARIF](#run-without-docker).
+
+On GitHub Actions, [try one advisory check on a pull request](../docs/github.md#try-one-advisory-check)
+to review findings for one tracked instruction file before enabling enforcement.
+
 ## Configure
 
 Add the descriptor URL and linter to your existing `.mega-linter.yml`. Preserve
@@ -31,7 +36,7 @@ package. Review descriptor changes separately from package upgrades; those are
 different parts of the installation chain.
 
 MegaLinter's loader runs the descriptor's installation step at run time
-(`pip install --no-cache-dir lintlang==0.8.3`) inside the existing image, then invokes:
+(`pip install --no-cache-dir lintlang==0.10.0`) inside the existing image, then invokes:
 
 ```console
 lintlang scan --fail-on fail <selected files>
@@ -57,6 +62,61 @@ MegaLinter passes matching files to LintLang. Use its normal
 `FILTER_REGEX_EXCLUDE` or `AI_LINTLANG_FILE_NAMES_REGEX` controls for a narrower
 or differently named scope. Inspect the selected file list; no findings is not
 proof that the intended files were selected.
+
+## Generate a SARIF report
+
+In Docker, enable the SARIF reporter in the same `.mega-linter.yml` to include
+LintLang findings in the combined `megalinter-reports/megalinter-report.sarif`.
+
+```yaml
+SARIF_REPORTER: true
+```
+
+If you already set `SARIF_REPORTER_LINTERS`, include `AI_LINTLANG` in that list.
+The report carries LintLang rule IDs and file locations. A FAIL still returns a
+nonzero exit. With the SARIF reporter off, LintLang uses its terminal format.
+
+## Run without Docker
+
+MegaLinter’s native mode is beta. In a checkout you have reviewed and trust,
+replace the LintLang descriptor URL with the pinned native descriptor. Add
+`AI_LINTLANG` to `ENABLE_LINTERS` and `NATIVE_LINTERS`. Keep other plugins and
+linters in their existing lists.
+
+```yaml
+PLUGINS:
+  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/v0.10.0/mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml
+ENABLE_LINTERS:
+  - AI_LINTLANG
+NATIVE_LINTERS:
+  - AI_LINTLANG
+```
+
+From the repository root, activate a fresh Python 3.13 virtual environment and
+install both packages in it.
+
+```console
+python -m pip install lintlang==0.10.0 'megalinter == 10.2.0.post0.dev20261205101557'
+lintlang --version
+megalinter run --trust-repo-commands --runtimes never --json --sarif
+```
+
+Use `--trust-repo-commands` only in a checkout whose config, commands, and plugin
+sources you trust. A fresh native setup requires this option to load
+repository-declared plugins. The option also enables commands and remote
+extensions declared by the repository.
+Native mode uses the installed scanner. Keep the original descriptor in Docker
+workflows that run an older MegaLinter.
+
+In `megalinter-reports/mega-linter-report.json`, find the `AI_LINTLANG` entry
+under `linters` and confirm its `files` list includes your intended files. Open
+the combined `megalinter-reports/megalinter-report.sarif` or LintLang's own
+`megalinter-reports/sarif/AI_LINTLANG.sarif` to see rule IDs and file locations.
+In the fixture trial, `agent-bad.yaml` produced an H2 finding and the run
+exited 1. The clean fixture exited 0 with an empty LintLang result list.
+
+See the [LintLang MegaLinter guide](https://lintlang.ai/integrations/megalinter#native-mode-beta)
+and [MegaLinter native mode documentation](https://megalinter.io/beta/install-native/).
 
 ## Verify in-process
 
@@ -104,7 +164,7 @@ unrelated metadata. It initialized `AI_LINTLANG` and selected only the two
 conventionally named instruction surfaces. The bad fixture produced FAIL; after
 removing it, only `AGENTS.md` was selected and the process exited 0. This is
 historical loader/selector evidence, not a new real-container test of the current
-0.8.3 package, nor a claim about agent behavior or adoption.
+0.10.0 package, nor a claim about agent behavior or adoption.
 
 The descriptor also validates against MegaLinter's published
 [descriptor JSON schema](https://github.com/oxsecurity/megalinter/blob/main/megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json).

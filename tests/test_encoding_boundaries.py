@@ -2,6 +2,7 @@
 
 import io
 import json
+from codecs import BOM_UTF8
 from types import SimpleNamespace
 
 import pytest
@@ -63,11 +64,67 @@ def test_supported_utf8_bom_preserves_parsed_content(tmp_path, filename, source)
     assert scan_file(path).input_error is None
 
 
-def test_json_utf8_bom_preserves_parsed_content(tmp_path):
-    source = '{"system_prompt": "Be concise."}'
+@pytest.mark.parametrize(
+    "source",
+    [
+        '{"system_prompt": "Check café\ufeffrecords."}',
+        '// Editor configuration\n{"system_prompt": "Check café\ufeffrecords.",}',
+    ],
+    ids=["json", "jsonc"],
+)
+def test_json_utf8_bom_preserves_content(tmp_path, source):
     path = tmp_path / "agent.json"
-    path.write_bytes(b"\xef\xbb\xbf" + source.encode())
-    assert parse_file(path) == parse_source(source, path)
+    path.write_bytes(BOM_UTF8 + source.encode("utf-8"))
+
+    parsed = parse_file(path)
+    assert parsed == parse_source(source, path)
+    assert parsed.system_prompt == "Check café\ufeffrecords."
+
+
+def test_json_rejects_a_repeated_utf8_bom(tmp_path):
+    path = tmp_path / "agent.json"
+    path.write_bytes(2 * BOM_UTF8 + b'{"system_prompt": "Be concise."}')
+    with pytest.raises(json.JSONDecodeError, match="BOM"):
+        parse_file(path)
+
+
+@pytest.mark.parametrize("input_kind", ["file", "discovery", "stdin_bytes", "stdin_text"])
+def test_json_bom_preserves_cli_findings_and_gate(tmp_path, monkeypatch, capsys, input_kind):
+    monkeypatch.chdir(tmp_path)
+    raw = b'{\r\n  "tools": [\r\n    {"name": "customer_lookup", "description": ""}\r\n  ]\r\n}\r\n'
+    path = tmp_path / ".mcp.json"
+
+    def scan_bytes(payload):
+        if input_kind in {"file", "discovery"}:
+            path.write_bytes(payload)
+            inputs = [path.name] if input_kind == "file" else ["--discover", "."]
+        else:
+            stream = (
+                SimpleNamespace(buffer=io.BytesIO(payload))
+                if input_kind == "stdin_bytes"
+                else io.StringIO(payload.decode("utf-8"))
+            )
+            monkeypatch.setattr("sys.stdin", stream)
+            inputs = ["-", "--stdin-filename", path.name]
+        exit_code = main(["scan", *inputs, "--format", "json", "--fail-on", "fail"])
+        (report,) = json.loads(capsys.readouterr().out)
+        return exit_code, report
+
+    expected = scan_bytes(raw)
+    assert expected[0] == 1
+    assert expected[1]["input_error"] is None
+    assert any(
+        finding["code"] == "H1.1" and finding["line"] == 3
+        for finding in expected[1]["structural_findings"]
+    )
+    assert scan_bytes(BOM_UTF8 + raw) == expected
+    if path.exists():
+        assert path.read_bytes() == BOM_UTF8 + raw
+
+    repaired = raw.replace(b'"description": ""', b'"description": "Use when looking up a customer by ID."')
+    exit_code, report = scan_bytes(BOM_UTF8 + repaired)
+    assert exit_code == 0
+    assert report["verdict"] == "PASS"
 
 
 @pytest.mark.parametrize("input_kind", ["file", "directory", "stdin"])
@@ -238,82 +295,15 @@ def test_text_stdin_unicode_errors_remain_input_errors(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("scan", [scan_file, scan_python_file])
-def test_python_file_keeps_existing_tolerant_extraction(tmp_path, scan):
+def test_python_file_rejects_invalid_comment_bytes(tmp_path, scan):
     path = tmp_path / "pipeline.py"
     path.write_bytes(b"# Legacy comment: \xff\nCONFIDENCE_THRESHOLD = 0.75\n")
 
     result = scan(path)
+    assert "UTF-8" in result.input_error
+    assert not result.structural_findings
+
+    path.write_bytes("# Legacy comment: café\nCONFIDENCE_THRESHOLD = 0.75\n".encode())
+    result = scan(path)
     assert result.input_error is None
     assert any(f.pattern_id == "P1" for f in result.structural_findings)
-
-
-@pytest.mark.parametrize("source", ["", "café 日本語\r\n", "text\ufeffinside", "\ufeffsecond mark"])
-def test_decoder_removes_only_one_file_leading_utf8_bom(source):
-    assert decode_file_bytes(b"\xef\xbb\xbf" + source.encode()) == source
-
-
-@pytest.mark.parametrize(
-    ("filename", "source"),
-    [
-        ("agent.json", '{"system_prompt": "Keep trying until it works."}\n'),
-        ("agent.yaml", "system_prompt: Keep trying until it works.\n"),
-        ("prompt.txt", "You are a helpful assistant.\nKeep trying until it works.\n"),
-        ("SKILL.md", "---\nname: lookup\ndescription: Search café records.\n---\nKeep trying until it works.\n"),
-        ("pipeline.py", "CONFIDENCE_THRESHOLD = 0.75\n"),
-    ],
-    ids=["json", "yaml", "text", "skill", "python"],
-)
-@pytest.mark.parametrize("input_kind", ["file", "directory", "byte-stdin", "text-stdin"])
-@pytest.mark.parametrize("output_format", ["json", "sarif"])
-def test_utf8_bom_cli_preserves_findings_locations_and_exit(
-    tmp_path, monkeypatch, capsys, filename, source, input_kind, output_format
-):
-    monkeypatch.chdir(tmp_path)
-    raw = source.replace("\n", "\r\n").encode()
-    path = tmp_path / filename
-
-    def run(data):
-        if input_kind.endswith("stdin"):
-            stream = (SimpleNamespace(buffer=io.BytesIO(data)) if input_kind == "byte-stdin"
-                      else io.StringIO(data.decode()))
-            monkeypatch.setattr("sys.stdin", stream)
-            inputs = ["-", "--stdin-filename", filename]
-        else:
-            path.write_bytes(data)
-            inputs = [filename if input_kind == "file" else "."]
-        exit_code = main(["scan", *inputs, "--format", output_format, "--fail-on", "review"])
-        return exit_code, capsys.readouterr()
-
-    expected_exit, expected = run(raw)
-    assert expected_exit != 0
-    if output_format == "json":
-        [result] = json.loads(expected.out)
-        assert result["input_error"] is None
-        assert result["structural_findings"]
-    else:
-        [run_result] = json.loads(expected.out)["runs"]
-        assert run_result["results"]
-        assert all(f["locations"] for f in run_result["results"])
-
-    actual_exit, actual = run(b"\xef\xbb\xbf" + raw)
-    assert actual_exit == expected_exit
-    assert actual == expected
-    if not input_kind.endswith("stdin"):
-        assert path.read_bytes() == b"\xef\xbb\xbf" + raw
-
-
-@pytest.mark.parametrize("raw", [b"x\x00xxx", b"system_prompt: \x80\xff", b"\xff\xfeA\x00"])
-def test_utf8_bom_does_not_hide_invalid_or_wide_encoding(raw):
-    with pytest.raises(UnicodeDecodeErrorWithHint):
-        decode_file_bytes(b"\xef\xbb\xbf" + raw)
-
-
-def test_utf8_bom_sample_is_inspected():
-    from pathlib import Path
-
-    path = Path(__file__).parent.parent / "samples" / "bom_tools.json"
-    assert path.read_bytes().startswith(b"\xef\xbb\xbf")
-    result = scan_file(path, explicit=True)
-    assert result.input_error is None
-    assert result.inspected["tools"] == 1
-    assert any(f.pattern_id == "H1" for f in result.structural_findings)

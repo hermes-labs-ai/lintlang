@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft4Validator
 
+from lintlang import source_map
+from lintlang.cli import main
 from lintlang.patterns import Finding, Severity, SourceRegion
 from lintlang.sarif import (
     SARIF_SCHEMA_URI,
@@ -116,6 +119,24 @@ def test_severity_mapping_and_specific_rule_id(tmp_path, severity, level):
     [result] = document["runs"][0]["results"]
     assert result["ruleId"] == "H1.6"
     assert result["level"] == level
+
+
+def test_rule_help_links_only_to_published_guides(tmp_path):
+    published = {
+        *(f"H{i}" for i in range(1, 8)),
+        *(f"H1.{i}" for i in range(1, 10)),
+        "H4.5", "P1", "P2",
+    }
+    unknown = {"O1", "H1.10", "H2?secret=source", "H1/../other", "h1.6"}
+    source = tmp_path / "private.yaml"
+    findings = [_finding(code, Severity.LOW) for code in published | unknown]
+    document = _document({str(source): _result(source, *findings)}, tmp_path)
+    rules = {rule["id"]: rule for rule in document["runs"][0]["tool"]["driver"]["rules"]}
+
+    for code in published:
+        assert rules[code]["helpUri"] == f"https://lintlang.ai/rules/{code.lower()}"
+    for code in unknown:
+        assert "helpUri" not in rules[code]
 
 
 def test_rules_and_results_are_deterministic_and_do_not_expose_evidence(tmp_path):
@@ -271,6 +292,45 @@ def test_ast_provenance_carries_separate_p1_p2_and_extracted_h_regions(tmp_path)
         == {"startLine": 2, "endLine": 6}
         for result in by_rule["H6"]
     )
+
+
+@pytest.mark.parametrize("spelling", ["relative", "absolute"])
+def test_stdin_scan_keeps_the_real_file_sarif_source_identity(tmp_path, monkeypatch, capsys, spelling):
+    repository = tmp_path / "repo with caf\N{LATIN SMALL LETTER E WITH ACUTE}"
+    source = repository / "generated prompts" / "pipel\N{LATIN SMALL LETTER I WITH DIAERESIS}ne.py"
+    source.parent.mkdir(parents=True)
+    (repository / ".git").mkdir()
+    monkeypatch.chdir(repository)
+    text = "CONFIDENCE_THRESHOLD = 0.75\n"
+    source.write_text(text, encoding="utf-8")
+    virtual = str(source) if spelling == "absolute" else str(source.relative_to(repository))
+    args = ["--format", "sarif", "--fail-on", "review"]
+    validator = Draft4Validator(json.loads(SCHEMA_PATH.read_bytes()))
+
+    file_exit = main(["scan", virtual, *args])
+    from_file = capsys.readouterr().out
+
+    source.unlink()
+    source.parent.rmdir()
+    assert not source.parent.exists()
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8"))
+    stdin_exit = main(["scan", "-", "--stdin-filename", virtual, *args])
+    from_stdin = capsys.readouterr().out
+
+    assert file_exit == stdin_exit == 1
+    identities = []
+    for rendered in (from_file, from_stdin):
+        assert str(tmp_path) not in rendered
+        document = json.loads(rendered)
+        validator.validate(document)
+        run = document["runs"][0]
+        assert run["invocations"][0]["executionSuccessful"] is True
+        [result] = run["results"]
+        location = result["locations"][0]["physicalLocation"]
+        identities.append((result["ruleId"], location["artifactLocation"], location.get("region")))
+    expected = ("P1", {"uri": "generated%20prompts/pipel%C3%AFne.py"}, {"startLine": 1})
+    assert identities == [expected, expected]
+    assert from_stdin == from_file
 
 
 @pytest.mark.parametrize(
@@ -493,6 +553,27 @@ def test_yaml_merge_list_first_mapping_wins_provenance():
     assert {f.source_region for f in result.structural_findings if f.location.endswith(".data")} == {
         SourceRegion(9, 9)
     }
+
+
+def test_yaml_source_map_limit_discards_coordinates_but_keeps_findings(monkeypatch):
+    source = (
+        "defaults: &base\n  name: query\n  description: Handle data.\n"
+        "tools:\n  - <<: *base\n"
+    )
+    path = "limited.yaml"
+    expected = scan_source(source, path)
+    assert expected.structural_findings
+    assert all(finding.source_region for finding in expected.structural_findings)
+
+    monkeypatch.setattr(source_map, "_MAX_SOURCE_MAP_WORK", 10)
+    result = scan_source(source, path)
+    assert result.input_error is None
+    assert result.inspected == expected.inspected
+    assert result.score == expected.score
+    assert [(f.code, f.location, f.description) for f in result.structural_findings] == [
+        (f.code, f.location, f.description) for f in expected.structural_findings
+    ]
+    assert all(finding.source_region is None for finding in result.structural_findings)
 
 
 def test_jsonc_comments_and_json_surrogate_pair_preserve_source_lines():
