@@ -16,6 +16,11 @@ For generated content, use `lintlang scan - --stdin-filename AGENTS.md --format 
 The filename selects the parser and identifies the result. Give generated inputs
 unique names and run discovery separately.
 
+Save JSON inputs, including `.mcp.json`, as UTF-8. Repository scans accept one
+leading UTF-8 byte-order mark in JSON files or standard input. If an older
+scanner reports a BOM error, save the JSON as UTF-8 without a byte-order mark
+and rescan. Convert UTF-16 exports to UTF-8 before scanning.
+
 Read stdout as a JSON array. For each file, inspect `input_error` first, then
 `skipped`, `inspected` and `not_inspected`. Verify that the inputs and content
 your integration requires were actually covered.
