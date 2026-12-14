@@ -663,9 +663,8 @@ def detect_h3(config: AgentConfig) -> list[Finding]:
 
         properties = params.get("properties", {})
         required_list = params.get("required", [])
-        if not isinstance(properties, dict):
-            continue
-        if not isinstance(required_list, list):
+        # An unreadable map cannot establish which required fields are missing.
+        if not isinstance(properties, dict) or not isinstance(required_list, list):
             required_list = []
 
         # Phantom required fields
@@ -719,10 +718,24 @@ def detect_h3(config: AgentConfig) -> list[Finding]:
 
 
 def _check_properties(
-    findings: list[Finding], tool_name: str, properties: dict, path: str, tool_description: str = "",
+    findings: list[Finding], tool_name: str, properties: object, path: str, tool_description: str = "",
     source_map=None, source_path: str = "",
 ) -> None:
     """Check properties for schema-intent issues, including nested objects."""
+    if not isinstance(properties, dict):
+        findings.append(
+            Finding(
+                pattern_id="H3",
+                pattern_name="Schema-Intent Mismatch",
+                severity=Severity.HIGH,
+                location=f"tool:{tool_name}.{path}.properties",
+                source_region=source_map.key_region(source_path) if source_map and source_path else None,
+                description=f"Tool '{tool_name}' has a non-object properties field at {path}.properties.",
+                suggestion="Map each property name to its schema. For no named properties, omit properties or use {}.",
+            )
+        )
+        return
+
     for prop_name, prop_def in properties.items():
         full_path = f"{path}.{prop_name}"
         prop_path = f"{source_path}.{prop_name}" if source_path else ""

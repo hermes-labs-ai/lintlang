@@ -1,0 +1,22 @@
+{
+  "tools": [
+    {
+      "name": "parcel_status",
+      "description": "Look up a shipment's last known delivery status by tracking number.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {"type": "string", "description": "Carrier tracking number."}
+        }
+      }
+    },
+    {
+      "name": "list_pickup_points",
+      "description": "List pickup locations open today in the current delivery area.",
+      "inputSchema": {
+        "type": "object",
+        "properties": "not-an-object"
+      }
+    }
+  ]
+}
