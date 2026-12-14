@@ -39,11 +39,13 @@ files and show findings whose source lines are outside the diff, run:
 TRUNK_TELEMETRY=off trunk check --filter=lintlang --no-fix --print-failures --show-existing
 ```
 
-Keep `--all` for an audit that should include files you have yet to edit. Set
-the LintLang threshold to `medium` if medium and higher findings should fail
-the check. The scanner command stays advisory so Trunk can read its SARIF
-and apply the threshold. An unreadable or malformed matching input fails
-even under `level: none`.
+For a blocking check, set the LintLang threshold to `medium` and use the
+first-run command with `--all`. It fails for medium and higher findings in
+matching files, including unchanged ones. A changed-file run can report a
+finding on an unchanged line as existing and still exit 0, even with
+`--show-existing`. The scanner command stays advisory so Trunk can read
+its SARIF and apply the threshold. An unreadable or malformed matching
+input fails even under `level: none`.
 
 If Trunk skips a file, verify that Git tracks it and that the file name is in
 the selector. To diagnose a tool failure, open the report named under
