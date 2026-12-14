@@ -143,8 +143,35 @@ _RETRY_UNTIL_PATTERN = r"(?:retry(?:ing)?|try\s+again|repeat)\s+(?:until|as\s+ma
 _LOOP_OVER_THROUGH_PATTERN = r"loop\s+(?:through|over)"
 
 
+# A rerun is only a retry here when the same check must eventually succeed.
+# Match the verb itself so the finding points to the action, not the list marker.
+_RERUN_CHECK = (
+    r"\bre-?run[ \t]+(?:the[ \t]+)?(?:validation(?:[ \t]+step)?|check|test)"
+    r"[ \t]+until[ \t]+it[ \t]+(?:passes|succeeds)\b(?=\.?[ \t]*\r?(?:\n|$))"
+)
+_RERUN_CONTEXT = re.compile(
+    r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?))\b",
+    re.IGNORECASE,
+)
+_RERUN_EXCLUSION = re.compile(
+    r"(?:forbidden|prohibited) (?:behaviou?rs?|steps?|commands?|instructions?)|"
+    r"what not to do|(?:common )?anti[- ]?patterns?|(?:things |patterns |steps )?to avoid|"
+    r"(?:avoid |do not use )?(?:(?:this|these|bad|good|usage|counter|negative|positive|retry|worked) )*"
+    r"examples?(?: of .+)?",
+    re.IGNORECASE,
+)
+_RERUN_LEAD = re.compile(
+    r"(?:(?:[-*+]|\d+[.)])\s+)?"
+    r"(?:if (?:the )?(?:validation|check|test) fails,\s+"
+    r"(?:(?:iterate on|revise|fix|update) (?:the )?[\w-]+ and )?)?",
+    re.IGNORECASE,
+)
+
+
 DANGEROUS_PATTERNS = [
     (r"keep\s+(?:on\s+)?trying\s+until", "Unbounded retry loop — 'keep trying until' needs an explicit limit."),
+    (_RERUN_CHECK, "Unbounded validation retry — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
     (r"don'?t\s+stop\s+until", "Negative termination condition — rephrase as a positive bound."),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
@@ -442,6 +469,87 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
     return match.group().lower().startswith("loop") and bool(_LOOP_AS_NOUN.search(text[max(0, match.start() - 24) : match.start()]))
 
 
+def _excluded_rerun_context(line: str) -> bool:
+    # Trim only the edges. Searching for a trailing run can repeatedly
+    # rescan an interior divider when prose follows it.
+    left, right = 0, len(line)
+    while left < right and not line[left].isalnum():
+        left += 1
+    while right > left and not line[right - 1].isalnum():
+        right -= 1
+    title = line[left:right]
+    title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+[\W_]*", "", title)
+    return bool(_INDIRECT_LIST_HEADING.fullmatch(title) or _RERUN_EXCLUSION.fullmatch(title))
+
+
+def _rerun_instructions(text: str) -> str:
+    """Mask negative and example sections, including subsequent list items."""
+    lines = text.split("\n")
+    fenced = _fence_map(lines)
+    excluded_level = None
+    excluded_list = False
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if fenced[index]:
+            lines[index] = "#" * len(line)
+            continue
+        heading = re.match(r"^ {0,3}(#{1,6})[ \t]+(.+)", line)
+        level = len(heading[1]) if heading else None
+        if (not level and not line[0].isspace() and not _MD_LIST_ITEM_MARKER.match(line)
+                and index + 1 < len(lines) and re.fullmatch(r"=+|-+", lines[index + 1].strip())):
+            level = 1 if "=" in lines[index + 1] else 2
+        if level:
+            excluded_list = False
+            if excluded_level is None or level <= excluded_level:
+                excluded_level = level if _excluded_rerun_context(line) else None
+        elif not _MD_LIST_ITEM_MARKER.match(line) and not (excluded_list and line[0].isspace()):
+            excluded_list = _excluded_rerun_context(line)
+        if excluded_level is not None or excluded_list:
+            lines[index] = "#" * len(line)
+    return "\n".join(lines)
+
+
+def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
+    """Require a direct imperative, not a description or a wrapped alternative."""
+    start = text.rfind("\n", 0, match.start()) + 1
+    # A nested step can inherit a prohibition or retry limit from its parent.
+    # Only assess top-level commands rather than guessing the parent scope.
+    lead = text[start:match.start()]
+    if not _RERUN_LEAD.fullmatch(lead):
+        return False
+    # The previous line may introduce an example, and the next can finish
+    # the sentence ("or the retry budget runs out") or supply an exit.
+    prev_end = start
+    while prev_end and text[prev_end - 1].isspace():
+        prev_end -= 1
+    previous = text[text.rfind("\n", 0, prev_end) + 1:prev_end].lstrip()
+    next_start = match.end()
+    terminated = text.startswith(".", next_start)
+    next_start += int(terminated)
+    while next_start < len(text) and text[next_start].isspace():
+        next_start += 1
+    next_end = text.find("\n", next_start)
+    following = text[next_start:next_end if next_end != -1 else len(text)]
+
+    new_item = _MD_LIST_ITEM_MARKER.match(lead)
+    procedure = re.fullmatch(r"(?:follow )?(?:these |the )?(?:steps|instructions|procedure):", previous, re.I)
+    wrapped = (
+        previous and text.count("\n", prev_end, start) < 2 and not previous.endswith((".", "!", "?"))
+        and not previous.startswith("#") and not _FENCE.match(previous) and not new_item
+        and not re.fullmatch(r"=+|-+", previous)
+    )
+    if _excluded_rerun_context(previous) or (not procedure and (previous.endswith(":") or wrapped)):
+        return False
+    if (following and not terminated and text.count("\n", match.end(), next_start) < 2
+            and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#"))):
+        return False
+    for neighbor in (previous, following):
+        if _STATED_BOUND.search(neighbor) or _RERUN_CONTEXT.search(neighbor):
+            return False
+    return True
+
+
 def _is_ordinary_loop_in_document(text: str, match: re.Match[str]) -> bool:
     """In a Markdown document, "loop / repeat / continue until <condition>" states
     its own termination condition ("Loop until `stop_reason == \"end_turn\"`",
@@ -498,8 +606,15 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
     text = config.system_prompt
     scope = analyze_scope(text)
     for pattern, message in DANGEROUS_PATTERNS:
-        matches = list(re.finditer(pattern, text, re.IGNORECASE))
+        source = text
+        if pattern == _RERUN_CHECK:
+            if scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
+                continue
+            source = _rerun_instructions(text)
+        matches = list(re.finditer(pattern, source, re.IGNORECASE))
         for match in matches:
+            if pattern == _RERUN_CHECK and not _is_rerun_step(text, match):
+                continue
             if not _is_direct_match(scope, match.start(), match.end()):
                 continue
             if _is_bounded_verification_loop(text, match):

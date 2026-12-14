@@ -1,0 +1,3 @@
+system_prompt: |
+  Validate the draft before applying it.
+  If validation fails, revise the draft and re-run the validation step until it succeeds.
