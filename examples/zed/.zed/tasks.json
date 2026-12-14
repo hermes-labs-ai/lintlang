@@ -1,7 +1,7 @@
 [
   {
     "label": "LintLang: Scan current file",
-    "command": "lintlang scan -- \"$LINTLANG_TASK_FILE\"",
+    "command": "case \"${LINTLANG_TASK_FILE##*/}\" in\n  .rules|.cursorrules|.clinerules) lintlang scan --stdin-filename \"$LINTLANG_TASK_FILE.txt\" - < \"$LINTLANG_TASK_FILE\" ;;\n  *) lintlang scan -- \"$LINTLANG_TASK_FILE\" ;;\nesac",
     "env": { "LINTLANG_TASK_FILE": "$ZED_FILE" },
     "cwd": "$ZED_WORKTREE_ROOT",
     "shell": { "program": "/bin/sh" },

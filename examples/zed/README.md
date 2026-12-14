@@ -44,7 +44,9 @@ pick up the new file path. By default, Zed reruns with the original task context
 
 - Run **LintLang: Scan current file** after saving any instruction file you
   want to check, such as `AGENTS.md`, `SKILL.md`, or a Zed `.rules` file.
-  The task appears when you have an on-disk file open.
+  The task appears when you have an on-disk file open. It reads `.rules`,
+  `.cursorrules`, and `.clinerules` as text. A report for one of those files
+  appends `.txt` to the displayed path to select LintLang's text parser.
 - Run **LintLang: Scan worktree instructions** to check recognized
   instruction files in the active worktree. Save any edits you want included
   first. See `lintlang scan --help` for the discovery list.
@@ -57,7 +59,7 @@ pick up the new file path. By default, Zed reruns with the original task context
 
 If Zed cannot find `lintlang`, check `lintlang --version` in Zed's terminal.
 Add the directory printed by `uv tool dir --bin` to your login-shell PATH and
-reopen the project. You can also replace `lintlang` in each task's `command`
-with the absolute executable path. In the current-file task, shell-quote
-that path and keep the rest of the command. Remove the two entries from
-`.zed/tasks.json` to uninstall.
+reopen the project. You can also replace the `lintlang` invocations in
+`command` with the absolute executable path. Shell-quote the new path in
+the current-file task and leave its other arguments in place. Remove the
+two entries from `.zed/tasks.json` to uninstall.
