@@ -4,7 +4,9 @@
 
 ## When Codex misses the end of AGENTS.md
 
-In a replay of [Next.js at 72f55c3](https://github.com/vercel/next.js/tree/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack), LintLang 0.10.0 reported `PASS` for [the Turbopack guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack/AGENTS.md?plain=1#L22) and `REVIEW` for [the root guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/AGENTS.md). Starting Codex in `turbopack/` put only **1,805 of the nested guide’s 6,303 bytes** in the initial request. A scan checks the files you supply. Codex shares its default 32 KiB project instruction budget across directories.
+In a replay of [Next.js at 72f55c3](https://github.com/vercel/next.js/tree/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack), LintLang 0.10.0 reported `PASS` for [the Turbopack guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack/AGENTS.md?plain=1#L22). [The root guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/AGENTS.md) returned `REVIEW`, mostly for README references unrelated to the cutoff. Our copy contained only the two guides, so a full checkout may differ.
+
+Starting Codex in `turbopack/` put only **1,805 of the nested guide’s 6,303 bytes** in the initial request. A scan checks the files you supply. Codex shares its default 32 KiB project instruction budget across directories.
 
 ### Check your working directory
 
@@ -38,6 +40,8 @@ We copied only the selected guides, keeping their original paths, into separate 
 | [OpenCode · packages/desktop](https://github.com/anomalyco/opencode/blob/2e3ad81738ccdd59cb1f4d9455fba96b24e32757/packages/desktop/AGENTS.md) | 40,644 | 12,601 / 20,477 |
 | [DeepSeek Harness · packages/client](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/AGENTS.md) | 40,740 | 10,745 / 18,717 |
 | [AutoGPT · autogpt_platform/backend](https://github.com/Significant-Gravitas/AutoGPT/blob/985cf6eeb973637f7b77c41e94830c247014b891/autogpt_platform/backend/AGENTS.md) | 42,513 | 8,093 / 17,838 |
+
+The DeepSeek Harness and AutoGPT totals also include `packages/AGENTS.md` and `autogpt_platform/AGENTS.md`, respectively.
 
 With `project_doc_max_bytes = 65536`, all five sets reached the first request in full. These examples were selected because the combined files exceeded the default. They show what was available at startup. An agent can still read a file later.
 
