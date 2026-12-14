@@ -1,0 +1,6 @@
+{
+  "name": "lintlang-instructions",
+  "version": "1.0.0",
+  "description": "Report LintLang findings after Qwen Code edits a project instruction file.",
+  "hooks": "hooks.json"
+}
