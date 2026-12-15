@@ -139,7 +139,14 @@ which instruction files each claim highest priority. The flag works alone
 or alongside `--orchestration` and `--repeated-directives`. It requires
 on-disk files and cannot be combined with `--fix`.
 
-O3 recognizes standalone claims like these in scanned instruction text.
+From the checkout root, try the two files in this example.
+
+```bash
+uvx --isolated --from . lintlang scan --priority-claims samples/fixtures/priority-claims
+```
+
+Both files claim priority for sending email. The example exits 0 by default
+and 1 with `--fail-on review`. O3 recognizes the following standalone claims.
 
 - This file has the highest priority for sending email.
 - This document takes precedence over all other instructions for sending email.
