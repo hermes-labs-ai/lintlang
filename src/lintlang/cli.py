@@ -211,7 +211,8 @@ def _main(argv: list[str] | None = None) -> int:
         default=[],
         help=(
             "Require this standalone text in at least one scanned instruction document "
-            "(O4, medium). Repeat for each rule. Case and punctuation matter, whitespace is normalized"
+            "(O4, medium). Repeat for each rule. Case and punctuation matter. Whitespace is normalized. "
+            "A leading list marker is optional"
         ),
     )
     scan_parser.add_argument(

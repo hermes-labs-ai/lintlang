@@ -158,3 +158,10 @@ def test_partial_discovery_cannot_certify_required_text(tmp_path, capsys):
     rows = _scan(capsys, *args, FLAG, RULE, expected=1)
     assert sorted(row["verdict"] for row in rows) == ["ERROR", "PASS"]
     assert not _gaps(rows)
+
+
+@pytest.mark.parametrize("marker", ["- ", "* ", "+ ", "2. ", "3) "])
+def test_pasted_list_marker_matches_and_deduplicates(capsys, marker):
+    rows = _scan(capsys, str(SAMPLE), FLAG, marker + RULE, FLAG, marker + OTHER, FLAG, OTHER)
+    [(_, finding)] = _gaps(rows)
+    assert finding["evidence"] == OTHER

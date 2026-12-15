@@ -188,18 +188,20 @@ and CLAUDE.md, use `--discover .` with your own rules. For example, add
 second rule. Use only text suitable for command history and scan reports.
 
 O4 compares each required line with standalone instructions. Case and
-punctuation matter. Whitespace runs collapse to one space. Omit list markers
-from the argument. Markdown soft wraps can continue a statement. Headings,
+punctuation matter. Whitespace runs collapse to one space. A leading list
+marker such as `- ` or `1. ` is optional in the argument. Markdown soft wraps
+can continue a statement. Headings,
 fenced examples, quoted blocks and lines containing backticks do not count.
 A paraphrase still needs review. This checks for wording only. It cannot tell
 whether an agent loads a file or follows the rule.
 
 Each distinct missing rule produces one MEDIUM finding on the first eligible
 path in sorted order. The path anchors the report. No source line is assigned
-to an absent rule. The check needs at least one inspected on-disk instruction
-document, even with `--allow-empty` or `--allow-uninspected`. It cannot run on
-standard input or with `--fix`. An input error makes this check exit 1, even
-during discovery. GitLab Code Quality omits findings without a line and exits
+to an absent rule. If no on-disk instruction document was inspected, the
+scan reports ERROR and exits 1 even with `--allow-empty` or
+`--allow-uninspected`. Any input error makes this check exit 1, including
+during discovery. Standard input and `--fix` are usage errors that exit 2.
+GitLab Code Quality omits findings without a line and exits
 1. Use JSON or SARIF to keep the file-level finding.
 
 ## Verdicts and exit behavior

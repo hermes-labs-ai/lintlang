@@ -793,7 +793,7 @@ def detect_cross_file_conflicts(
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
 
-    missing = dict.fromkeys(required or ())
+    missing = dict.fromkeys(_wording(text) for text in required or ())
     for key, result in sorted(results.items()):
         if not is_instruction_document(result):
             continue
@@ -825,8 +825,7 @@ def detect_cross_file_conflicts(
             for index, statement in _statements(lines, markdown):
                 normalized = " ".join(statement.split())
                 if missing:
-                    marker = _MARKER.match(normalized)
-                    missing.pop(normalized[marker.end():] if marker else normalized, None)
+                    missing.pop(_wording(normalized), None)
                 if priorities:
                     claim = _priority_claim(normalized, offset + 1 + index, key, source_path)
                     if claim:
@@ -861,6 +860,12 @@ def detect_cross_file_conflicts(
 # normalization. A list marker is formatting, but a different modal verb,
 # case or whitespace inside the instruction can change its meaning.
 _MARKER = re.compile(r"(?:[-*+]|\d+[.)])\s+")
+
+
+def _wording(normalized: str) -> str:
+    """Ignore a leading list marker in both a statement and a pasted requirement."""
+    marker = _MARKER.match(normalized)
+    return normalized[marker.end():] if marker else normalized
 
 
 @dataclass(kw_only=True)
