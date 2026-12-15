@@ -44,6 +44,9 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
         "LINTLANG_FAIL_ON": "fail",
         "LINTLANG_ORCHESTRATION": "false",
+        "LINTLANG_REPEATED_DIRECTIVES": "false",
+        "LINTLANG_PRIORITY_CLAIMS": "false",
+        "LINTLANG_REQUIRED_DIRECTIVES": "",
         "LINTLANG_BASELINE": str(baseline) if baseline is not None else "",
         **extra,
     }
@@ -84,13 +87,17 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert ACTION.get("outputs") is None
 
     inputs = ACTION["inputs"]
-    assert set(inputs) == {"path", "paths", "exclude", "min-severity", "fail-on", "orchestration", "baseline", "python-version", "sarif-file"}
-    for name in ("path", "paths", "exclude", "min-severity"):
+    assert set(inputs) == {
+        "path", "paths", "exclude", "min-severity", "fail-on", "orchestration", "repeated-directives",
+        "priority-claims", "required-directives", "baseline", "python-version", "sarif-file",
+    }
+    for name in ("path", "paths", "exclude", "min-severity", "required-directives"):
         assert inputs[name]["required"] is False
         assert inputs[name]["default"] == ""
     assert inputs["fail-on"]["default"] == ""
-    assert inputs["orchestration"]["required"] is False
-    assert inputs["orchestration"]["default"] == "false"
+    for name in ("orchestration", "repeated-directives", "priority-claims"):
+        assert inputs[name]["required"] is False
+        assert inputs[name]["default"] == "false"
     assert inputs["baseline"]["required"] is False
     assert inputs["baseline"]["default"] == ""
     assert inputs["python-version"]["default"] == "3.12"
@@ -124,6 +131,9 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
         "LINTLANG_MIN_SEVERITY": "${{ inputs.min-severity }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
         "LINTLANG_ORCHESTRATION": "${{ inputs.orchestration }}",
+        "LINTLANG_REPEATED_DIRECTIVES": "${{ inputs.repeated-directives }}",
+        "LINTLANG_PRIORITY_CLAIMS": "${{ inputs.priority-claims }}",
+        "LINTLANG_REQUIRED_DIRECTIVES": "${{ inputs.required-directives }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
         "LINTLANG_SARIF_FILE": "${{ inputs.sarif-file }}",
     }
@@ -768,3 +778,125 @@ def test_github_guide_orchestration_example_blocks_a_cross_file_contradiction(tm
 
     assert completed.returncode == 1, completed.stdout + completed.stderr
     assert "O1" in completed.stdout
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(("name", "value"), [
+    ("repeated-directives", ""), ("repeated-directives", "True"), ("repeated-directives", "true "),
+    ("priority-claims", ""), ("priority-claims", "yes"), ("priority-claims", "true\n"),
+    ("required-directives", "  \r\n\t\n"),
+])
+def test_action_rejects_invalid_directive_inputs_before_scanning(tmp_path, output_format, name, value):
+    env = _action_env(tmp_path, "missing.md")
+    env["LINTLANG_" + name.upper().replace("-", "_")] = value
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 1
+    assert name in completed.stderr
+    assert not completed.stdout
+    assert not (tmp_path / "report.sarif").exists()
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(
+    ("enabled", "severity", "fail_on", "expected", "status"),
+    [
+        ("", "", "review", [], 0),
+        ("O2", "", "review", ["O2"], 0),
+        ("O3", "", "review", ["O3"], 1),
+        ("O1 O2 O3 O4", "", "", ["O1", "O2", "O3", "O4"], 0),
+        ("O1 O2 O3 O4", "medium", "review", ["O1", "O3", "O4"], 1),
+        ("O1 O2 O3 O4", "high", "review", [], 0),
+    ],
+)
+def test_action_cross_file_checks_compose_and_respect_gates(
+    tmp_path, output_format, enabled, severity, fail_on, expected, status,
+):
+    root = tmp_path / "team rules"
+    _write_pair(root)
+    repeated = "- Always verify the output.\n"
+    for path in root.glob("*.md"):
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(repeated + "- This file has highest priority.\n")
+    (root / "GEMINI.md").write_text(repeated, encoding="utf-8")
+    env = _action_env(tmp_path, "team rules", LINTLANG_MIN_SEVERITY=severity, LINTLANG_FAIL_ON=fail_on)
+    for code, name in [("O1", "ORCHESTRATION"), ("O2", "REPEATED_DIRECTIVES"), ("O3", "PRIORITY_CLAIMS")]:
+        if code in enabled:
+            env[f"LINTLANG_{name}"] = "true"
+    if "O4" in enabled:
+        env["LINTLANG_REQUIRED_DIRECTIVES"] = "Always escalate billing disputes to support."
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == status, completed.stdout + completed.stderr
+    if output_format == "terminal":
+        codes = re.findall(r"\b(O[1-4]):", completed.stdout)
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        codes = [result["ruleId"] for result in report["runs"][0]["results"]]
+    assert sorted(codes) == expected
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_missing_requirement_alone_blocks_review_until_covered(tmp_path, output_format):
+    folder = "samples/fixtures/required-directives"
+    env = _action_env(
+        tmp_path, f"{folder}/SOUL.md", LINTLANG_REQUIRED_DIRECTIVES="Always escalate billing disputes to support.",
+        LINTLANG_FAIL_ON="review",
+    )
+    missing = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert missing.returncode == 1, missing.stdout + missing.stderr
+    if output_format == "terminal":
+        assert "O4:" in missing.stdout
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert [result["ruleId"] for result in report["runs"][0]["results"]] == ["O4"]
+    env["LINTLANG_PATH"] = folder
+    covered = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert covered.returncode == 0, covered.stdout + covered.stderr
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_required_directives_are_literal_lines_across_paths(tmp_path, output_format):
+    names = ("--help.md", "team rules.md")
+    _write_pair(tmp_path, names=names)
+    literal = "--priority-claims"
+    missing = "Always use the billing queue."
+    lines = f"Always ask before sending email.\r\n  \r\n{literal}\r\n{missing}\n{literal}\n"
+    env = _multi_env(tmp_path, "\n".join(names), LINTLANG_REQUIRED_DIRECTIVES=lines)
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    if output_format == "terminal":
+        assert "O4:" in completed.stdout
+        assert literal in completed.stdout and missing in completed.stdout
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        items = report["runs"][0]["results"]
+        assert [item["ruleId"] for item in items] == ["O4", "O4"]
+        assert all(any(text in item["message"]["text"] for item in items) for text in (literal, missing))
+        assert all("region" not in item["locations"][0]["physicalLocation"] for item in items)
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_required_directives_reject_no_eligible_documents_even_in_advisory_mode(tmp_path, output_format):
+    config = _write_root(tmp_path, "configs")
+    env = _action_env(tmp_path, config, LINTLANG_REQUIRED_DIRECTIVES="Always verify the output.", LINTLANG_FAIL_ON="")
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    if output_format == "sarif":
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert report["runs"][0]["invocations"][0]["executionSuccessful"] is False
+        assert not report["runs"][0]["results"]
+    else:
+        assert "O4:" not in completed.stdout
+
+
+def test_source_action_guide_uses_the_hosted_instruction_smoke_inputs():
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
+    section = guide.split("### Check for missing rules", 1)[1]
+    example, = yaml.safe_load(section.split("```yaml", 1)[1].split("```", 1)[0])
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["action-smoke"]["steps"]
+    smoke = next(step for step in steps if step.get("id") == "instruction-checks")
+    assert example["uses"] == smoke["uses"] == "./"
+    assert example["with"] == smoke["with"]
+    assert set(example["with"]) <= set(ACTION["inputs"])
