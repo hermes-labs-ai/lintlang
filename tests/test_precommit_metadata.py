@@ -42,6 +42,20 @@ def test_precommit_hook_is_explicit_and_advisory_by_default():
     assert "files" in hook
 
 
+def test_managed_index_example_runs_the_pinned_hook_without_filenames():
+    example = REPO_ROOT / "examples/pre-commit-index/.pre-commit-config.yaml"
+    (repo,) = yaml.safe_load(example.read_text(encoding="utf-8"))["repos"]
+    assert repo["repo"] == "https://github.com/hermes-labs-ai/lintlang"
+    assert repo["rev"] == "0db3b262dafb4cc8d8809c1594f81f15bf344451"
+    (hook,) = repo["hooks"]
+    assert hook["id"] == "lintlang"
+    assert hook["alias"] == "lintlang-index"
+    assert "entry" not in hook and "language" not in hook
+    assert hook["always_run"] is True
+    assert hook["pass_filenames"] is False
+    assert hook["args"] == ["--git-index", "--orchestration", "--fail-on", "review"]
+
+
 # Paths that must be selected by the hook's `files:` regex, and must therefore
 # agree with lintlang.instructions.is_recognized_instruction_path.
 RECOGNIZED_PATHS = [

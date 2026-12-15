@@ -26,6 +26,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Promptfoo | Before validating and evaluating a suite | A local JSON chat file used by Promptfoo | Optional `--fail-on` gate before provider calls | [Promptfoo example](../examples/promptfoo/README.md) |
 | Langfuse Prompt Management | Before promoting a version, or on a synced prompt commit | Bulk export or Git-synced prompt JSON and LintLang 0.10.0 | Advisory by default with an optional finding threshold | [Langfuse prompt review](../examples/langfuse/README.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
+| pre-commit with unchanged instructions | Full Git index on every commit | Git, Python 3.10+ and pre-commit | Blocks review findings and input errors | [Managed index hook](#review-the-complete-git-index) |
 | lint-staged | Commit hook or explicit staged-file check | An existing lint-staged setup and LintLang on its PATH | The sample blocks findings at medium or higher. | [lint-staged recipe](../examples/lint-staged/README.md) |
 | Lefthook | Pre-commit or explicit hook run | Lefthook, Python 3.10+, and LintLang on PATH | The job checks the indexed content and blocks high and critical findings. | [Lefthook recipe](../examples/lefthook/README.md) |
 | Trunk Check | Changed-file check or full scan | Trunk and the starter configuration | Use `--all` when enforcing the severity threshold across the selected files. | [Trunk starter](../examples/trunk/README.md) |
@@ -198,12 +199,25 @@ still uses.
 ### Review the complete Git index
 
 Use this check when an edit to one instruction could contradict a file that
-didn't change. Run it at the repository root with Git and the CLI installed
-from this source checkout. The published 0.10.0 CLI lacks `--git-index`.
+didn't change. With Git, Python 3.10+ and pre-commit installed, copy the
+[managed hook configuration](../examples/pre-commit-index/.pre-commit-config.yaml)
+to `.pre-commit-config.yaml` in your repository root. If you already have
+hooks, add just the repository entry under `repos`. Keep the full commit pin.
+The published 0.10.0 CLI lacks `--git-index`.
 
-```bash
-lintlang scan --git-index --orchestration --fail-on review
+```sh
+pre-commit validate-config
+pre-commit run lintlang-index
 ```
+
+The first run downloads the pinned source and installs LintLang in
+pre-commit's own environment. The scan runs offline. To enable the
+check at commit time, run `pre-commit install`. The `lintlang-index`
+alias runs the same `lintlang` hook with filename passing disabled and
+`always_run: true`. It checks the whole index even for an unrelated change
+or a deletion. Existing findings at MEDIUM or higher block commits.
+For advisory findings, remove `--fail-on, review` from `args`. Input errors
+still block, including removal of the last discoverable instruction.
 
 For example, suppose the committed `AGENTS.md` and `CLAUDE.md` both say
 `Always ask before sending email.` Stage a change to `Never ask before
@@ -211,11 +225,14 @@ sending email.` in `CLAUDE.md` alone. The command reports O1 and exits 1.
 Even if you repair the working copy, the conflict remains in the index
 until you stage the repair.
 
-For a local hook, add this entry under `repos` in `.pre-commit-config.yaml`.
-Make sure the source CLI is on the hook's PATH. Run `pre-commit run lintlang-index`
-to try it. The hook runs once per commit, including deletions and unrelated
-changes. Existing findings can block a commit. Omit `--fail-on review` for
-an advisory check.
+To try that example from a LintLang checkout, run
+`python -I -S examples/pre-commit-index/check.py`. It creates a temporary
+repository, checks the clean pair, confirms the staged conflict blocks
+and stages the repair. It leaves your repository's hooks alone.
+
+If you already have a source CLI on your PATH, you can instead run
+`lintlang scan --git-index --orchestration --fail-on review` at the
+repository root or use this local hook.
 
 ```yaml
 repos:
