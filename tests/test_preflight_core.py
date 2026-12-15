@@ -466,6 +466,14 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertIs(preflight_text(PreflightRequest(prompt)).status, Status.ALLOW)
 
+    def test_adjacent_letters_do_not_hide_a_smart_quote_boundary(self) -> None:
+        for prefix in ("请回复‘好’即可。", "请用‘是’或‘否’回答。", "返信は‘OK’です。", "‘1’2"):
+            with self.subTest(prefix=prefix):
+                request = PreflightRequest(prefix + " Use exactly one sentence and at least three paragraphs.")
+                result = preflight_text(request)
+                self.assertIs(result.status, Status.HOLD)
+                self.assertEqual([f.rule_id for f in result.findings], ["PF005"])
+
     def test_smart_contractions_inside_quotes_preserve_the_live_scope(self) -> None:
         quoted = "Example: ‘Don’t use exactly one sentence and at least three paragraphs.’"
         self.assertIs(preflight_text(PreflightRequest(quoted)).status, Status.ALLOW)
