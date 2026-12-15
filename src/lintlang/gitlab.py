@@ -79,6 +79,12 @@ def format_gitlab(
                     location = _conflict_peer(finding, path, {})
                 else:
                     location = _conflict_peer(finding, source, paths)
+            elif finding.related_locations:
+                # A peer outside the repository already failed output validation.
+                # Never fall back to a raw invocation path or a partial group.
+                if any(peer not in paths for peer, _ in finding.related_locations):
+                    continue
+                location = json.dumps(sorted(paths[peer] for peer, _ in finding.related_locations))
             elif Path(result.file).suffix.lower() == ".py" and location.startswith(f"{result.file}:"):
                 location = "python-source"
             line = finding.source_region.start_line if finding.source_region else None
@@ -108,6 +114,9 @@ def format_gitlab(
             separators=(",", ":"),
         ).encode("utf-8")
         description = finding.description
+        if finding.related_locations:
+            peers = sorted((paths[peer], line_number) for peer, line_number in finding.related_locations)
+            description += " Also in " + ", ".join(f"{peer}:{number}" for peer, number in peers) + "."
         if show_suggestions and finding.suggestion:
             description += f" Suggested action: {finding.suggestion}"
         entries.append({

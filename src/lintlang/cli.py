@@ -197,6 +197,11 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     scan_parser.add_argument(
+        "--repeated-directives",
+        action="store_true",
+        help="Report identical explicit directives in three or more instruction files (O2, info)",
+    )
+    scan_parser.add_argument(
         "--min-severity",
         choices=["critical", "high", "medium", "low", "info"],
         default="info",
@@ -271,6 +276,8 @@ def _cmd_patterns() -> int:
     print("  CROSS-FILE CHECKS (opt-in)")
     print("  O1: Explicit opposite directives for the same action")
     print("  Enable with 'lintlang scan --discover . --orchestration'.")
+    print("  O2: Identical directives in three or more files")
+    print("  Enable with 'lintlang scan --discover . --repeated-directives'.")
     print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")
     print()
@@ -305,6 +312,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             or args.files[0] == "-"
             or args.discover is not None
             or args.orchestration
+            or args.repeated_directives
             or args.format != "terminal"
             or args.baseline is not None
             or args.write_baseline is not None
@@ -354,9 +362,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    if args.orchestration and stdin_requests:
+    if (args.orchestration or args.repeated_directives) and stdin_requests:
+        option = "--orchestration" if args.orchestration else "--repeated-directives"
         print(
-            "Error: --orchestration requires on-disk input files and cannot be combined with standard input.",
+            f"Error: {option} requires on-disk input files and cannot be combined with standard input.",
             file=sys.stderr,
         )
         return 2
@@ -642,16 +651,16 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return _baseline_failure(args, str(error))
         results = unique_results
 
-    if args.orchestration:
+    if args.orchestration or args.repeated_directives:
         from .orchestration import detect_cross_file_conflicts
 
         orchestration_findings, orchestration_errors = detect_cross_file_conflicts(
-            results, baseline_root=baseline_root,
+            results, baseline_root=baseline_root, conflicts=args.orchestration, repetitions=args.repeated_directives,
         )
         for key, message in orchestration_errors:
             results[key].input_error = message
-        if min_sev >= severity_order["medium"]:
-            for key, finding in orchestration_findings:
+        for key, finding in orchestration_findings:
+            if severity_order[finding.severity.value] <= min_sev:
                 results[key].structural_findings.append(finding)
 
     input_errors = [result for result in results.values() if result.input_error is not None]
@@ -789,6 +798,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                             "description": f.description,
                             "suggestion": f.suggestion,
                             "evidence": f.evidence,
+                            **({"related_locations": [
+                                {"file": path, "line": line} for path, line in f.related_locations
+                            ]} if f.related_locations else {}),
                         }
                         for f in result.structural_findings
                     ],
