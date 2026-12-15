@@ -223,3 +223,32 @@ def test_bare_verb_starts_an_independent_imperative(prefix, new_rule):
 def test_prohibition_after_a_complete_subject_and_predicate(new_rule):
     found = _rules(f"always verify that the tests pass\n{new_rule} share logs")
     assert found == [(1, "verify that the tests pass", True), (2, "share logs", False)]
+
+
+@pytest.mark.parametrize("prefix", ["verify that the build passes", "fix anything that breaks"])
+@pytest.mark.parametrize("new_rule", ["must", "must not", "should not", "do not"])
+def test_complete_singular_predicate_does_not_swallow_a_modal(prefix, new_rule):
+    assert _rules(f"always {prefix}\n{new_rule} share logs") == [
+        (1, prefix, True), (2, "share logs", new_rule == "must"),
+    ]
+
+
+@pytest.mark.parametrize("verb", ["embed", "proceed", "ping"])
+def test_complete_comparison_followed_by_imperative(verb):
+    assert _rules(f"always leave the files as they are\nnever {verb} here") == [
+        (1, "leave the files as they are", True), (2, f"{verb} here", False),
+    ]
+
+
+@pytest.mark.parametrize("indent", ["    ", "\t"])
+def test_indent_can_continue_prose_but_not_start_a_rule(indent):
+    assert _rules(f"Never send email\n{indent}(this includes drafts).") == [
+        (1, "send email (this includes drafts)", False),
+    ]
+    assert not _rules(f"\n{indent}Never send email.")
+
+
+def test_demonstrative_that_is_not_a_relative_pronoun():
+    assert _rules("Always confirm before doing that\ndo not share logs.") == [
+        (1, "confirm before doing that", True), (2, "share logs", False),
+    ]

@@ -545,9 +545,8 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
             continue
         if visible.startswith(("    ", "\t")):
             paragraph = markdown and was_paragraph and bool(visible.strip())
-            if paragraph:
-                yield index, None
-            continue
+            if not paragraph:
+                continue
         stripped = visible.strip()
         if not stripped:
             continue
@@ -635,6 +634,10 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         verb = verb.lower().rstrip(".!?")
         if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
+            # An auxiliary closing "as they are" is not evidence that
+            # "never embed" or "never ping" is a participial phrase.
+            if len(words) >= 3 and words[-3] == "as" and words[-2] in _SUBJECT_WORDS:
+                return False
             return verb == "been" or verb.endswith(("ed", "ing"))
         if last not in _RELATIVE and (not verb.endswith("s") or verb.endswith("ss")):
             return False
@@ -645,20 +648,24 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         if word in _CONNECTORS:
             subject = words[i + 1:]
             if not subject:
-                if word == "that" and i and words[i - 1] == "do":
+                if word == "that" and i and words[i - 1] in {"do", "doing", "did", "done"}:
                     return False
                 return word in _RELATIVE or lead[0] == "you"
             if lead[0] in {"do", "don't", "don’t", "you"}:
                 return len(subject) == 1 and subject[0] in _SUBJECT_WORDS
             if len(subject) == 1:
-                return subject[0] in _SUBJECT_WORDS or word in {"whose", "whom"} or (
-                    word in _RELATIVE and (subject[0].endswith("s") or lead[0] in {"must", "shall", "should"})
+                # A trailing s alone cannot distinguish a plural subject
+                # from a complete predicate ("anything that breaks").
+                return (
+                    subject[0] in _SUBJECT_WORDS
+                    or word in {"whose", "whom"}
+                    or (word in _RELATIVE and subject[0].endswith(("ers", "ors")))
                 )
-            # A plural subject followed by a predicate ("the tests pass")
-            # is not still waiting for a modal.
-            if len(subject) > 2 and subject[-2].endswith("s"):
+            if subject[0] not in _DETERMINERS:
                 return False
-            return subject[0] in _DETERMINERS
+            # Keep the next rule separate after "the build passes" and
+            # "the tests pass". Treat a longer ambiguous phrase cautiously.
+            return len(subject) == 2 or not any(token.endswith("s") for token in subject[-2:])
         if word[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(word):
             return False
     return False
