@@ -36,6 +36,46 @@ on line 12. The revision gives the agent a retry limit and a way to report
 failure. To make the first result fail CI, [run the blocking command](../examples/real-world/retry-bounds/#check-your-own-skill)
 with your own file path.
 
+## Review several instruction files on pull requests
+
+Save the [example workflow](../examples/github-instruction-advisory.yml) as
+`.github/workflows/lintlang-instructions.yml`. Replace `AGENTS.md` and
+`CLAUDE.md` with the files your agents read together. Open a pull request
+to run the check. It needs only `contents: read`.
+
+List at least two distinct, nonempty UTF-8 files under `paths`, one
+repository-relative path per line. Use tracked Markdown or text files
+(`.md`, `.markdown`, `.mdc`, `.txt`, `.prompt` or `.windsurfrules`).
+Directories, globs and symlinks are unsupported.
+
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/.github/workflows/instruction-advisory.yml)
+uses an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/409c07dc4e9781c1cf3fe2d6605805da1db7c1ed/action.yml).
+It checks for opposite instructions (O1), repeated directives (O2) and
+competing priority claims (O3). To catch a rule disappearing from every
+file (O4), add this under `with`, alongside `paths`. Use one standalone
+rule per line and keep sensitive wording out of workflow inputs.
+
+```yaml
+      required-directives: |
+        Always escalate billing disputes to support.
+```
+
+Open the [example run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430).
+**Summary** shows counts by rule and suggested next steps without file paths
+or source excerpts. **Annotations** shows up to ten notices. One conflict
+can mark two lines. In the [review job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379844459),
+compare line 5 of [first.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
+and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/second.md?plain=1#L5).
+The workflow groups missing rules under one workflow notice because there is
+no instruction line to mark.
+
+The job returns `findings` (including single-file findings) and `missing`
+(distinct missing rules). The example returns 4 and 1. The
+[covered job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379843984)
+returns zero for both. Counts cover only inspected content. Findings leave
+the job green. Invalid inputs and scan failures fail the job. No Code
+Scanning upload or pull request comment is required.
+
 ## Share a review without the source
 
 From a current source checkout with the development package installed,
@@ -385,6 +425,10 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 `fail-on: fail`. A missing input fails even in advisory mode.
 
 ### Check instructions across files
+
+For a read-only job with line notices and a summary,
+[copy the advisory workflow](#review-several-instruction-files-on-pull-requests).
+The step below blocks on a review finding.
 
 Use this step after checkout to check instructions in your own repository.
 Change the paths to files that exist in your checkout. Replace the sample

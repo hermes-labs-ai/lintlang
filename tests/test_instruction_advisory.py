@@ -13,7 +13,8 @@ import yaml
 
 from lintlang.cli import main
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/instruction-advisory.yml"
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/instruction-advisory.yml"
 ACTION = "hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
 REPEATED = "Always verify the private ledger."
 
@@ -93,6 +94,22 @@ def test_workflow_is_advisory_and_read_only(workflow):
     assert report["env"]["SCAN_REPORT"].startswith("${{ runner.temp }}/")
     for step in job["steps"]:
         assert "continue-on-error" not in step and "${{" not in step.get("run", "")
+
+
+def test_published_caller_uses_the_workflow_pin_exercised_by_ci(workflow, checkout):
+    example = ROOT / "examples/github-instruction-advisory.yml"
+    caller = yaml.safe_load(example.read_text(encoding="utf-8"))
+    smoke = yaml.safe_load(WORKFLOW.with_name("test-instruction-advisory.yml").read_text(encoding="utf-8"))
+    assert set(caller[True]) == {"pull_request"}
+    assert caller["permissions"] == {"contents": "read"}
+    job = caller["jobs"]["check-instructions"]
+    pin = "hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@88df96d50e1d3b7121f919341cc2c1c3378873ca"
+    assert job["uses"] == smoke["jobs"]["pinned"]["uses"] == pin
+    paths = job["with"]["paths"]
+    assert paths.splitlines() == ["AGENTS.md", "CLAUDE.md"]
+    result = _run(workflow, checkout, 1, INSTRUCTION_PATHS=paths)
+    assert result.returncode == 0, result.stderr
+    assert "(../examples/github-instruction-advisory.yml)" in (ROOT / "docs/github.md").read_text(encoding="utf-8")
 
 
 def test_validation_accepts_explicit_eligible_files(workflow, checkout):
