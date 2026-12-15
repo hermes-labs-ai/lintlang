@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,13 +18,17 @@ if TYPE_CHECKING:
 
 _LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
 _SUBJECT = r"(?:you\s+)?"
+_POSITIVE = r"(?:always|must|should|shall|do)"
+_NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
+_LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
+_DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
+_INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
 _NEGATIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_SUBJECT}(?:must\s+not|mustn['’]t|should\s+not|shouldn['’]t|"
-    r"shall\s+not|do\s+not|don['’]t|never)\s+(?P<action>.+?)\s*[.!?]?$",
+    rf"^{_LIST_PREFIX}{_SUBJECT}{_NEGATIVE}\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _POSITIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_SUBJECT}(?:always|must|should|shall|do)\s+(?P<action>.+?)\s*[.!?]?$",
+    rf"^{_LIST_PREFIX}{_SUBJECT}{_POSITIVE}\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -74,6 +78,7 @@ class _Directive:
     action: str
     positive: bool
     text: str
+    alternative: bool = False
 
 
 def _strip_html_comments(line: str, in_comment: bool, *, markdown: bool = True) -> tuple[str, bool]:
@@ -422,10 +427,8 @@ class _Quote:
         self.paragraph = not self.fence and not self.layout
 
 
-def _extract_directives(
-    lines: list[str], first_line: int, source_key: str, source_path: str,
-) -> list[_Directive]:
-    directives: list[_Directive] = []
+def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str | None]]:
+    """Yield eligible physical lines. None invalidates a partially read directive."""
     fence_char: str | None = None
     fence_width = 0
     list_indent = 0
@@ -442,9 +445,7 @@ def _extract_directives(
     close_column = 0
     example_depth: int | None = None
 
-    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
     for index, line in enumerate(lines):
-        line_number = first_line + index
         if index <= skip_until:
             if index == skip_until:
                 _, in_comment = _strip_html_comments(line.expandtabs(4)[close_column:], False)
@@ -526,6 +527,8 @@ def _extract_directives(
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
         if had_comment:
+            if markdown and not line.lstrip().startswith("<!--") and not _HEADING.match(line):
+                yield index, None
             # An inline comment can leave an ordinary paragraph open.
             paragraph = (
                 markdown and bool(line.strip()) and not line.lstrip().startswith("<!--")
@@ -535,6 +538,7 @@ def _extract_directives(
         fence = _FENCE.match(visible)
         if fence is not None:
             if markdown and not _opens_fence(visible):
+                yield index, None
                 paragraph = True
                 continue
             fence_char = fence.group(1)[0]
@@ -542,7 +546,8 @@ def _extract_directives(
             continue
         if visible.startswith(("    ", "\t")):
             paragraph = markdown and was_paragraph and bool(visible.strip())
-            continue
+            if not paragraph:
+                continue
         stripped = visible.strip()
         if not stripped:
             continue
@@ -567,15 +572,185 @@ def _extract_directives(
         if stripped.startswith(">") or (markdown and _SETEXT_UNDERLINE.fullmatch(visible)):
             continue
         paragraph = markdown and (was_paragraph or not _LINK_DEFINITION.match(visible))
-        if example_indent or example_depth is not None or "`" in stripped:
+        if example_indent or example_depth is not None:
+            continue
+        if "`" in stripped:
+            yield index, None
             continue
 
         # The underline must be in the same block as its heading.
         if markdown and not lazy and index + 1 < len(lines):
             underline = lines[index + 1].expandtabs(4)
             if underline.startswith(" " * list_indent) and _SETEXT_UNDERLINE.fullmatch(underline[list_indent:]):
+                yield index, None
                 continue
+        yield index, stripped
 
+
+def _table_header(lines: list[str], index: int) -> bool:
+    if "|" not in lines[index] or index + 1 == len(lines):
+        return False
+    delimiter = lines[index + 1].strip()
+    if "|" not in delimiter:
+        return False
+    cells = delimiter.removeprefix("|").removesuffix("|").split("|")
+    return all(re.fullmatch(r":?-+:?", cell.strip()) for cell in cells)
+
+
+def _ends_instruction(text: str, current: str) -> bool:
+    text = text.rstrip("\"')]}*_”’")
+    if text.endswith("."):
+        token = text.rsplit(maxsplit=1)[-1].lstrip("([").lower()
+        if token in {"e.g.", "i.e.", "vs."} or (token == "etc." and current[0].islower()):
+            return False
+    return text.endswith((".", "!", "?", ":", ";", "\\"))
+
+
+_RELATIVE = {"that", "which", "who", "whom", "whose"}
+_CONNECTORS = _RELATIVE | {
+    "where", "whether", "when", "whenever", "while", "until", "unless", "if", "before", "after", "because", "how",
+}
+_SUBJECT_WORDS = {"you", "they", "we", "it", "i", "he", "she"}
+_DETERMINERS = {"the", "a", "an", "these", "those", "our", "their", "your", "its", "each", "any"}
+
+
+def _continues_clause(parts: list[str], current: str, following: str) -> bool:
+    """Require a local cue to override a new directive at the start of a line."""
+    if not current[0].islower():
+        return False
+    # Only inspect the tail, even for a paragraph split after every word.
+    # A connector earlier in the paragraph cannot capture the next rule.
+    words = " ".join(parts[-6:]).lower().rsplit(maxsplit=6)[-6:]
+    last = words[-1]
+    lead = current.split(maxsplit=2)
+    if last in {"and", "or", "but"}:
+        return True
+    if last == "to" and lead[0] == "do":
+        # "what to / do next" is an infinitive. Keep "do / not" independent.
+        next_word = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
+        return next_word.lower() != "not"
+    if lead[0] in {"always", "never"}:
+        # A bare verb normally opens an imperative, even after a subject
+        # ending in "s". Require evidence on the new line as well.
+        verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
+        verb = verb.lower().rstrip(".!?")
+        if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
+            # A participial suffix alone cannot distinguish "never embed"
+            # from "never opened". Require an adjacent relative marker.
+            return len(words) >= 2 and words[-2] in _RELATIVE and (
+                verb == "been" or verb.endswith(("ed", "ing"))
+            )
+        if last not in _RELATIVE and (not verb.endswith("s") or verb.endswith("ss")):
+            return False
+    # Prefer an independent rule unless a relative pronoun or a short
+    # subject is still waiting for its verb ("files that the team / must").
+    for i in range(len(words) - 1, -1, -1):
+        word = words[i]
+        if word in _CONNECTORS:
+            subject = words[i + 1:]
+            if not subject:
+                if word == "that" and i and words[i - 1] in {"do", "doing", "did", "done", "like", "as", "for", "of", "to"}:
+                    return False
+                return word in _RELATIVE or lead[0] == "you"
+            if lead[0] in {"do", "don't", "don’t", "you"}:
+                return len(subject) == 1 and subject[0] in _SUBJECT_WORDS
+            if len(subject) == 1:
+                # A trailing s alone cannot distinguish a plural subject
+                # from a complete predicate ("anything that breaks").
+                return (
+                    subject[0] in _SUBJECT_WORDS
+                    or word in {"whose", "whom"}
+                    or (word in _RELATIVE and subject[0].endswith(("ers", "ors")))
+                )
+            if word not in _RELATIVE and any(w in {"did", "not", "was", "were"} for w in subject):
+                return False
+            if subject[0] not in _DETERMINERS or word in {"before", "after"}:
+                return False
+            # Keep the next rule separate after "the build passes" and
+            # "the tests pass". Treat a longer ambiguous phrase cautiously.
+            return len(subject) == 2 or not any(token.endswith(("s", "ed")) for token in subject[-2:])
+        if word[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(word):
+            return False
+    return False
+
+
+def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str, bool]]:
+    """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
+    start = 0
+    parts: list[str] = []
+    breaks: list[int] = []
+
+    def needs_action() -> bool:
+        # "Do" can be the action in "You must not / do this". A lead has at
+        # most three words, so never rebuild a long paragraph at every break.
+        return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
+
+    def readings() -> Iterator[tuple[int, str, str, bool]]:
+        evidence = [line.strip() for line in lines[start:start + len(parts)]]
+        yield start, " ".join(parts), " ".join(evidence), False
+        if not breaks:
+            return
+
+        # Check either side of an ambiguous break against standalone rules.
+        # Allow one further ambiguous wrap within a candidate, without
+        # constructing every substring of a long paragraph. Ordinary prose
+        # wraps do not count toward this limit.
+        bounds = [0, *breaks, len(parts)]
+        for n, left in enumerate(bounds[:-1]):
+            for right in bounds[n + 1:n + 3]:
+                if left == 0 and right == len(parts):
+                    continue  # The full reading was already emitted.
+                yield start + left, " ".join(parts[left:right]), " ".join(evidence[left:right]), True
+
+    for i, body in _instruction_lines(lines, markdown):
+        raw = lines[i].strip()
+        if not markdown:
+            if body is not None:
+                yield i, body, raw, False
+            continue
+
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        begins = _DIRECTIVE_START.match(body or raw)
+        # "You / must check" starts a directive, but "before / you / send"
+        # belongs to the action already in progress.
+        if body and body.lower() == "you":
+            begins = _DIRECTIVE_START.match(following.strip())
+        if parts and (
+            i != start + len(parts)
+            or _LIST_ITEM.match(raw)
+            or _LINK_DEFINITION.match(raw)
+            or (_HTML_TAG.match(raw) and raw.endswith(">"))
+            or _table_header(lines, i)
+            or _ends_instruction(parts[-1], body or raw)
+            or lines[i - 1].endswith("  ")
+            or (begins and not needs_action() and not _continues_clause(parts, body or raw, following))
+        ):
+            if not needs_action():
+                yield from readings()
+            parts.clear()
+        if body is None:
+            # Do not report a prefix of a heading or an unsupported inline example.
+            parts.clear()
+        elif parts or begins or body.lower() == "you":
+            if not parts:
+                start = i
+                breaks.clear()
+            elif begins and not needs_action():
+                last = breaks[-1] if breaks else 0
+                if len(parts) - last > 3 or not _INCOMPLETE.fullmatch(" ".join(parts[last:])):
+                    breaks.append(len(parts))
+            parts.append(body)
+    if parts and not needs_action():
+        yield from readings()
+
+
+def _extract_directives(
+    lines: list[str], first_line: int, source_key: str, source_path: str,
+    *, alternatives: list[_Directive] | None = None,
+) -> list[_Directive]:
+    directives: list[_Directive] = []
+    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
+    for index, stripped, text, alternate in _directive_text(lines, markdown):
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
         positive = False
         if match is None:
@@ -585,10 +760,9 @@ def _extract_directives(
             continue
 
         action = " ".join(match.group("action").split()).rstrip(".!?")
-        if action:
-            directives.append(
-                _Directive(source_key, source_path, line_number, action, positive, lines[index].strip())
-            )
+        target = alternatives if alternate else directives
+        if action and target is not None and not _INCOMPLETE.fullmatch(stripped):
+            target.append(_Directive(source_key, source_path, first_line + index, action, positive, text, alternate))
     return directives
 
 
@@ -602,6 +776,7 @@ def detect_cross_file_conflicts(
     Neither check infers semantic equivalence or compares within a single file.
     """
     canonical: dict[str, str] = {}
+    alternatives: list[_Directive] = []
     directives: list[_Directive] = []
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
@@ -631,8 +806,13 @@ def detect_cross_file_conflicts(
         except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
-        directives.extend(_extract_directives(text.splitlines()[offset:], offset + 1, key, source_path))
+        directives.extend(_extract_directives(
+            text.splitlines()[offset:], offset + 1, key, source_path, alternatives=alternatives,
+        ))
 
+    # An ambiguous tail cannot corroborate another ambiguous tail. Require
+    # an independently recognized counterpart and prefer it within a file.
+    directives.extend(alternatives)
     findings = _conflicts(directives) if conflicts else []
     if repetitions:
         findings.extend(_repetitions(directives, results, canonical))
@@ -672,7 +852,8 @@ def _repetitions(
         while marker := _MARKER.match(directive.text, start):
             start = marker.end()
         text = directive.text[start:]
-        groups.setdefault(text, {}).setdefault(canonical[directive.source_key], directive)
+        if not directive.alternative or text in groups:
+            groups.setdefault(text, {}).setdefault(canonical[directive.source_key], directive)
 
     findings: list[tuple[str, Finding]] = []
     for text, sources in sorted(groups.items()):
@@ -706,6 +887,8 @@ def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
         identity = (directive.source_path, directive.action, directive.positive)
         if identity in seen_directives:
             continue
+        if directive.alternative and directive.action not in grouped:
+            continue
         seen_directives.add(identity)
         grouped.setdefault(directive.action, {True: [], False: []})[directive.positive].append(directive)
 
@@ -713,8 +896,9 @@ def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
     for action in sorted(grouped):
         positive = grouped[action][True]
         negative = grouped[action][False]
+        primary_negative = [d for d in negative if not d.alternative]
         for affirmative in positive:
-            for prohibition in negative:
+            for prohibition in primary_negative if affirmative.alternative else negative:
                 if affirmative.source_path == prohibition.source_path:
                     continue
                 first, second = sorted(

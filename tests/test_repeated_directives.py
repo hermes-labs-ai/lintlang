@@ -169,3 +169,22 @@ def test_stdin_and_fix_are_rejected_before_reading_or_rewriting(tmp_path, capsys
     assert main(["scan", str(target), "--fix", REPEATED]) == 2
     assert "--fix" in capsys.readouterr().err
     assert target.read_bytes() == original
+
+
+def test_soft_wraps_preserve_exact_content_and_first_lines(documents, capsys):
+    first, second, third = map(Path, documents)
+    first.write_text("---\nname: review\n---\n1. Always verify\n   the output.\n", encoding="utf-8")
+    second.write_text("- Always verify the\n  output.\n", encoding="utf-8")
+    [(_, group)] = _findings(_scan(capsys, *documents, REPEATED))
+    assert group["evidence"] == RULE
+    assert group["line"] == 4
+    assert [p["line"] for p in group["related_locations"]] == [1, 1]
+    for separator in ["  ", "\t"]:
+        third.write_text(f"Always verify\nthe{separator}output.\n", encoding="utf-8")
+        assert not _findings(_scan(capsys, *documents, REPEATED))
+
+
+def test_matching_prefixes_are_not_repeated_directives(documents, capsys):
+    for name, target in zip(documents, ("syntax", "formatting", "permissions"), strict=True):
+        Path(name).write_text(f"Always check\n{target}.\n", encoding="utf-8")
+    assert not _findings(_scan(capsys, *documents, REPEATED))
