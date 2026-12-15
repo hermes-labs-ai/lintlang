@@ -337,6 +337,11 @@ Rerun it on the pull request. To undo the change, restore the previous command
 and rerun on the same revision. Leave the baseline intact and avoid adding a
 second hook or scanning unrelated documentation.
 
+[Replay Skill Forge’s pull-request check](../examples/real-world/skill-forge)
+to see how ten files with medium findings stayed visible while the check passed.
+The example includes a copyable workflow and compares the findings before and
+after the maintainer’s edits.
+
 ## Generate a workflow with a finding threshold
 
 ```bash
