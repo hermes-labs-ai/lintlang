@@ -6,7 +6,6 @@ import argparse
 import io
 import math
 import os
-import re
 import sys
 from contextlib import ExitStack
 from pathlib import Path
@@ -14,7 +13,7 @@ from pathlib import Path
 from . import __version__
 from .github_init import configure_init_parser, run_init
 from .herm import confidence_breakdown
-from .parsers import decode_file_bytes, is_instruction_text_path
+from .parsers import decode_file_bytes
 from .patterns import PATTERNS as _PATTERNS
 from .preflight_cli import configure_preflight_parser, run_preflight
 from .report import compute_verdict, format_markdown, format_summary_table, format_terminal, strip_ansi
@@ -27,23 +26,9 @@ from .scanner import (
     scan_file,
     scan_source,
 )
+from .workspace_args import UNENCODABLE_PATH, discovery_name, overlapping_roots
 
-# POSIX can expose undecodable directory entries and argv as lone surrogates.
-# Neither a Unicode report nor a portable baseline can identify those paths.
-_UNENCODABLE_PATH = re.compile(r"[\ud800-\udfff]")
 _PATH_ERROR = "Scan output error: source paths must be UTF-8 encodable."
-
-
-def _discovery_name(value: str) -> str:
-    if (
-        not value.isprintable() or value != value.strip()
-        or any(char in value for char in '/\\:*?"<>|[]')
-        or not is_instruction_text_path(Path(value))
-    ):
-        raise argparse.ArgumentTypeError(
-            "expected one literal text filename such as SOUL.md, without paths or globs"
-        )
-    return value
 
 
 def _required_directive(value: str) -> str:
@@ -156,7 +141,7 @@ def _main(argv: list[str] | None = None) -> int:
     scan_parser.add_argument(
         "--also-discover",
         action="append",
-        type=_discovery_name,
+        type=discovery_name,
         default=[],
         metavar="NAME",
         help=(
@@ -351,38 +336,6 @@ def _cmd_patterns() -> int:
     return 0
 
 
-def _overlapping_roots(names: list[str]) -> bool:
-    """Reject both lexical aliases and nested roots, including through links."""
-    roots: set[tuple[int, int]] = set()
-    ancestors: set[tuple[int, int]] = set()
-    identities: dict[Path, tuple[int, int]] = {}
-
-    def identity(path: Path) -> tuple[int, int]:
-        if path not in identities:
-            info = path.stat()
-            identities[path] = (info.st_dev, info.st_ino)
-        return identities[path]
-
-    for name in names:
-        if _UNENCODABLE_PATH.search(name):
-            continue
-        try:
-            path = Path(name).resolve(strict=True)
-            key = identity(path)
-            if key in roots or key in ancestors:
-                return True
-            roots.add(key)
-            for parent in path.parents:
-                parent_key = identity(parent)
-                if parent_key in roots:
-                    return True
-                ancestors.add(parent_key)
-        except (OSError, RuntimeError):
-            # Missing or unreadable roots are reported as input errors by discovery.
-            continue
-    return False
-
-
 def _cmd_scan(args: argparse.Namespace) -> int:
     """Scan files with H1-H7 structural detectors."""
     import json as json_mod
@@ -397,7 +350,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        if _overlapping_roots(args.files):
+        if overlapping_roots(args.files):
             print("Error: --independent-roots requires distinct, non-overlapping roots.", file=sys.stderr)
             return 2
     elif args.also_discover and args.discover is None:
@@ -439,7 +392,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        if _UNENCODABLE_PATH.search(args.files[0]):
+        if UNENCODABLE_PATH.search(args.files[0]):
             print(f"Error: {_PATH_ERROR}", file=sys.stderr)
             return 2
         from .autofix import AutoFixError, prepare_fix, write_fix
@@ -511,7 +464,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     baseline_counts: dict[str, int] = {}
     baseline_path = args.baseline or args.write_baseline
     if baseline_path:
-        if _UNENCODABLE_PATH.search(str(baseline_path)):
+        if UNENCODABLE_PATH.search(str(baseline_path)):
             return _empty_scan_failure(args, "", "Baseline paths must be UTF-8 encodable.")
         from .baseline import BaselineError, load_baseline
         from .sarif import find_repository_root
@@ -561,7 +514,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # content. Otherwise merging results or excluding the active baseline
     # could silently drop one of the requested inputs in either order.
     stdin_identity = None
-    if stdin_requests and (requested_files or baseline_path) and not _UNENCODABLE_PATH.search(args.stdin_filename):
+    if stdin_requests and (requested_files or baseline_path) and not UNENCODABLE_PATH.search(args.stdin_filename):
         try:
             stdin_identity = Path(args.stdin_filename).resolve()
             if stdin_identity in requested_files or (baseline_path and stdin_identity == baseline_path.resolve()):
@@ -587,7 +540,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         keys = [root_key]  # Include input errors attributed to the root itself.
         if args.independent_roots:
             members[root_key] = keys
-        if args.independent_roots and not _UNENCODABLE_PATH.search(name):
+        if args.independent_roots and not UNENCODABLE_PATH.search(name):
             try:
                 discovery_root.lstat()
             except OSError as error:
@@ -599,7 +552,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             requested_files.add(discovery_root.resolve())
         except (OSError, RuntimeError):
             requested_files.add(discovery_root.absolute())
-        if _UNENCODABLE_PATH.search(str(discovery_root)):
+        if UNENCODABLE_PATH.search(str(discovery_root)):
             results[str(discovery_root)] = input_error_result(discovery_root, _PATH_ERROR)
         elif args.independent_roots and discovery_root.is_symlink():
             results[root_key] = input_error_result(discovery_root, "A discovery root cannot be a symlink.")
@@ -654,7 +607,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             skipped_symlinks.extend(links)
             mode = "--independent-roots" if args.independent_roots else "--discover"
             for link in links:
-                display = repr(str(link)) if _UNENCODABLE_PATH.search(str(link)) else str(link)
+                display = repr(str(link)) if UNENCODABLE_PATH.search(str(link)) else str(link)
                 print(
                     f"Warning: {mode} skipped {display}: it is a symlink, and discovery "
                     "does not follow symlinks. Pass its target as an explicit file to scan it.",
@@ -674,7 +627,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     for filepath in inputs:
         path = Path(args.stdin_filename if filepath == "-" else filepath)
-        if _UNENCODABLE_PATH.search(str(path)):
+        if UNENCODABLE_PATH.search(str(path)):
             results[str(path)] = input_error_result(path, _PATH_ERROR)
             continue
         if filepath == "-":
@@ -740,7 +693,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # collide with a real file. Report failures are fatal even for a swept
     # input, before baseline creation or cross-file evidence can use it.
     for key in results:
-        if _UNENCODABLE_PATH.search(key):
+        if UNENCODABLE_PATH.search(key):
             message = _PATH_ERROR
             if args.format not in {"sarif", "gitlab"}:
                 message += f" Received {key!r}."
@@ -1078,7 +1031,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         elapsed = time.monotonic() - t_start
         summary = format_summary_table(results, elapsed)
         # Summary rows include the original keys, even for input errors.
-        if _UNENCODABLE_PATH.search(summary):
+        if UNENCODABLE_PATH.search(summary):
             summary = summary.encode("utf-8", "backslashreplace").decode("utf-8")
         print(summary if use_color else strip_ansi(summary))
 

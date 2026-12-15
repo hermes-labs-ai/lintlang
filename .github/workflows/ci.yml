@@ -229,23 +229,44 @@ jobs:
           fail-on: review
           sarif-file: lintlang-workspaces.sarif
 
+      - name: Check the pinned workspace Action from the guide
+        id: pinned-workspaces
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@afc0c583be2e8c4eb980a549b9c1d284e9f12693 # unreleased main preview
+        with:
+          workspace-roots: |-
+            samples/fixtures/independent-roots/parcels
+            samples/fixtures/independent-roots/letters
+          also-discover: |-
+            SOUL.md
+            TOOLS.md
+          orchestration: "true"
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: Always report delivery errors to support.
+          fail-on: review
+          sarif-file: lintlang.sarif
+
       - name: Verify only the letters workspace lacks the rule
         env:
           ACTION_OUTCOME: ${{ steps.workspace-scan.outcome }}
+          PINNED_OUTCOME: ${{ steps.pinned-workspaces.outcome }}
         run: |
+          test "$PINNED_OUTCOME" = failure
           test "$ACTION_OUTCOME" = failure
           python - <<'PY'
           import json
           from pathlib import Path
 
-          run, = json.loads(Path("lintlang-workspaces.sarif").read_text(encoding="utf-8"))["runs"]
-          assert run["invocations"][0]["executionSuccessful"] is True
-          missing, = run["results"]
-          assert missing["ruleId"] == "O4"
-          location, = missing["locations"]
-          target = location["physicalLocation"]
-          assert target["artifactLocation"]["uri"] == "samples/fixtures/independent-roots/letters/SOUL.md"
-          assert "region" not in target
+          for report in ("lintlang-workspaces.sarif", "lintlang.sarif"):
+              run, = json.loads(Path(report).read_text(encoding="utf-8"))["runs"]
+              assert run["invocations"][0]["executionSuccessful"] is True
+              missing, = run["results"]
+              assert missing["ruleId"] == "O4"
+              location, = missing["locations"]
+              target = location["physicalLocation"]
+              assert target["artifactLocation"]["uri"] == "samples/fixtures/independent-roots/letters/SOUL.md"
+              assert "region" not in target
           PY
 
       - name: Stage the three instruction files from the guide
