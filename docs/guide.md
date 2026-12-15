@@ -39,12 +39,28 @@ All three files pass. One `O2` (INFO) lists the redaction rule at
 agent reads only its own file. If all three load a shared policy, consider
 maintaining the rule there. LintLang leaves the files unchanged.
 
-When a directive line appears in at least three files, `O2` lists its first
+When a directive appears in at least three files, `O2` lists its first
 occurrence in each file under the first path in sorted order. Paths that
 resolve to the same file count once. List markers and outer whitespace can
 differ. Wording, case, punctuation and internal whitespace must match.
 The same exclusions as `O1` apply, including fenced code and block quotes.
 Add `--orchestration` to check for conflicts in the same run.
+
+In a source checkout, both checks join ordinary Markdown soft wraps with
+one space and report the first line. For example, in the
+[wrapped instructions](https://github.com/hermes-labs-ai/lintlang/tree/main/samples/fixtures/wrapped-directives),
+the rules about sending reports have different conditions. Only the rules
+about asking before sending email conflict. A blank line, a new list item
+or a new explicit directive starts a separate instruction. The checks use
+up to six preceding words to decide whether a lowercase directive opener
+continues a clause. For example, “must” after “files that the team” stays
+with its subject. If a joined line could start a directive, LintLang
+also checks both sides of that break against standalone rules in other
+files. Each alternative can span one more ambiguous break. Two ambiguous
+readings alone cannot establish a conflict or repetition.
+Long subjects, ambiguous sentence breaks and paraphrases
+can still produce missed or extra findings. Use one list item per rule to
+make the boundary explicit.
 
 **Did Codex get the whole file?** A nested `AGENTS.md` can pass a scan
 and still be cut short at startup. [Check the combined size and find where
