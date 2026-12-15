@@ -346,6 +346,56 @@ or JSON configs, or infer that differently worded actions mean the same thing.
 and `min-severity: high` or `critical` removes it.
 `fail-on: review` also fails on any other MEDIUM or higher finding.
 
+### Check for missing rules, repeated wording and competing priorities
+
+The Action in this source checkout adds three optional inputs. The earlier
+O1 preview pin above and the v0.10.0 release lack these inputs. Check the
+`action.yml` at your chosen commit before enabling them. GitHub can warn
+about an unknown input and still run a scan that omits the requested check.
+
+Run this step after checkout in a workflow testing the **LintLang repository**.
+It uses the local Action and sample files. In another repository, replace
+`./` with `hermes-labs-ai/lintlang@<commit-sha>` using a full commit SHA
+that includes these inputs. Replace the three sample paths and the rules
+with the ones you want to check.
+
+```yaml
+- name: Check the support instructions
+  uses: ./
+  with:
+    paths: |
+      samples/fixtures/repeated-directives
+      samples/fixtures/priority-claims
+      samples/fixtures/required-directives
+    repeated-directives: "true"
+    priority-claims: "true"
+    required-directives: |
+      Always escalate billing disputes to support.
+      Never email customers without approval.
+    fail-on: review
+    sarif-file: lintlang-instructions.sarif
+```
+
+The step fails and writes three findings to SARIF. Three files repeat a
+redaction rule (O2, INFO). Two files claim highest priority for sending
+email (O3, MEDIUM). TOOLS.md covers billing disputes. The missing approval
+rule produces one file-level finding without a source line (O4, MEDIUM).
+With `fail-on: review`, O3 and O4 each block the step. O2 alone does not.
+A minimum severity of `high` filters out all three.
+
+Each input works independently, including alongside `orchestration`.
+The switches accept only `"true"` or `"false"` and default to `"false"`.
+Leave `required-directives` empty to disable O4. Use a YAML literal block
+(`|`) with one rule per line. Blank lines between rules are ignored. A
+nonempty value consisting entirely of whitespace is rejected. Use only
+wording suitable for logs and reports.
+
+O4 runs the [required directive check](https://github.com/hermes-labs-ai/lintlang/blob/f6302399468dfc69cc62ed8bbaa64f249074e853/llms-full.txt#L172) once across
+the selected files. Each rule needs an exact standalone match in at least
+one inspected instruction document. Case and punctuation matter. Whitespace
+is normalized and a leading list marker is optional. A scan with no eligible
+documents or with an input error fails even in advisory mode.
+
 ### Exclude test fixtures from directory scans
 
 A repository may ship agent instructions alongside deliberately malformed test

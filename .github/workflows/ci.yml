@@ -177,6 +177,42 @@ jobs:
           assert {"O1"} == {result["ruleId"] for result in report["runs"][0]["results"]}
           PY
 
+      - name: Check repeated directives, priority claims and required wording together
+        id: instruction-checks
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: |
+            samples/fixtures/repeated-directives
+            samples/fixtures/priority-claims
+            samples/fixtures/required-directives
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: |
+            Always escalate billing disputes to support.
+            Never email customers without approval.
+          fail-on: review
+          sarif-file: lintlang-instructions.sarif
+
+      - name: Verify the missing rule and the two other findings
+        env:
+          ACTION_OUTCOME: ${{ steps.instruction-checks.outcome }}
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("lintlang-instructions.sarif").read_text(encoding="utf-8"))
+          results = report["runs"][0]["results"]
+          assert sorted((r["ruleId"], r["level"]) for r in results) == [
+              ("O2", "note"), ("O3", "warning"), ("O4", "warning"),
+          ]
+          missing = next(r for r in results if r["ruleId"] == "O4")
+          assert "Never email customers without approval." in missing["message"]["text"]
+          assert "region" not in missing["locations"][0]["physicalLocation"]
+          PY
+
       - name: Released Action writes clean SARIF
         uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
         with:

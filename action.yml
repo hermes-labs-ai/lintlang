@@ -31,6 +31,18 @@ inputs:
     description: "Set to 'true' to also check scanned Markdown and plain-text instruction files for exact opposite directives across files (O1, MEDIUM severity: fail-on 'review' blocks on it; min-severity 'high' or 'critical' hides it). Accepts only 'true' or 'false' (the default)."
     required: false
     default: "false"
+  repeated-directives:
+    description: "Set to 'true' to report an identical directive in three or more instruction files (O2, INFO). Does not block on its own."
+    required: false
+    default: "false"
+  priority-claims:
+    description: "Set to 'true' to report competing highest-priority claims across instruction files (O3, MEDIUM)."
+    required: false
+    default: "false"
+  required-directives:
+    description: "Require each standalone instruction in at least one eligible document, one rule per line (O4, MEDIUM). Empty disables the check. Use only text suitable for reports."
+    required: false
+    default: ""
   baseline:
     description: Optional existing baseline file. Only unmatched findings affect the verdict; CI never creates a baseline.
     required: false
@@ -172,6 +184,9 @@ runs:
         LINTLANG_MIN_SEVERITY: ${{ inputs.min-severity }}
         LINTLANG_FAIL_ON: ${{ inputs.fail-on }}
         LINTLANG_ORCHESTRATION: ${{ inputs.orchestration }}
+        LINTLANG_REPEATED_DIRECTIVES: ${{ inputs.repeated-directives }}
+        LINTLANG_PRIORITY_CLAIMS: ${{ inputs.priority-claims }}
+        LINTLANG_REQUIRED_DIRECTIVES: ${{ inputs.required-directives }}
         LINTLANG_BASELINE: ${{ inputs.baseline }}
         LINTLANG_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
@@ -191,13 +206,21 @@ runs:
         if source:
             paths = [source]
 
-        orchestration = os.environ["LINTLANG_ORCHESTRATION"]
-        if orchestration not in ("true", "false"):
-            raise SystemExit("Error: orchestration must be 'true' or 'false'.")
-
         args = ["scan"]
-        if orchestration == "true":
-            args.append("--orchestration")
+        for option in ("orchestration", "repeated-directives", "priority-claims"):
+            value = os.environ["LINTLANG_" + option.upper().replace("-", "_")]
+            if value not in ("true", "false"):
+                raise SystemExit(f"Error: {option} must be 'true' or 'false'.")
+            if value == "true":
+                args.append(f"--{option}")
+
+        required = os.environ["LINTLANG_REQUIRED_DIRECTIVES"]
+        if required and not required.strip():
+            raise SystemExit("Error: required-directives must contain a nonblank rule or be empty.")
+        for rule in required.splitlines():
+            if rule.strip():
+                args.append(f"--require-directive={rule}")
+
         for option in ("fail-on", "min-severity"):
             value = os.environ["LINTLANG_" + option.upper().replace("-", "_")].strip()
             if value:
