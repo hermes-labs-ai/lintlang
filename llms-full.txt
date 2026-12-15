@@ -464,7 +464,8 @@ bound (`max_iterations`, "at most", "up to 3", "5 attempts", a timeout) or when
 H2 recognizes both straight and curly apostrophes in "don't stop until".
 A single line break between words can preserve a direct command such as
 "Rerun the check until it passes." or an immediate cap such as "Retry until
-success. Stop after 3 attempts." A blank line separates those steps.
+success. Stop after 3 attempts." The opening condition of a validation
+step can span up to three lines. A blank line separates those steps.
 See [the wrapped examples](samples/h2-prose.md). These checks cannot prove
 whether a loop will terminate.
 
@@ -485,10 +486,12 @@ only, long prompts without recognized boundary markers. It does not inspect a
 host's actual context window.
 
 For phrases such as "loop through" (H2 in a system prompt) and "always keep"
-(H4), the next 80 characters can supply a qualifier. A single line break
-can split a phrase like "prior session". This heuristic recognizes selected
-lowercase continuations and can miss unfamiliar wording or longer wraps.
-See [the wrapped system prompt](samples/wrapped-instructions.yaml).
+(H4), the next 80 characters can supply a qualifier. Up to two line breaks
+can split the object and a phrase like "prior session". For two breaks,
+joining either one must leave the same qualifier across the other. This
+heuristic recognizes selected lowercase continuations and can miss unfamiliar
+wording or longer wraps. See [one wrap](samples/wrapped-instructions.yaml)
+and [two wraps](samples/two-wraps.yaml).
 
 H4.5 (MEDIUM; only `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, Copilot
 instruction files and files with skill front matter, read from disk) reports a
