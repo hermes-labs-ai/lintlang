@@ -12,7 +12,7 @@ import re
 import subprocess
 from bisect import bisect_left
 from collections.abc import Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -1308,6 +1308,26 @@ _EXTENSION_FAMILIES = {
 _TRACKED_TREES: dict[str, tuple[frozenset[str], frozenset[str]] | None] = {}
 
 
+def _tracked_names(files: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
+    directories: set[str] = set()
+    for entry in files:
+        parts = entry.split("/")
+        for cut in range(1, len(parts)):
+            directories.add("/".join(parts[:cut]))
+    return files, frozenset(directories)
+
+
+@contextmanager
+def indexed_references(root: Path, files: frozenset[str]) -> Iterator[None]:
+    """Resolve H4.5 against the same snapshot as the projected instructions."""
+    key = str(root.resolve())
+    _TRACKED_TREES[key] = _tracked_names(files)
+    try:
+        yield
+    finally:
+        del _TRACKED_TREES[key]
+
+
 def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
     """The repository's tracked (files, directories), or None when git cannot say.
 
@@ -1330,12 +1350,7 @@ def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
             files = frozenset(
                 entry for entry in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if entry
             )
-            directories: set[str] = set()
-            for entry in files:
-                parts = entry.split("/")
-                for cut in range(1, len(parts)):
-                    directories.add("/".join(parts[:cut]))
-            result = (files, frozenset(directories))
+            result = _tracked_names(files)
     except (OSError, subprocess.SubprocessError):
         result = None
     _TRACKED_TREES[key] = result

@@ -195,6 +195,53 @@ CLI path and flags. To remove this integration, remove only the LintLang entry
 from `.pre-commit-config.yaml`; do not uninstall other hooks that the repository
 still uses.
 
+### Review the complete Git index
+
+Use this check when an edit to one instruction could contradict a file that
+didn't change. Run it at the repository root with Git and the CLI installed
+from this source checkout. The published 0.10.0 CLI lacks `--git-index`.
+
+```bash
+lintlang scan --git-index --orchestration --fail-on review
+```
+
+For example, suppose the committed `AGENTS.md` and `CLAUDE.md` both say
+`Always ask before sending email.` Stage a change to `Never ask before
+sending email.` in `CLAUDE.md` alone. The command reports O1 and exits 1.
+Even if you repair the working copy, the conflict remains in the index
+until you stage the repair.
+
+For a local hook, add this entry under `repos` in `.pre-commit-config.yaml`.
+Make sure the source CLI is on the hook's PATH. Run `pre-commit run lintlang-index`
+to try it. The hook runs once per commit, including deletions and unrelated
+changes. Existing findings can block a commit. Omit `--fail-on review` for
+an advisory check.
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: lintlang-index
+        name: Check staged instructions together
+        entry: lintlang scan --git-index --orchestration --fail-on review
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+```
+
+The scan reads local Git blobs for discovery candidates and the indexed
+root `.lintlangignore` into a private temporary directory. It includes
+unchanged tracked instructions and omits unstaged edits, untracked files,
+deletions, intent-to-add placeholders, symlinks and submodule contents.
+An unmerged index, a symlinked ignore file or an unavailable candidate blob
+stops the check. Normal discovery exclusions apply. Use `--also-discover`
+for custom names and `--require-directive` to catch a missing rule.
+
+Use this mode for a single shared instruction set. Run a separate scan for
+independent workspaces. Keep explicit paths, stdin, `--discover`, `--fix`
+and baselines out of this command.
+
 ## Dev Containers
 
 To try the CLI in your browser, [open the LintLang Codespaces setup](https://codespaces.new/hermes-labs-ai/lintlang?devcontainer_path=.devcontainer%2Flintlang%2Fdevcontainer.json)
