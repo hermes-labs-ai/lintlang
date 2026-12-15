@@ -68,6 +68,11 @@ class Finding:
     The scanner turns it into a file line for text inputs."""
 
     @property
+    def related_locations(self) -> tuple[tuple[str, int], ...]:
+        """Other input paths and one-based lines for a grouped finding."""
+        return ()
+
+    @property
     def code(self) -> str:
         """The most specific stable identifier for this finding."""
         return self.sub_id or self.pattern_id

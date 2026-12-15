@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from bisect import bisect_right
 from collections.abc import Mapping
@@ -593,13 +594,14 @@ def _extract_directives(
 
 def detect_cross_file_conflicts(
     results: Mapping[str, ScanResult], *, baseline_root: Path | None = None,
+    conflicts: bool = True, repetitions: bool = False,
 ) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
-    """Find explicit opposite directives with the same action across files.
+    """Check explicit opposites by default, with optional exact repetitions.
 
-    Only scanned instruction/system-prompt files are read. The check is
-    opt-in, exact-text based, and deliberately does not infer semantic
-    equivalence or combine directives from the same file.
+    Read each eligible instruction document once across the selected checks.
+    Neither check infers semantic equivalence or compares within a single file.
     """
+    canonical: dict[str, str] = {}
     directives: list[_Directive] = []
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
@@ -618,6 +620,7 @@ def detect_cross_file_conflicts(
             if resolved in seen_sources:
                 continue
             seen_sources.add(resolved)
+            canonical[key] = resolved.as_posix()
             text = read_file_text(path)
             offset = parse_text(text, source_file=str(path)).prompt_line_offset
             source_path = (
@@ -630,6 +633,73 @@ def detect_cross_file_conflicts(
             continue
         directives.extend(_extract_directives(text.splitlines()[offset:], offset + 1, key, source_path))
 
+    findings = _conflicts(directives) if conflicts else []
+    if repetitions:
+        findings.extend(_repetitions(directives, results, canonical))
+    return findings, errors
+
+
+# Use the original line, before Markdown tab expansion or O1 action
+# normalization. A list marker is formatting, but a different modal verb,
+# case or whitespace inside the instruction can change its meaning.
+_MARKER = re.compile(r"(?:[-*+]|\d+[.)])\s+")
+
+
+@dataclass(kw_only=True)
+class _RepeatedDirective(Finding):
+    peers: tuple[tuple[str, int], ...]
+
+    @property
+    def related_locations(self) -> tuple[tuple[str, int], ...]:
+        return self.peers
+
+
+def _reference(directive: _Directive) -> str:
+    # A comma may be part of a filename. Keep the displayed locations
+    # unambiguous because the baseline fingerprints this string as well.
+    path = directive.source_path
+    if not path.isprintable() or any(char in path for char in (',', '"', '\\')):
+        path = json.dumps(path, ensure_ascii=False)
+    return f"{path}:{directive.line}"
+
+
+def _repetitions(
+    directives: list[_Directive], results: Mapping[str, ScanResult], canonical: Mapping[str, str],
+) -> list[tuple[str, Finding]]:
+    groups: dict[str, dict[str, _Directive]] = {}
+    for directive in directives:
+        start = 0
+        while marker := _MARKER.match(directive.text, start):
+            start = marker.end()
+        text = directive.text[start:]
+        groups.setdefault(text, {}).setdefault(canonical[directive.source_key], directive)
+
+    findings: list[tuple[str, Finding]] = []
+    for text, sources in sorted(groups.items()):
+        if len(sources) < 3:
+            continue
+        first, *peers = (sources[path] for path in sorted(sources))
+        findings.append((
+            first.source_key,
+            _RepeatedDirective(
+                pattern_id="O2",
+                pattern_name="Repeated Directive",
+                severity=Severity.INFO,
+                location=", ".join(_reference(d) for d in (first, *peers)),
+                description=f"{len(sources)} files repeat {text!r}",
+                suggestion=(
+                    "Check which files each agent loads. Keep intentional repetitions. "
+                    "If the files share a scope, consider maintaining the rule in one place."
+                ),
+                evidence=text,
+                source_region=SourceRegion(first.line, first.line),
+                peers=tuple((Path(results[d.source_key].file).as_posix(), d.line) for d in peers),
+            ),
+        ))
+    return findings
+
+
+def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
     grouped: dict[str, dict[bool, list[_Directive]]] = {}
     seen_directives: set[tuple[str, str, bool]] = set()
     for directive in directives:
@@ -677,4 +747,4 @@ def detect_cross_file_conflicts(
                 )
 
     findings.sort(key=lambda item: (item[1].location, item[0]))
-    return findings, errors
+    return findings

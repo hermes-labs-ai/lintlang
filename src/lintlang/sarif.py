@@ -207,6 +207,8 @@ def format_sarif(
     sarif_results: list[tuple[tuple[object, ...], dict[str, object]]] = []
     errors: list[str] = []
     partial_inspection = False
+    artifacts: dict[str, str] = {}
+    valid_results: list[tuple[str, ScanResult]] = []
 
     for path, scan_result in results.items():
         if scan_result.input_error is not None:
@@ -221,11 +223,19 @@ def format_sarif(
         except SarifLocationError as error:
             errors.append(str(error))
             continue
+        artifacts[Path(scan_result.file or path).as_posix()] = artifact_uri
+        valid_results.append((artifact_uri, scan_result))
+
+    for artifact_uri, scan_result in valid_results:
         # Notes cover unread content, even in an otherwise skipped manifest.
         # A routine skip (for example test code) does not itself imply a gap.
         if scan_result.notes:
             partial_inspection = True
         for finding in scan_result.structural_findings:
+            # Use only validated repository URIs. A rejected input already
+            # fails the invocation, and a partial group would misstate the evidence.
+            if any(peer not in artifacts for peer, _ in finding.related_locations):
+                continue
             candidate_rule = _rule(finding)
             existing_rule = rules.get(finding.code)
             if existing_rule is None or json.dumps(candidate_rule, sort_keys=True) < json.dumps(
@@ -233,6 +243,17 @@ def format_sarif(
             ):
                 rules[finding.code] = candidate_rule
             item = _result(finding, artifact_uri, show_suggestions=show_suggestions)
+            if finding.related_locations:
+                item["relatedLocations"] = [
+                    {
+                        "id": index,
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": artifacts[peer]},
+                            "region": {"startLine": line},
+                        },
+                    }
+                    for index, (peer, line) in enumerate(finding.related_locations, start=1)
+                ]
             region = finding.source_region
             sort_key = (
                 artifact_uri,
