@@ -137,7 +137,7 @@ The initializer does not scan, commit, publish, or enable repository features.
 | Verdict | Meaning after selected filters and any baseline |
 | --- | --- |
 | ERROR | A requested input could not be inspected |
-| SKIPPED | The file was read and holds nothing LintLang inspects. Never a PASS |
+| SKIPPED | No content was inspected in this file. Check the skip reason. |
 | FAIL | At least one HIGH or CRITICAL structural finding remains |
 | REVIEW | At least one MEDIUM finding remains and none is HIGH/CRITICAL |
 | PASS | No MEDIUM, HIGH, or CRITICAL finding remains; LOW/INFO may remain |
@@ -187,12 +187,13 @@ never PASS and does not by itself change the exit status, so a wrapper may hand
 LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 (exit 1), because a scan the author believes covers a file must not look clean:
 
-- a scan in which EVERY file was SKIPPED (the same rule as a zero-file scan);
+- a scan in which every matched file was SKIPPED;
 - a named file that holds tool-like objects (a `name` with a `description`) none
   of which could be inspected as tools. The error names them by path.
 
-`--allow-uninspected` reports both as SKIPPED instead. Files met while walking a
-directory are never errors for this reason. In a multi-file terminal scan,
+`--allow-uninspected` reports both as SKIPPED instead. It does not cover an
+empty discovery result. A directory scan can skip a Python test file before
+reading it. Name the file directly to inspect it. In a multi-file terminal scan,
 SKIPPED files are listed once at the end and clean files appear only in the
 summary table. Terminal output shows five findings per finding code and counts
 the rest; `--show-all`, JSON and SARIF carry every finding.
