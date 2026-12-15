@@ -229,14 +229,15 @@ file directly. For subsequent tracked changes, use
 The generated workflow runs on pull requests and pushes to `main`. Change that
 branch deliberately if your default branch differs. It uses immutable Action
 commits, a read-only scan job, SARIF artifact preservation, and a separate upload
-job. The Action runs the scanner from the release it pins.
+job. The Action runs the scanner from the commit it pins.
 
 The Action pin in a generated workflow depends on which LintLang you run.
 
 | Source | Action pin |
 | --- | --- |
 | Published 0.10.0 CLI | v0.9.1 |
-| Initializer in the current source on `main` | v0.10.0 |
+| Initializer in the current source on `main` by default | v0.10.0 |
+| Current source with `--cross-file-preview` | [Unreleased cross-file preview](#check-instructions-across-files) |
 | Maintained [code-scanning example](../examples/github-code-scanning.yml) | v0.10.0 |
 
 If your generated workflow pins v0.9.1, keep your input path and replace only the
@@ -261,7 +262,7 @@ With LintLang 0.10.0, use `--path AGENTS.override.md` for a root override.
 [Check an override locally before adding CI](codex-instruction-overrides.md).
 Use local discovery for `.windsurfrules` when a workflow still pins v0.9.1.
 That Action can mistake colon-delimited rule text for a YAML mapping.
-It selects one target; it does not combine all detected instruction surfaces.
+Automatic selection picks one target. The cross-file preview requires explicit paths.
 
 Use `--path` when more than one candidate exists or when your repository uses a
 different layout. The target must resolve to an existing file or directory
@@ -269,6 +270,46 @@ inside the repository. A missing target, an outside path, or no automatic
 candidate causes a nonzero exit and no generated workflow. This existence check
 does not establish that the target contains recognized instruction structures.
 The Action's `path` input takes one literal path, including any spaces.
+
+### Generate a workflow for several paths
+
+Use the initializer from a **current source checkout**. Check
+`lintlang init --help` for `--cross-file-preview` first. Older CLIs can
+silently keep only the last `--path`. Run one of the following commands
+in the repository you want to check, adjusting the file names.
+
+To scan multiple files with the released v0.10.0 Action, repeat `--path`.
+
+```bash
+lintlang init --github --path AGENTS.md --path CLAUDE.md
+```
+
+To compare the files as well, select the [pinned preview](#check-instructions-across-files).
+This example also requires one escalation rule somewhere in the selected set.
+
+```bash
+lintlang init --github --cross-file-preview \
+  --path AGENTS.md --path CLAUDE.md \
+  --require-directive 'Always escalate billing disputes to support.'
+```
+
+The preview enables O1, O2 and O3 together. Repeat `--require-directive`
+for additional O4 rules, or omit it for no required wording. Use multiple
+instruction files or a directory containing them for comparisons. The
+initializer checks paths, without inspecting file contents. Each rule goes
+into the workflow and can appear in reports. Use only public-safe text.
+
+The standard workflow preserves SARIF. Its default threshold is `fail`.
+The preview uses `review`, so any MEDIUM or higher finding can block CI.
+Add `--advisory` to either command for a pull-request workflow without
+a verdict threshold or SARIF upload. Input errors still fail the step.
+
+The initializer resolves all paths from the repository root before writing
+either workflow. It keeps the first occurrence of each resolved path.
+One distinct target uses `path`. Several use `paths` in the same scan.
+Each path and rule must be a nonblank single line without GitHub expression
+openers. Repeating the same command leaves identical output untouched.
+Review an existing workflow before using `--force` to replace it.
 
 ### Scan several roots together
 

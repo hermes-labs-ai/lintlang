@@ -34,6 +34,8 @@ DEFAULT_INPUT_ORDER = (
     Path("AGENTS.override.md"),
 )
 
+_PREVIEW_PIN = "409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+
 _WORKFLOW = """name: LintLang
 
 on:
@@ -55,8 +57,8 @@ jobs:
       - name: Scan agent instructions
         uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
-          path: __LINTLANG_INPUT__
-          fail-on: fail
+          __LINTLANG_INPUTS__
+          fail-on: __LINTLANG_THRESHOLD__
           sarif-file: lintlang.sarif
 
       - name: Preserve SARIF
@@ -113,7 +115,7 @@ jobs:
       - name: Scan agent instructions
         uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
-          path: __LINTLANG_INPUT__
+          __LINTLANG_INPUTS__
 """
 
 
@@ -136,7 +138,23 @@ def configure_init_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     parser.add_argument(
         "--path",
-        help="Repository-relative instruction file or directory to scan",
+        action="append",
+        help="Repository-relative file or directory. Repeat to scan several targets together",
+    )
+    parser.add_argument(
+        "--cross-file-preview",
+        action="store_true",
+        help=(
+            "Use the pinned unreleased Action for opposite directives, repetitions and priority claims. "
+            "Requires explicit --path. Blocks on REVIEW or worse unless --advisory"
+        ),
+    )
+    parser.add_argument(
+        "--require-directive",
+        action="append",
+        default=[],
+        metavar="TEXT",
+        help="With --cross-file-preview, require this standalone wording. Repeat for each rule",
     )
     parser.add_argument(
         "--force",
@@ -176,9 +194,28 @@ def _scan_target(root: Path, requested: str | None) -> Path:
     return relative
 
 
-def _workflow(scan_target: Path, template: str) -> str:
-    yaml_path = json.dumps(scan_target.as_posix(), ensure_ascii=False)
-    return template.replace("__LINTLANG_INPUT__", yaml_path)
+def _literal_line(value: str, option: str) -> str:
+    # YAML quoting alone does not prevent evaluation of Actions expressions.
+    if not value.strip() or value.splitlines() != [value] or "${{" in value:
+        raise ValueError(f"{option} must be a nonblank single line without GitHub expressions")
+    return value
+
+
+def _workflow(targets: list[str], template: str, preview: bool, required: list[str]) -> str:
+    # Quoted YAML scalars preserve literal indentation, punctuation and
+    # separators. The Action receives one newline-delimited string per list.
+    key = "path" if len(targets) == 1 else "paths"
+    inputs = [f"{key}: " + json.dumps("\n".join(targets), ensure_ascii=False)]
+    if preview:
+        # Change only the Action revision, before inserting any user values.
+        prefix, separator, rest = template.partition("hermes-labs-ai/lintlang@")
+        _, body = rest.split("\n", 1)
+        template = f"{prefix}{separator}{_PREVIEW_PIN} # unreleased main preview\n{body}"
+        inputs.extend(f'{name}: "true"' for name in ("orchestration", "repeated-directives", "priority-claims"))
+        if required:
+            inputs.append("required-directives: " + json.dumps("\n".join(required), ensure_ascii=False))
+    template = template.replace("__LINTLANG_THRESHOLD__", "review" if preview else "fail")
+    return template.replace("__LINTLANG_INPUTS__", "\n          ".join(inputs))
 
 
 def _check_workflow_path(root: Path, destination: Path) -> None:
@@ -270,11 +307,32 @@ def run_init(args: argparse.Namespace) -> int:
         print("Error: select an initialization target", file=sys.stderr)
         return 2
 
+    if args.require_directive and not args.cross_file_preview:
+        print("Error: --require-directive requires --cross-file-preview", file=sys.stderr)
+        return 2
+    if args.cross_file_preview and not args.path:
+        print("Error: --cross-file-preview requires at least one explicit --path", file=sys.stderr)
+        return 2
+
     try:
         root = _git_root(Path.cwd())
         if root is None:
             raise ValueError("lintlang init must run inside a Git repository")
-        scan_target = _scan_target(root, args.path)
+        targets: list[str] = []
+        for requested in args.path or [None]:
+            if requested is not None:
+                _literal_line(requested, "--path")
+            target = _scan_target(root, requested).as_posix()
+            if not target.isprintable():
+                raise ValueError("--path must resolve to printable text")
+            targets.append(_literal_line(target, "--path"))
+        targets = list(dict.fromkeys(targets))
+        required = []
+        for value in args.require_directive:
+            rule = " ".join(_literal_line(value, "--require-directive").split())
+            if not rule.isprintable():
+                raise ValueError("--require-directive must contain printable text")
+            required.append(rule)
     except (ValueError, OSError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
@@ -284,7 +342,7 @@ def run_init(args: argparse.Namespace) -> int:
     else:
         workflow_path, template = _WORKFLOW_PATH, _WORKFLOW
     destination = root / workflow_path
-    content = _workflow(scan_target, template)
+    content = _workflow(targets, template, args.cross_file_preview, required)
     try:
         action = _install_workflow(root, destination, content, args.force)
     except (OSError, UnicodeError):
@@ -294,11 +352,14 @@ def run_init(args: argparse.Namespace) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
+    if args.cross_file_preview:
+        print(f"Cross-file preview: unreleased Action {_PREVIEW_PIN}")
+    summary = ", ".join(targets)
     if action == "Up to date":
-        print(f"Up to date: {workflow_path} scans {scan_target.as_posix()}")
+        print(f"Up to date: {workflow_path} scans {summary}")
         return 0
     print(f"{action}: {workflow_path}")
-    print(f"Scans: {scan_target.as_posix()}")
+    print(f"Scans: {summary}")
     print(f"Review before committing: {workflow_path}")
     print(f"Next: git status --short -- {workflow_path}")
     return 0

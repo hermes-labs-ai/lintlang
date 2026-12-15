@@ -125,11 +125,11 @@ it does not remove the JSON `suggestion` field or redact finding evidence.
 `--fail-under` is a separate legacy HERM quality-score gate; prefer `--fail-on`
 for structural findings. None of these flags changes what arbitrary prose means.
 
-The GitHub initializer creates `.github/workflows/lintlang.yml` for one existing
-repository-contained target. It searches for the nearest Git root, interprets
-`--path` from that root, leaves identical content unchanged, and refuses different
-existing content without `--force`. Automatic candidate order, the released
-Action pin, and upload permissions are documented in [GitHub CI](docs/github.md).
+The GitHub initializer resolves each `--path` from the nearest Git root. In
+current source, repeat it for several targets in one scan. Automatic selection
+chooses one target. Use `--cross-file-preview` with explicit paths for the
+pinned preview. Identical workflows stay untouched. Review different content
+before using `--force`. See [GitHub CI](docs/github.md) for pins and permissions.
 The initializer does not scan, commit, publish, or enable repository features.
 
 ### Competing priority claims
