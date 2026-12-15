@@ -629,10 +629,15 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         # "what to / do next" is an infinitive. Keep "do / not" independent.
         next_word = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         return next_word.lower() != "not"
-    if lead[0] in {"always", "never"} and last in {
-        "am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should", "has", "have", "had",
-    }:
-        return True
+    if lead[0] in {"always", "never"}:
+        # A bare verb normally opens an imperative, even after a subject
+        # ending in "s". Require evidence on the new line as well.
+        verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
+        verb = verb.lower().rstrip(".!?")
+        if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
+            return verb == "been" or verb.endswith(("ed", "ing"))
+        if last not in _RELATIVE and (not verb.endswith("s") or verb.endswith("ss")):
+            return False
     # Prefer an independent rule unless a relative pronoun or a short
     # subject is still waiting for its verb ("files that the team / must").
     for i in range(len(words) - 1, -1, -1):
@@ -643,10 +648,16 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
                 if word == "that" and i and words[i - 1] == "do":
                     return False
                 return word in _RELATIVE or lead[0] == "you"
+            if lead[0] in {"do", "don't", "don’t", "you"}:
+                return len(subject) == 1 and subject[0] in _SUBJECT_WORDS
             if len(subject) == 1:
                 return subject[0] in _SUBJECT_WORDS or word in {"whose", "whom"} or (
-                    word in _RELATIVE and subject[0].endswith("s")
+                    word in _RELATIVE and (subject[0].endswith("s") or lead[0] in {"must", "shall", "should"})
                 )
+            # A plural subject followed by a predicate ("the tests pass")
+            # is not still waiting for a modal.
+            if len(subject) > 2 and subject[-2].endswith("s"):
+                return False
             return subject[0] in _DETERMINERS
         if word[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(word):
             return False

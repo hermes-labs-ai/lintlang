@@ -208,3 +208,18 @@ def test_a_distant_opener_is_not_enough_to_merge_two_rules(action, modal):
 
 def test_etc_can_end_a_sentence():
     assert _rules("Never share tokens, etc.\nThe security team audits this.") == [(1, "share tokens, etc", False)]
+
+
+@pytest.mark.parametrize("prefix", [
+    "verify that the tests pass", "retry the job that fails", "leave the files as they are",
+])
+@pytest.mark.parametrize("new_rule", ["never share logs", "always check files", "never\nshare logs"])
+def test_bare_verb_starts_an_independent_imperative(prefix, new_rule):
+    found = _rules(f"always {prefix}\n{new_rule}")
+    assert found == [(1, prefix, True), (2, new_rule.split(maxsplit=1)[1], new_rule.startswith("always"))]
+
+
+@pytest.mark.parametrize("new_rule", ["must not", "should not", "do not", "you must not"])
+def test_prohibition_after_a_complete_subject_and_predicate(new_rule):
+    found = _rules(f"always verify that the tests pass\n{new_rule} share logs")
+    assert found == [(1, "verify that the tests pass", True), (2, "share logs", False)]
