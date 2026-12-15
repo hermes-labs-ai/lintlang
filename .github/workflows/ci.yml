@@ -232,7 +232,7 @@ jobs:
       - name: Check the pinned workspace Action from the guide
         id: pinned-workspaces
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@afc0c583be2e8c4eb980a549b9c1d284e9f12693 # unreleased main preview
+        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
         with:
           workspace-roots: |-
             samples/fixtures/independent-roots/parcels
@@ -281,7 +281,7 @@ jobs:
       - name: Run the pinned cross-file preview as a consumer
         id: pinned-preview
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed # unreleased main preview
+        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
         with:
           paths: |
             instructions/AGENTS.md

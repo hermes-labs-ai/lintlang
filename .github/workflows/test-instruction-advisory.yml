@@ -44,7 +44,7 @@ jobs:
         Always escalate billing disputes to support.
         Use plain language when replying to customers.
   pinned:
-    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@88df96d50e1d3b7121f919341cc2c1c3378873ca
+    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@17e1305937f6150f401274f45138f95af804c946
     with:
       paths: |
         samples/fixtures/wrapped-directives/first.md

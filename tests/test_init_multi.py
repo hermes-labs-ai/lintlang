@@ -11,7 +11,7 @@ import yaml
 from lintlang.cli import main
 
 STABLE = "hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
-PREVIEW = "hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+PREVIEW = "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
 WORKFLOW = Path(".github/workflows/lintlang.yml")
 RULES = ("Always ask before sending email.", 'Check the "from" field: #1.')
 
@@ -54,7 +54,9 @@ def test_multiple_paths_preserve_order_and_workflow_policy(repository, capsys, a
         for name in ("orchestration", "repeated-directives", "priority-claims"):
             assert inputs.pop(name) == "true"
     policy = {"fail-on": "review" if preview else "fail", "sarif-file": "lintlang.sarif"}
-    assert inputs == ({} if advisory else policy)
+    if advisory:
+        policy = {"job-summary": "false"} if preview else {}
+    assert inputs == policy
 
     capsys.readouterr()
     assert main(args) == 0

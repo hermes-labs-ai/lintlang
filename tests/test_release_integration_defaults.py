@@ -9,13 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
-# Each opt-in preview in docs/github.md must appear exactly once.
-# Retire each exception when a release ships the inputs in its example.
-WORKSPACE_PREVIEW_PIN = (
-    "uses: hermes-labs-ai/lintlang@afc0c583be2e8c4eb980a549b9c1d284e9f12693 # unreleased main preview"
-)
-ORCHESTRATION_PREVIEW_PIN = (
-    "uses: hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed # unreleased main preview"
+# The pooled and independent recipes use the same unreleased scanner.
+CROSS_FILE_PREVIEW_PIN = (
+    "uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview"
 )
 FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
@@ -54,8 +50,8 @@ def test_every_copyable_action_pin_matches_the_maintained_release():
             if "uses: hermes-labs-ai/lintlang@" in line
         ]
         if path == "docs/github.md":
-            pins.remove(WORKSPACE_PREVIEW_PIN)
-            pins.remove(ORCHESTRATION_PREVIEW_PIN)
+            assert pins.count(CROSS_FILE_PREVIEW_PIN) == 2
+            pins = [pin for pin in pins if pin != CROSS_FILE_PREVIEW_PIN]
         assert pins == [expected] * count, path
 
 
