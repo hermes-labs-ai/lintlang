@@ -242,6 +242,25 @@ Choose one option, then run `lintlang --version` to check which release is on yo
 | [MacPorts](https://ports.macports.org/port/lintlang/) | `sudo port install lintlang` |
 | pacman on Arch Linux | [Build and install from the source package recipe](https://github.com/hermes-labs-ai/lintlang/blob/main/examples/arch/README.md) |
 
+### Run a pinned scan with pkgx
+
+If you use [pkgx](https://pkgx.sh/), run this from your project root.
+The first run may download the [LintLang package](https://github.com/pkgxdev/pantry/blob/main/projects/lintlang.ai/package.yml)
+and its dependencies.
+
+```bash
+pkgx lintlang@0.10.0 scan --discover .
+```
+
+On macOS, pkgx 2.11.1 can raise `FileNotFoundError` at `os.execv` before
+LintLang starts if the pkgx installation path contains spaces. No files
+were scanned in that case. Keep your project where it is and run the same
+release with [uv](https://docs.astral.sh/uv/) instead:
+
+```bash
+uvx --isolated --from lintlang==0.10.0 lintlang scan --discover .
+```
+
 ### Try one instruction
 
 Should a support agent reply in JSON or Markdown? This instruction asks for both.
