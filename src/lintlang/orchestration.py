@@ -17,26 +17,19 @@ if TYPE_CHECKING:
     from .scanner import ScanResult
 
 _LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
-# Bold or italic wrapped around a whole rule is presentation, not a code span
-# or an example label. Only a run that also closes the line is removed, so
-# inline markup inside the action is left alone.
-_EMPHASIS_RUN = r"(?:\*\*|\*|__|_)?"
-_EMPHASIS = r"(?P<emphasis>\*\*|\*|__|_)?"
-_EMPHASIS_END = r"(?(emphasis)(?P=emphasis)|)"
 _SUBJECT = r"(?:you\s+)?"
 _POSITIVE = r"(?:always|must|should|shall|do)"
 _NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
-_LEAD = rf"{_LIST_PREFIX}{_EMPHASIS_RUN}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
+_EMPHASIS = re.compile(rf"^{_LIST_PREFIX}(\*\*?|__?)(?=(?:you|{_NEGATIVE}|{_POSITIVE})(?:\s|$))", re.IGNORECASE)
+_LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
 _DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
-_INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}{_EMPHASIS_RUN}you|{_LEAD})", re.IGNORECASE)
+_INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
 _NEGATIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_EMPHASIS}{_SUBJECT}{_NEGATIVE}"
-    rf"\s+(?P<action>.+?)\s*[.!?]?{_EMPHASIS_END}[.!?]?\s*$",
+    rf"^{_LIST_PREFIX}{_SUBJECT}{_NEGATIVE}\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _POSITIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_EMPHASIS}{_SUBJECT}{_POSITIVE}"
-    rf"\s+(?P<action>.+?)\s*[.!?]?{_EMPHASIS_END}[.!?]?\s*$",
+    rf"^{_LIST_PREFIX}{_SUBJECT}{_POSITIVE}\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -684,6 +677,25 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
     return False
 
 
+def _unwrap_directive(text: str) -> str:
+    """Ignore one matching Markdown wrapper around a complete instruction."""
+    opening = _EMPHASIS.match(text)
+    if not opening:
+        return text
+    marker = opening.group(1)
+    body = text[opening.end():]
+    if body.endswith((".", "!", "?")):
+        body = body[:-1]
+    if not body.endswith(marker):
+        return text
+    inner = body[:-len(marker)]
+    # Multiple spans, a longer closing run, or a separated delimiter are
+    # not a single wrapper. Keep inline emphasis in the original action.
+    if not inner or inner[-1].isspace() or inner.endswith((marker[0], "\\")) or marker in inner:
+        return text
+    return inner
+
+
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str, bool]]:
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
@@ -693,7 +705,9 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
     def needs_action() -> bool:
         # "Do" can be the action in "You must not / do this". A lead has at
         # most three words, so never rebuild a long paragraph at every break.
-        return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
+        if len(parts) > 3:
+            return False
+        return _INCOMPLETE.fullmatch(_EMPHASIS.sub("", " ".join(parts), count=1)) is not None
 
     def readings() -> Iterator[tuple[int, str, str, bool]]:
         evidence = [line.strip() for line in lines[start:start + len(parts)]]
@@ -720,7 +734,9 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             continue
 
         following = lines[i + 1] if i + 1 < len(lines) else ""
-        begins = _DIRECTIVE_START.match(body or raw)
+        # Only a complete wrapper can interrupt a soft-wrapped instruction.
+        # A partial span on a continuation line is still part of its action.
+        begins = _DIRECTIVE_START.match(_unwrap_directive(body or raw))
         # "You / must check" starts a directive, but "before / you / send"
         # belongs to the action already in progress.
         if body and body.lower() == "you":
@@ -741,7 +757,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         if body is None:
             # Do not report a prefix of a heading or an unsupported inline example.
             parts.clear()
-        elif parts or begins or body.lower() == "you":
+        elif parts or begins or body.lower() == "you" or _EMPHASIS.match(body):
             if not parts:
                 start = i
                 breaks.clear()
@@ -761,6 +777,8 @@ def _extract_directives(
     directives: list[_Directive] = []
     markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
     for index, stripped, text, alternate in _directive_text(lines, markdown):
+        if markdown:
+            stripped = _unwrap_directive(stripped)
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
         positive = False
         if match is None:

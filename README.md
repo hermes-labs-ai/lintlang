@@ -77,6 +77,12 @@ differ. Wording, case, punctuation and internal whitespace must match.
 The same exclusions as `O1` apply, including fenced code and block quotes.
 Add `--orchestration` to check for conflicts in the same run.
 
+In a source checkout, `O1` also compares a whole Markdown instruction
+wrapped in a single pair of `*`, `**`, `_` or `__` markers with a plain rule.
+For example, `**Always send email.**` conflicts with `Never send email.`
+Inline emphasis stays part of the action. Nested or mixed spans can be
+missed. For `O2`, the original markers must match across files.
+
 In a source checkout, both checks join ordinary Markdown soft wraps with
 one space and report the first line. For example, in the
 [wrapped instructions](https://github.com/hermes-labs-ai/lintlang/tree/main/samples/fixtures/wrapped-directives),

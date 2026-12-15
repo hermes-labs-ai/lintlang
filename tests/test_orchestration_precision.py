@@ -78,7 +78,43 @@ def test_emphasis_runs_are_stripped_only_when_they_wrap_the_rule(line, expected)
 def test_unbalanced_or_partial_emphasis_is_not_normalized(line):
     from lintlang.orchestration import _extract_directives
 
-    assert [d.action for d in _extract_directives([line], 1, "a", "AGENTS.md")] != ["send email"]
+    assert _extract_directives([line], 1, "a", "AGENTS.md") == []
+
+
+def test_emphasized_sample_conflicts_with_plain_opposite():
+    folder = Path(__file__).resolve().parents[1] / "samples/fixtures/orchestration-precision"
+    [(_, finding)] = _findings(folder / "emphasized.md", folder / "opposite.md")
+    assert finding.code == "O1"
+    assert "**Always send email.**" in finding.evidence
+
+
+def test_partial_emphasis_cannot_split_an_action_across_soft_wraps(tmp_path):
+    first, second = tmp_path / "AGENTS.md", tmp_path / "CLAUDE.md"
+    first.write_text("Always ask users\n**you must contact** for consent.\n", encoding="utf-8")
+    second.write_text("Never ask users.\n", encoding="utf-8")
+    assert _findings(first, second) == []
+    second.write_text("Never ask users **you must contact** for consent.\n", encoding="utf-8")
+    [(_, finding)] = _findings(first, second)
+    assert finding.code == "O1"
+
+
+@pytest.mark.parametrize("text", [
+    "**Always send email. **", "**Do not**", "*Always send email.* and *archive logs.*",
+])
+def test_only_complete_wrapped_directives_are_extracted(text):
+    from lintlang.orchestration import _extract_directives
+
+    assert _extract_directives([text], 1, "a", "AGENTS.md") == []
+
+
+def test_emphasis_respects_markdown_soft_wraps_and_plain_text():
+    from lintlang.orchestration import _extract_directives
+
+    lines = ["**You", "must send", "email.**"]
+    [directive] = _extract_directives(lines, 1, "a", "AGENTS.md")
+    assert directive.action == "send email"
+    assert directive.text == "**You must send email.**"
+    assert _extract_directives([directive.text], 1, "a", "rules.txt") == []
 
 
 @pytest.mark.parametrize(("markdown", "expected"), [
