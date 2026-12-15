@@ -53,10 +53,13 @@ def format_review(
     """Never interpolate a path, message, location, directive or diagnostic URL."""
     verdicts: Counter[str] = Counter()
     counts: Counter[tuple[Severity, str]] = Counter()
+    low_pass = 0
     partial = False
     for result in results:
         verdict = compute_verdict(result)
         verdicts[verdict] += 1
+        if verdict == "PASS" and result.herm.confidence == "low":
+            low_pass += 1
         partial |= bool(result.notes)
         for finding in result.structural_findings:
             code = finding.code if finding.code in _LABELS else "Other"
@@ -70,6 +73,13 @@ def format_review(
             f"**{name}** {verdicts[name]}" for name in ("ERROR", "SKIPPED", "FAIL", "REVIEW", "PASS")
             if verdicts[name]
         ))
+    if low_pass:
+        lines.extend([
+            "",
+            f"Low HERM confidence among PASS inputs: **{low_pass} of {verdicts['PASS']}**. "
+            "The wording matched few of the cues used to score coverage. "
+            "Review those inputs manually before relying on the verdict.",
+        ])
     if verdicts["ERROR"] or verdicts["SKIPPED"] or partial or skipped_links:
         lines.extend(["", "**Incomplete coverage.** Check local diagnostics before relying on these counts."])
     if filtered:
