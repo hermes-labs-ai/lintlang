@@ -1,18 +1,22 @@
 # LintLang for VS Code
 
-Use **LintLang: Scan Active Instruction File** to audit the current local
-document in a trusted workspace folder. Findings appear in Problems and in the
-editor. The command scans the current buffer, including unsaved edits to a
-named file, and clears its previous diagnostics when the buffer changes.
-LintLang's released file-discovery rules distinguish supported agent
-instruction files from ordinary Markdown. An unassociated untitled buffer
-needs a supported filename before it can be scanned.
+Check `AGENTS.md`, `CLAUDE.md`, `SKILL.md` and other agent instructions
+before you commit. Run **LintLang: Scan Active Instruction File** to see
+warnings in the editor and the Problems panel, including on unsaved edits.
+For example, LintLang flags a request for both JSON and Markdown on one line.
+
+[Hermes Labs](https://hermes-labs.ai/) builds [LintLang](https://lintlang.ai/).
+The extension runs the local CLI on one named file at a time in a trusted
+workspace. Editing clears the previous findings. Run the command again
+to check your changes.
 
 ## Setup
 
-Install [LintLang for VS Code](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
-in VS Code 1.96 or later. The extension and CLI have independent versions.
-Extension 0.9.4 supports LintLang 0.9.0, 0.9.1 and stable releases
+Install `hermes-labs-ai.lintlang` from the
+[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
+or [Open VSX](https://open-vsx.org/extension/hermes-labs-ai/lintlang).
+The extension requires VS Code 1.96 or later and a separate CLI installation.
+Extension 0.9.5 supports LintLang 0.9.0, 0.9.1 and stable releases
 that declare editor protocol 1. For a new installation, use
 [LintLang 0.10.0](https://pypi.org/project/lintlang/0.10.0/). It supports
 Kiro project steering and legacy `.windsurfrules` in the editor.
@@ -62,6 +66,12 @@ again before saving. Editing clears the previous warning. The new scan
 confirms the result with “LintLang found no issues in the active instruction file.”
 
 ## If the editor reports an unsupported file
+
+Save untitled buffers under a supported name. Ordinary Markdown files are
+outside the scanner's discovery rules. Other supported inputs include
+`GEMINI.md`, `.github/copilot-instructions.md` and Cursor `.mdc` rules.
+With CLI 0.10.0 you can also scan `.claude/agents/*.md` subagents with a
+name and description in YAML front matter, including unsaved changes.
 
 Use the Python from `lintlang.pythonPath` with `-I -m lintlang --version`.
 If it reports 0.9.0 or 0.9.1, run that Python with

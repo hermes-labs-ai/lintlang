@@ -76,6 +76,30 @@ test("only protocol 1 or known legacy versions with matching SARIF are accepted"
   ), { kind: "runner-version" });
 });
 
+test("the files advertised in the listing show the guide's H6 warning on unsaved text", async (t) => {
+  const root = await workspace(t);
+  const manifest = require("../package.json");
+  const guide = await fs.readFile(path.join(__dirname, "../README.md"), "utf8");
+  assert.ok(guide.includes(`Extension ${manifest.version} supports`));
+  const example = guide.match(/```markdown\r?\n([^\r\n]+)/)[1];
+  for (const name of ["AGENTS.md", "CLAUDE.md", "SKILL.md"]) {
+    assert.ok(manifest.description.includes(name));
+    const filename = path.join(root, name);
+    const header = name === "SKILL.md" ? "---\nname: review\ndescription: Reviews files.\n---\n" : "";
+    const clean = header + "Return the result as JSON.";
+    await fs.writeFile(filename, clean);
+    const inspect = (text) => scan(python, root, filename, name, text);
+    const changed = await inspect(header + example);
+    assert.equal(changed.kind, "findings", name);
+    const warning = changed.findings.find((finding) => finding.code === "H6");
+    assert.equal(warning?.startLine, header ? 5 : 1, name);
+    const fixed = await inspect(clean);
+    assert.equal(fixed.kind, "findings", name);
+    assert.ok(!fixed.findings.some((finding) => finding.code === "H6"), name);
+    assert.equal(await fs.readFile(filename, "utf8"), clean);
+  }
+});
+
 test("released CLI regards virtual Cursor instruction content as the active file, including unsaved edits", async (t) => {
   const root = await workspace(t);
   const relative = path.join(".cursor", "rules", "café # with % space.mdc");
