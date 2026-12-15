@@ -278,6 +278,24 @@ requires coverage in each root. Duplicate or nested roots, standard input,
 For LintLang 0.10.0, run a separate scan per workspace and name custom
 files explicitly.
 
+### Preview a single-file rewrite
+
+Run `lintlang scan AGENTS.md --fix --dry-run` to see the diff. Use
+`--fix --backup` to save the original bytes to `AGENTS.md.lintlang.bak`
+before writing. An existing backup blocks the rewrite.
+
+The supported edit replaces `Don't be verbose` with `Be concise` on the first
+body line after a file-leading `# Instructions` and optional blank lines.
+A curly apostrophe also matches. A final period is preserved. With no period,
+the next line must be blank or the file must end. Underlined Markdown
+headings stay unchanged, including headings spanning several lines.
+The preview marks an unterminated last line with
+`\ No newline at end of file`. That marker never enters the file.
+
+These continuation and heading checks and the preview marker are in the
+source checkout. The 0.10.0 release can rewrite a heading or part of a
+wrapped instruction. Inspect the preview before applying a change.
+
 ## Verdicts and exit behavior
 
 | Verdict | Meaning after selected filters and any baseline |

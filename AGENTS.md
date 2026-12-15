@@ -72,7 +72,7 @@ python -m build
 - In Markdown, O1 and O2 compare instructions across prose soft wraps and point to the first line. Keep separate directives and block boundaries intact.
 - `--format review` writes Markdown verdict and rule counts, including the number of PASS inputs with low HERM confidence when nonzero, without source text or paths to stdout. Keep diagnostic stderr separate. `--no-suggestions` omits the public example.
 - JSON output for CI via `--format json`
-- conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`; `--dry-run` previews and `--backup` saves the original bytes
+- conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`. Without a period, require a blank line or EOF next. Skip underlined Markdown headings. `--dry-run` previews and `--backup` saves the original bytes
 - preflight states: `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, or `ERROR`
 - preflight evidence uses exact code-point spans and stable `PF001`-`PF005` IDs
 - scan reports explain the HERM confidence coverage proxies separately from the structural verdict
