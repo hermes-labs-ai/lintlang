@@ -60,21 +60,32 @@ rule per line and keep sensitive wording out of workflow inputs.
         Always escalate billing disputes to support.
 ```
 
-Open the [example run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430).
-**Summary** shows counts by rule and suggested next steps without file paths
-or source excerpts. **Annotations** shows up to ten notices. One conflict
-can mark two lines. In the [review job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379844459),
-compare line 5 of [first.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
-and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/second.md?plain=1#L5).
-The workflow groups missing rules under one workflow notice because there is
-no instruction line to mark.
-
+Open **Summary** for counts by rule and suggested next steps without
+file paths or source excerpts. **Annotations** shows up to ten notices.
 The job returns `findings` (including single-file findings) and `missing`
-(distinct missing rules). The example returns 4 and 1. The
-[covered job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379843984)
-returns zero for both. Counts cover only inspected content. Findings leave
-the job green. Invalid inputs and scan failures fail the job. No Code
-Scanning upload or pull request comment is required.
+(distinct missing rules). Without `required-directives`, `missing` is zero.
+
+### What does a conflict look like?
+
+Try the two files from the [test workflow](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/.github/workflows/test-instruction-advisory.yml).
+Save [first.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
+as `AGENTS.md` and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/second.md?plain=1#L5)
+as `CLAUDE.md` in a test repository. One file says to ask before sending
+email. The other says never to ask. With the original example workflow,
+expect one O1 finding, two notices on line 5 (one per file) and zero
+missing rules.
+
+The [hosted test run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430)
+uses additional inputs. Its [review job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379844459)
+checks eight files and two required rules. It reports four findings, one
+each for O1 through O4, including one missing rule. The workflow groups
+missing rules in one notice because there is no instruction line to mark.
+The [covered job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379843984)
+checks two files that cover the required rule and returns zero for both outputs.
+
+Counts cover only inspected content. Findings leave the job green.
+Invalid inputs and scan failures fail the job. No Code Scanning upload
+or pull request comment is required.
 
 ## Share a review without the source
 
