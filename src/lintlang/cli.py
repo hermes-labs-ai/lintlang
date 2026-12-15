@@ -197,6 +197,14 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     scan_parser.add_argument(
+        "--priority-claims",
+        action="store_true",
+        help=(
+            "Report competing explicit claims to highest priority across instruction files "
+            "for the same topic or with no topic (O3, medium)"
+        ),
+    )
+    scan_parser.add_argument(
         "--repeated-directives",
         action="store_true",
         help=(
@@ -281,6 +289,8 @@ def _cmd_patterns() -> int:
     print("  Enable with 'lintlang scan --discover . --orchestration'.")
     print("  O2: Identical directives in three or more files")
     print("  Enable with 'lintlang scan --discover . --repeated-directives'.")
+    print("  O3: Competing claims to highest priority across files")
+    print("  Enable with 'lintlang scan --discover . --priority-claims'.")
     print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")
     print()
@@ -309,13 +319,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    cross_file = next((name for name, enabled in (
+        ("--orchestration", args.orchestration),
+        ("--repeated-directives", args.repeated_directives),
+        ("--priority-claims", args.priority_claims),
+    ) if enabled), None)
     if args.fix:
         if (
             len(args.files) != 1
             or args.files[0] == "-"
             or args.discover is not None
-            or args.orchestration
-            or args.repeated_directives
+            or cross_file
             or args.format != "terminal"
             or args.baseline is not None
             or args.write_baseline is not None
@@ -365,10 +379,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    if (args.orchestration or args.repeated_directives) and stdin_requests:
-        option = "--orchestration" if args.orchestration else "--repeated-directives"
+    if cross_file and stdin_requests:
         print(
-            f"Error: {option} requires on-disk input files and cannot be combined with standard input.",
+            f"Error: {cross_file} requires on-disk input files and cannot be combined with standard input.",
             file=sys.stderr,
         )
         return 2
@@ -654,11 +667,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return _baseline_failure(args, str(error))
         results = unique_results
 
-    if args.orchestration or args.repeated_directives:
+    if cross_file:
         from .orchestration import detect_cross_file_conflicts
 
         orchestration_findings, orchestration_errors = detect_cross_file_conflicts(
-            results, baseline_root=baseline_root, conflicts=args.orchestration, repetitions=args.repeated_directives,
+            results, baseline_root=baseline_root, conflicts=args.orchestration,
+            repetitions=args.repeated_directives, priorities=args.priority_claims,
         )
         for key, message in orchestration_errors:
             results[key].input_error = message

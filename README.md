@@ -93,6 +93,18 @@ Long subjects, ambiguous sentence breaks and paraphrases
 can still produce missed or extra findings. Use one list item per rule to
 make the boundary explicit.
 
+**Which file takes priority?** Two files can each claim the last word on
+sending email. Try this check in a source checkout (unavailable in 0.10.0).
+
+```bash
+uvx --isolated --from . lintlang scan --priority-claims samples/fixtures/priority-claims
+```
+
+One `O3` (MEDIUM) points to both claims. Check whether the host loads
+these files together before deciding which instruction should control.
+The example exits 0 by default and 1 with `--fail-on review`.
+See the [matching rules](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#competing-priority-claims).
+
 **Did Codex get the whole file?** A nested `AGENTS.md` can pass a scan
 and still be cut short at startup. [Check the combined size and find where
 the instructions stop](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/codex-instruction-overrides.md#when-codex-misses-the-end-of-agentsmd).

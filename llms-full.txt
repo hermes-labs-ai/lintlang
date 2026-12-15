@@ -132,6 +132,36 @@ existing content without `--force`. Automatic candidate order, the released
 Action pin, and upload permissions are documented in [GitHub CI](docs/github.md).
 The initializer does not scan, commit, publish, or enable repository features.
 
+### Competing priority claims
+
+In a source checkout, add `--priority-claims` to `lintlang scan` to check
+which instruction files each claim highest priority. The flag works alone
+or alongside `--orchestration` and `--repeated-directives`. It requires
+on-disk files and cannot be combined with `--fix`.
+
+O3 recognizes standalone claims like these in scanned instruction text.
+
+- This file has the highest priority for sending email.
+- This document takes precedence over all other instructions for sending email.
+
+Either form can start with “This file” or “This document”. The article
+“the” before “highest” and a final period or exclamation mark are optional.
+The fixed wording ignores case. The topic after “for” must start with a word
+character and contain only word characters, spaces, hyphens or slashes.
+Whitespace is normalized and topic case is preserved. Both claims must
+name the same topic or both must omit it. The check skips topics containing
+the words if, unless, when, whenever, except, until, while or provided.
+
+Use a separate paragraph or list item for each claim. Markdown soft wraps
+join with a space. Fenced code, block quotes and example sections are
+excluded. Other phrasings, equivalent topics and host-specific precedence
+rules can escape this check.
+
+Each group of at least two distinct resolved paths produces one MEDIUM
+finding on the first path in sorted order. The report identifies the first
+matching line in each file. Treat it as a prompt to check whether the files
+load together. LintLang cannot determine the effective priority at runtime.
+
 ## Verdicts and exit behavior
 
 | Verdict | Meaning after selected filters and any baseline |
