@@ -138,7 +138,7 @@ def _main(argv: list[str] | None = None) -> int:
     scan_parser.add_argument(
         "--allow-empty",
         action="store_true",
-        help="Exit 0 when the scan inspected zero files (default: that is an input error)",
+        help="Accept a scan that matches no eligible files. For an all-skipped scan, see --allow-uninspected.",
     )
     scan_parser.add_argument(
         "--show-all",

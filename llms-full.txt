@@ -5,6 +5,9 @@ instructions, tool/configuration structures, and extractable Python prompt
 patterns. It makes no model, telemetry, or network calls during a scan. Package
 installation, GitHub uploads, and host-provider activity are separate operations.
 
+Start with the [English quickstart](https://lintlang.ai/docs/quickstart.md),
+[简体中文快速上手](https://lintlang.ai/docs/zh-CN/quickstart.md) or
+[Быстрый старт на русском](https://lintlang.ai/docs/ru/quickstart.md).
 Use the [README](README.md) for onboarding, [integration guide](docs/integrations.md)
 for installation routes, and [research lineage](docs/research.md) for provenance.
 This reference describes the software contract, not a runtime-safety guarantee.
@@ -106,8 +109,8 @@ one `-`, a `-` without `--stdin-filename`, `--stdin-filename` without a `-`
 input, and `-` combined with `--discover` are all rejected with the usage-error
 exit (2). One invocation takes one unambiguous source of files.
 
-`--allow-empty` exits 0 when the scan inspected zero files; without it, that
-case is an input/coverage error (see below).
+`--allow-empty` accepts a scan that matches no eligible files. If files match
+but all are skipped, the relevant option is `--allow-uninspected`.
 
 Scan arguments are files or directories, resolved from the invocation directory.
 `--patterns`/`-p` selects H1-H7 families, not individual sub-codes such as H1.6.
@@ -134,7 +137,7 @@ The initializer does not scan, commit, publish, or enable repository features.
 | Verdict | Meaning after selected filters and any baseline |
 | --- | --- |
 | ERROR | A requested input could not be inspected |
-| SKIPPED | The file was read and holds nothing LintLang inspects. Never a PASS |
+| SKIPPED | No content was inspected in this file. Check the skip reason. |
 | FAIL | At least one HIGH or CRITICAL structural finding remains |
 | REVIEW | At least one MEDIUM finding remains and none is HIGH/CRITICAL |
 | PASS | No MEDIUM, HIGH, or CRITICAL finding remains; LOW/INFO may remain |
@@ -159,7 +162,7 @@ location/output errors are also nonzero. Invalid CLI arguments use argparse's
 nonzero usage-error exit (2). A positive `--fail-under` threshold can independently
 produce exit 1 when the HERM score is below it; baselines do not change that score.
 
-A scan that inspects zero files is an input/coverage error: it exits 1, with a
+A scan that matches no eligible files exits 1 by default, with a
 matching `ERROR` result on every output channel. JSON output is a one-entry
 array with `"verdict": "ERROR"`; SARIF carries the corresponding error tool
 result, and `executionSuccessful: false` to match the exit status.
@@ -184,12 +187,13 @@ never PASS and does not by itself change the exit status, so a wrapper may hand
 LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 (exit 1), because a scan the author believes covers a file must not look clean:
 
-- a scan in which EVERY file was SKIPPED (the same rule as a zero-file scan);
+- a scan in which every matched file was SKIPPED;
 - a named file that holds tool-like objects (a `name` with a `description`) none
   of which could be inspected as tools. The error names them by path.
 
-`--allow-uninspected` reports both as SKIPPED instead. Files met while walking a
-directory are never errors for this reason. In a multi-file terminal scan,
+`--allow-uninspected` reports both as SKIPPED instead. It does not cover an
+empty discovery result. A directory scan can skip a Python test file before
+reading it. Name the file directly to inspect it. In a multi-file terminal scan,
 SKIPPED files are listed once at the end and clean files appear only in the
 summary table. Terminal output shows five findings per finding code and counts
 the rest; `--show-all`, JSON and SARIF carry every finding.
