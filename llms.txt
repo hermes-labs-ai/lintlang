@@ -1,6 +1,6 @@
-# lintlang
+# LintLang
 
-Static linter for AI agent configs, tool descriptions, and system prompts.
+> LintLang is a local static linter from Hermes Labs for AI agent instructions, tool descriptions and system prompts.
 
 Use this repo when you need to:
 - lint agent configuration language before runtime
@@ -36,6 +36,20 @@ Do not use this repo as:
 Key success condition:
 - the same input files produce the same verdict and structural findings with no network or model calls
 - the same preflight request produces byte-stable redacted output; unavailable coverage never becomes clean
+
+## Start here
+
+- [LintLang on PyPI](https://pypi.org/project/lintlang/) lists the current package and supported Python versions.
+- [English quickstart](https://lintlang.ai/docs/quickstart.md) covers file discovery, findings and CI thresholds.
+- [简体中文快速上手](https://lintlang.ai/docs/zh-CN/quickstart.md) 介绍如何在本地检查智能体指令并解读结果。
+- [Быстрый старт на русском](https://lintlang.ai/docs/ru/quickstart.md) объясняет, как проверить инструкции локально и прочитать отчёт.
+- [Inspection coverage](https://lintlang.ai/docs/concepts.md) explains why a scan that inspects nothing returns ERROR by default and why SKIPPED never counts as PASS.
+
+## Diagnose a finding
+
+- [Compare AGENTS.md and CLAUDE.md](https://lintlang.ai/docs/instruction-conflicts.md) for direct conflicts. Two files can pass individually and still trigger O1 together.
+- [Compare ambiguous MCP tool descriptions](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#compare-the-descriptions) with the revised catalog. The original triggers H1.6 and gets REVIEW. The revision gets PASS. Replay the task separately to check which tool the agent picks.
+- [Check for a missing stop condition](https://lintlang.ai/rules/h2.md) when an agent keeps retrying. H2 checks the written instructions. A runtime limit still needs enforcement.
 
 ## Cross-file checks after lintlang-audit
 

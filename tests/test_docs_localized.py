@@ -75,3 +75,19 @@ def test_quickstart_relative_links_resolve(quickstart: Path) -> None:
 def test_quickstart_stays_short(quickstart: Path) -> None:
     lines = _text(quickstart).splitlines()
     assert len(lines) <= MAX_LINES, f"{len(lines)} lines; keep the page a landing doc"
+
+
+def test_machine_guides_link_to_the_published_quickstarts() -> None:
+    for name in ("llms.txt", "llms-full.txt"):
+        urls = set(LINK.findall(_text(REPO_ROOT / name)))
+        assert "https://lintlang.ai/docs/quickstart.md" in urls
+        for locale in LOCALES:
+            assert f"https://lintlang.ai/docs/{locale}/quickstart.md" in urls
+
+
+def test_localized_guide_links_to_its_own_versioned_example(quickstart: Path) -> None:
+    guide = _text(quickstart)
+    url = f"https://lintlang.ai/docs/{quickstart.parent.name}/quickstart"
+    assert url in LINK.findall(guide)
+    for token in ("`ERROR`", "`SKIPPED`", "`--allow-uninspected`"):
+        assert token in guide

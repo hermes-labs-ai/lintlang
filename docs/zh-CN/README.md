@@ -1,7 +1,7 @@
 # LintLang 简体中文快速上手
 
 > **English 版 [README.md](../../README.md) 是权威文档。** 本页只是精简的中文入门，若与英文内容不一致，以英文为准。检测规则和精确行为见[技术参考](../../llms-full.txt)。
-> 版本号不在本页硬编码：以 `pyproject.toml` 中的 `version` 字段和 `lintlang --version` 的输出为准（英文 README 顶部的 PyPI 徽章显示已发布版本）。
+> 版本号不在本页硬编码：请用 `lintlang --version` 查看已安装的版本。要按指定版本复现示例，请参阅[官网中文快速上手](https://lintlang.ai/docs/zh-CN/quickstart)。
 
 ## LintLang 是什么
 
@@ -66,7 +66,7 @@ uvx --isolated lintlang scan agent.yaml
 如何解读结果：
 
 - 每条结果都会说明 LintLang 实际检查了什么。
-- 没有识别到任何面向智能体的结构的内容，会报告为 `SKIPPED`，绝不会报告为 `PASS`。
+- 单个文件中没有可检查的内容时，结果可能是 `SKIPPED`。如果本次扫描没有检查到任何内容，默认结果是 `ERROR`。只有在允许输入中没有可检查内容时，才应使用 `--allow-uninspected`，此时结果为 `SKIPPED`。
 - 工具之间的比较只发生在同一个被解析的输入内；扫描目录时，不会把不同文件里的工具合并到同一个选择命名空间。
 - 默认情况下，发现项仅供参考；输入错误仍会使命令以非零状态退出。
 - 扫描干净只表示：所选的静态检查在被识别的内容中没有发现所覆盖的缺陷。

@@ -149,7 +149,11 @@ LintLang catches problems like:
 - **Context and message errors** — stale project references, unbounded persistence, malformed roles, and broken tool-message sequences.
 - **Embedded agent logic** — supported Python prompts, literal tool definitions, and selected pipeline thresholds.
 
-Each result says what LintLang inspected. Content with no recognized agent-facing structures is reported as `SKIPPED`, never `PASS`. Tool comparisons are within one parsed input; a directory scan does not combine tools from separate files into one selection namespace.
+Each result says what LintLang inspected. A file with no recognized agent content can appear as `SKIPPED` alongside an inspected file.
+If the entire scan inspects nothing, it returns `ERROR` by default.
+Use `--allow-uninspected` only when you expect this case and can accept `SKIPPED`.
+
+Tool comparisons stay within one parsed input. A directory scan compares tools in each file separately.
 
 For exact extraction rules and detector behavior, see the [technical reference](https://lintlang.ai/llms-full.txt).
 
