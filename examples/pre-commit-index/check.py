@@ -32,7 +32,7 @@ def check_example(root: Path) -> None:
 
     def run_hook(*args: str, conflict: bool = False) -> None:
         result = subprocess.run(
-            ["pre-commit", "run", "lintlang-index", *args], cwd=root, env=env,
+            ["pre-commit", "run", "lintlang-index", "--verbose", *args], cwd=root, env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
         print(result.stdout.decode("utf-8", errors="replace"), end="", flush=True)
