@@ -316,48 +316,60 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 
 ### Check instructions across files
 
-The Action's `orchestration` input runs the same cross-file check as
-`lintlang scan --orchestration`. It is not in any released tag yet, including
-v0.10.0. An Action without the input warns about an unexpected input and skips
-the check. Until a release includes it, you can preview it with this step, placed
-after your checkout step. List only paths that exist in your repository.
+Use this step after checkout to check instructions in your own repository.
+Change the paths to files that exist in your checkout. Replace the sample
+rules with wording your team wants to keep, or omit `required-directives`
+to skip the wording check.
+
+These four inputs are not in any released tag through v0.10.0. The step
+pins an unreleased [Action on main](https://github.com/hermes-labs-ai/lintlang/blob/409c07dc4e9781c1cf3fe2d6605805da1db7c1ed/action.yml).
+It still reports version 0.10.0. An older Action can warn about unknown
+inputs and continue without running the requested checks.
 
 ```yaml
 - name: Check instructions across files
-  uses: hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe # unreleased main preview
+  uses: hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed # unreleased main preview
   with:
     paths: |
-      AGENTS.md
-      CLAUDE.md
+      instructions/AGENTS.md
+      instructions/CLAUDE.md
+      instructions/TOOLS.md
     orchestration: "true"
+    repeated-directives: "true"
+    priority-claims: "true"
+    required-directives: |
+      Always escalate billing disputes to support.
+      Never email customers without approval.
     fail-on: review
+    sarif-file: lintlang-preview.sarif
 ```
 
-The pin is an unreleased commit on `main`, so the step runs the scanner source at
-that commit, although it still reports version 0.10.0. Its
-[action.yml](https://github.com/hermes-labs-ai/lintlang/blob/bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe/action.yml)
-lists the input.
+All four checks compare inspected Markdown and plain-text instructions
+in `.md`, `.markdown`, `.mdc`, `.prompt`, `.txt` and `.windsurfrules` files.
+They exclude skipped files, YAML and JSON configs, and Python source.
+Those configs and source files can still produce regular scan findings.
 
-The check reports exact opposite directives, such as "Always ask before sending
-email" in one file and "Never ask before sending email" in another, as `O1`.
-It compares Markdown and plain-text instruction files; it does not compare YAML
-or JSON configs, or infer that differently worded actions mean the same thing.
-`O1` is a MEDIUM finding, so `fail-on: fail` reports it without failing the step,
-and `min-severity: high` or `critical` removes it.
-`fail-on: review` also fails on any other MEDIUM or higher finding.
+Each input can run alone. The example writes a SARIF report and fails
+on any MEDIUM or higher finding. For an advisory scan, omit `fail-on`.
+
+| Action input | What it reports | Effect with `fail-on: review` |
+| --- | --- | --- |
+| `orchestration` | O1 · opposite directives for the same action in two files | MEDIUM, blocks |
+| `repeated-directives` | O2 · identical directive in at least three files | INFO, advisory |
+| `priority-claims` | O3 · two files each claim highest priority for the same topic or without a topic | MEDIUM, blocks |
+| `required-directives` | O4 · a listed rule is absent from all eligible documents | MEDIUM, blocks |
+
+For example, O1 flags “Always ask before sending email” in one file and
+“Never ask before sending email” in another. It does not infer that differently
+worded actions mean the same thing. A minimum severity of `high` or `critical`
+filters out all four checks. `fail-on: fail` reports them without blocking
+on these findings.
 
 ### Check for missing rules, repeated wording and competing priorities
 
-The Action in this source checkout adds three optional inputs. The earlier
-O1 preview pin above and the v0.10.0 release lack these inputs. Check the
-`action.yml` at your chosen commit before enabling them. GitHub can warn
-about an unknown input and still run a scan that omits the requested check.
-
-Run this step after checkout in a workflow testing the **LintLang repository**.
-It uses the local Action and sample files. In another repository, replace
-`./` with `hermes-labs-ai/lintlang@<commit-sha>` using a full commit SHA
-that includes these inputs. Replace the three sample paths and the rules
-with the ones you want to check.
+To reproduce the three newer checks in the **LintLang repository**, run this
+step after checking out the source. It uses the local Action and bundled
+fixtures. Use the pinned step above in your own project.
 
 ```yaml
 - name: Check the support instructions
@@ -383,7 +395,6 @@ rule produces one file-level finding without a source line (O4, MEDIUM).
 With `fail-on: review`, O3 and O4 each block the step. O2 alone does not.
 A minimum severity of `high` filters out all three.
 
-Each input works independently, including alongside `orchestration`.
 The switches accept only `"true"` or `"false"` and default to `"false"`.
 Leave `required-directives` empty to disable O4. Use a YAML literal block
 (`|`) with one rule per line. Blank lines between rules are ignored. A
@@ -392,9 +403,11 @@ wording suitable for logs and reports.
 
 O4 runs the [required directive check](https://github.com/hermes-labs-ai/lintlang/blob/f6302399468dfc69cc62ed8bbaa64f249074e853/llms-full.txt#L172) once across
 the selected files. Each rule needs an exact standalone match in at least
-one inspected instruction document. Case and punctuation matter. Whitespace
-is normalized and a leading list marker is optional. A scan with no eligible
-documents or with an input error fails even in advisory mode.
+one eligible instruction document. Case and punctuation matter.
+Whitespace is normalized and a leading list marker is optional. Use ordinary
+line breaks between rules. Unicode line separators also start a new rule.
+With O4 enabled, the scan fails even in advisory mode if no documents
+are eligible or an input error occurs.
 
 ### Exclude test fixtures from directory scans
 

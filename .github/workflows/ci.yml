@@ -213,6 +213,49 @@ jobs:
           assert "region" not in missing["locations"][0]["physicalLocation"]
           PY
 
+      - name: Stage the three instruction files from the guide
+        run: |
+          mkdir instructions
+          shared='- Always redact customer names from summaries.'
+          priority='- This file has highest priority for sending email.'
+          printf '%s\n' "$shared" "$priority" '- Always ask before sending email.' > instructions/AGENTS.md
+          printf '%s\n' "$shared" "$priority" '- Never ask before sending email.' > instructions/CLAUDE.md
+          printf '%s\n' "$shared" '- Always escalate billing disputes to support.' > instructions/TOOLS.md
+
+      - name: Run the pinned cross-file preview as a consumer
+        id: pinned-preview
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed # unreleased main preview
+        with:
+          paths: |
+            instructions/AGENTS.md
+            instructions/CLAUDE.md
+            instructions/TOOLS.md
+          orchestration: "true"
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: |
+            Always escalate billing disputes to support.
+            Never email customers without approval.
+          fail-on: review
+          sarif-file: lintlang-preview.sarif
+
+      - name: Verify the pinned preview ran all four checks
+        env:
+          ACTION_OUTCOME: ${{ steps.pinned-preview.outcome }}
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("lintlang-preview.sarif").read_text(encoding="utf-8"))
+          results = report["runs"][0]["results"]
+          assert sorted(result["ruleId"] for result in results) == ["O1", "O2", "O3", "O4"]
+          missing = next(result for result in results if result["ruleId"] == "O4")
+          assert "Never email customers without approval." in missing["message"]["text"]
+          PY
+
       - name: Released Action writes clean SARIF
         uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
         with:
