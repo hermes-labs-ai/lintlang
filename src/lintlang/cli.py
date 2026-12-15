@@ -34,6 +34,13 @@ _UNENCODABLE_PATH = re.compile(r"[\ud800-\udfff]")
 _PATH_ERROR = "Scan output error: source paths must be UTF-8 encodable."
 
 
+def _required_directive(value: str) -> str:
+    normalized = " ".join(value.split())
+    if not normalized or value.splitlines() != [value] or not normalized.isprintable():
+        raise argparse.ArgumentTypeError("expected a nonempty single line of directive text")
+    return normalized
+
+
 def _quality_threshold(value: str) -> float:
     """Parse the legacy quality gate without accepting unusable thresholds."""
     message = "must be a finite number between 0 and 100 (inclusive)"
@@ -197,6 +204,17 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     scan_parser.add_argument(
+        "--require-directive",
+        action="append",
+        type=_required_directive,
+        metavar="TEXT",
+        default=[],
+        help=(
+            "Require this standalone text in at least one scanned instruction document "
+            "(O4, medium). Repeat for each rule. Case and punctuation matter, whitespace is normalized"
+        ),
+    )
+    scan_parser.add_argument(
         "--priority-claims",
         action="store_true",
         help=(
@@ -291,6 +309,8 @@ def _cmd_patterns() -> int:
     print("  Enable with 'lintlang scan --discover . --repeated-directives'.")
     print("  O3: Competing claims to highest priority across files")
     print("  Enable with 'lintlang scan --discover . --priority-claims'.")
+    print("  O4: Required directive missing from all scanned instruction documents")
+    print("  Use --require-directive TEXT once per required rule.")
     print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")
     print()
@@ -323,6 +343,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         ("--orchestration", args.orchestration),
         ("--repeated-directives", args.repeated_directives),
         ("--priority-claims", args.priority_claims),
+        ("--require-directive", args.require_directive),
     ) if enabled), None)
     if args.fix:
         if (
@@ -668,11 +689,23 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         results = unique_results
 
     if cross_file:
-        from .orchestration import detect_cross_file_conflicts
+        from .orchestration import detect_cross_file_conflicts, is_instruction_document
+
+        if (
+            args.require_directive
+            and not any(is_instruction_document(r) for r in results.values())
+            and not any(r.input_error is not None for r in results.values())
+        ):
+            return _empty_scan_failure(
+                args, " ".join(inputs) if inputs else str(args.discover),
+                "--require-directive needs at least one inspected instruction document. "
+                "Pass an on-disk Markdown or prompt file.",
+            )
 
         orchestration_findings, orchestration_errors = detect_cross_file_conflicts(
             results, baseline_root=baseline_root, conflicts=args.orchestration,
             repetitions=args.repeated_directives, priorities=args.priority_claims,
+            required=args.require_directive,
         )
         for key, message in orchestration_errors:
             results[key].input_error = message
@@ -977,7 +1010,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        if args.fail_on:
+        # Required text cannot be checked across an incomplete set.
+        if args.fail_on or args.require_directive:
             return 1
         if all(
             result.input_error is not None or result.skipped is not None for result in results.values()

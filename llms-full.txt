@@ -169,6 +169,39 @@ finding on the first path in sorted order. The report identifies the first
 matching line in each file. Treat it as a prompt to check whether the files
 load together. LintLang cannot determine the effective priority at runtime.
 
+### Required directives
+
+Use `--require-directive` once for each rule you want to keep across a set
+of instruction files. Try this from a source checkout.
+
+```bash
+uvx --isolated --from . lintlang scan --fail-on review \
+  --require-directive 'Always escalate billing disputes to support.' \
+  samples/fixtures/required-directives/SOUL.md samples/fixtures/required-directives/TOOLS.md
+```
+
+The command exits 0 because TOOLS.md contains the rule. Remove the TOOLS.md
+argument and it exits 1. Pass both paths explicitly because discovery skips
+these two names. For a repository with recognized files such as AGENTS.md
+and CLAUDE.md, use `--discover .` with your own rules. For example, add
+`--require-directive 'Never email customers without approval.'` to check a
+second rule. Use only text suitable for command history and scan reports.
+
+O4 compares each required line with standalone instructions. Case and
+punctuation matter. Whitespace runs collapse to one space. Omit list markers
+from the argument. Markdown soft wraps can continue a statement. Headings,
+fenced examples, quoted blocks and lines containing backticks do not count.
+A paraphrase still needs review. This checks for wording only. It cannot tell
+whether an agent loads a file or follows the rule.
+
+Each distinct missing rule produces one MEDIUM finding on the first eligible
+path in sorted order. The path anchors the report. No source line is assigned
+to an absent rule. The check needs at least one inspected on-disk instruction
+document, even with `--allow-empty` or `--allow-uninspected`. It cannot run on
+standard input or with `--fix`. An input error makes this check exit 1, even
+during discovery. GitLab Code Quality omits findings without a line and exits
+1. Use JSON or SARIF to keep the file-level finding.
+
 ## Verdicts and exit behavior
 
 | Verdict | Meaning after selected filters and any baseline |

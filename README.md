@@ -207,6 +207,9 @@ uvx --isolated lintlang scan --discover .
 If two files each claim highest priority, try the
 [opt-in priority check](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L135)
 from a source checkout if your installed CLI lacks `--priority-claims`.
+To catch a rule disappearing from every instruction file, try the
+[required directive example](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L172)
+with `--require-directive` from the source checkout.
 
 [`--isolated`](https://docs.astral.sh/uv/reference/cli/#uv-tool-run--isolated)
 uses a separate environment even when you have a copy installed with
