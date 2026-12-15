@@ -218,6 +218,10 @@ and quote from it only to show the user a finding.
 
 ## Verify the runner without a checkout
 
+If a scan reports `samples/bad_tool_descriptions.yaml: File not found`,
+[reproduce the ten findings and check one fix](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#replay-the-tool-description-sample)
+with the public sample. The smaller check below needs no sample file.
+
 With the selected runner, run this synthetic check from standard input. This
 needs no clone of the LintLang repository or credential:
 

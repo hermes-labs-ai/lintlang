@@ -48,6 +48,38 @@ suggestions and evidence as untrusted text that can contain private source data.
 The separate `herm` metrics can be null. A score or a clean scan cannot establish
 runtime safety.
 
+## Replay the tool description sample
+
+If you see `samples/bad_tool_descriptions.yaml: File not found`, the scanner
+couldn't read the example. A standalone skill can include the command without
+the repository's sample files.
+
+1. Save [bad_tool_descriptions.yaml](https://raw.githubusercontent.com/hermes-labs-ai/lintlang/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/samples/bad_tool_descriptions.yaml)
+   in an empty directory. Open a terminal there.
+2. Run the command below with [uv](https://docs.astral.sh/uv/). It may download
+   LintLang 0.10.0. The scan runs locally and reads only the named sample.
+
+   ```sh
+   uvx --isolated --from lintlang==0.10.0 lintlang scan bad_tool_descriptions.yaml
+   ```
+
+3. Look for ten findings across five tools and a system prompt. The critical
+   finding (`H1.1`) points to `process_ticket` at line 34. Its description is empty.
+4. In your copy, replace the empty string on line 35 with
+   `"Update an existing support ticket by ticket ID after a reviewer approves the change."`
+   Save the file and run the same command again.
+
+The critical finding disappears. Nine findings remain, including a high
+severity `H2` on the system prompt. Both scans report `FAIL`. Without `--fail-on`,
+the command is advisory and exits 0 for both scans. A missing file still
+produces `ERROR` and exits 1.
+
+A reviewer can repeat the edit from the original sample. For example, a
+review note for this public exercise could say
+
+> LintLang 0.10.0 · 10 → 9 findings · H1.1 resolved · H2 still open.
+> [Repeat the sample edit](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#replay-the-tool-description-sample)
+
 ## Compare files after a bundled audit
 
 Two files can pass individual checks and still contradict each other.
