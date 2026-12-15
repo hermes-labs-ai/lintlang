@@ -521,6 +521,37 @@ Repeat `--path` for each directory. Omit both `--also-discover` options
 to use default discovery. Add `--advisory` for a read-only pull request
 workflow without the finding threshold or SARIF upload.
 
+### Check each installed copy of a skill
+
+A release can copy the same mistake into every bundle. LintLang ships its
+[portable skill](../skills/lintlang/SKILL.md) in three locations. The
+[sync tests](../tests/test_systemic_automation.py) check that the copies
+match and that each still contains two rules about handling private text.
+
+Run this from the LintLang checkout with the CLI installed from source.
+The v0.10.0 CLI lacks `--independent-roots` and `--require-directive`.
+
+```bash
+lintlang scan --independent-roots \
+  skills/lintlang .agents/skills/lintlang integrations/deepseek-harness/skills/lintlang \
+  --repeated-directives \
+  --require-directive 'Keep private prompt text out of command arguments, shell history, and persistent files.' \
+  --require-directive 'Keep all links and free text from the scan out of the draft.' \
+  --fail-on review --format json
+```
+
+Expect three `PASS` results and exit 0. Each directory has one `SKILL.md`.
+In a temporary checkout, remove the second rule from just one copy and
+rerun. Only that file gets an O4 finding and the command exits 1. Putting
+the rule in a [fenced example](../samples/fixtures/required-directives/SOUL.md)
+still leaves it missing. Remove the rule from all three and each gets an
+O4, even though the files match again.
+
+Use a separate root for each bundle your agents load independently.
+Pooling copies can flag intentional repetition (O2) and let a rule in one
+bundle cover a gap in another. Within one root, any inspected instruction
+document can supply the wording. The check covers wording only.
+
 ### Check instructions across files
 
 For a read-only job with line notices and a summary,

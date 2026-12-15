@@ -115,12 +115,12 @@ def _break_start(line: str) -> int:
     return len(line) + 1
 
 
-def _opens_fence(line: str) -> str:
+def _opens_fence(line: str, *, markdown: bool = True) -> str:
     match = _FENCE.match(line)
     if match is None:
         return ""
     # Backticks in the info string make this an inline span.
-    if match.group(1).startswith("`") and "`" in line[match.end():]:
+    if markdown and match.group(1).startswith("`") and "`" in line[match.end():]:
         return ""
     return match.group(1)
 
@@ -404,6 +404,9 @@ class _Quote:
             # cannot inherit an earlier paragraph's example formatting.
             self.layout = False
             return
+        self.fence = _opens_fence(body)
+        if self.fence:
+            return
         if examples and self.last_quote < 0:
             # A layout wrapper contains live prompts but its text cannot
             # lazily extend an HTML block past the end of a list item.
@@ -423,14 +426,12 @@ class _Quote:
             return
         if not was_paragraph and _LINK_DEFINITION.match(body):
             return
-        self.fence = _opens_fence(body)
-        self.paragraph = not self.fence and not self.layout
+        self.paragraph = not self.layout
 
 
 def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str | None]]:
     """Yield eligible physical lines. None invalidates a partially read directive."""
-    fence_char: str | None = None
-    fence_width = 0
+    fence = ""
     list_indent = 0
     containers: list[int] = []
     example_indent = 0
@@ -468,7 +469,7 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 if example_indent > list_indent:
                     example_indent = 0
                 lazy = paragraph
-                fence_char = None
+                fence = ""
                 html_end = None
                 # Inline comments follow lazy paragraph continuations.
                 # Block comments and new sibling items terminate at the outdent.
@@ -484,7 +485,7 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 # and list markers, until the block or its owner ends.
                 html_end, in_comment = _consume_prompt_html(block[list_indent:], html_end, in_comment)
                 continue
-            if fence_char is None and not in_comment:
+            if not fence and not in_comment:
                 thematic = _break_start(block)
                 while list_indent < thematic and (item := _LIST_ITEM.match(block, list_indent)):
                     if was_paragraph and not lazy and not _interrupts_paragraph(item):
@@ -519,11 +520,16 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                     html_end, in_comment = _consume_prompt_html(body, end, False)
                     continue
             line = block[list_indent:]
-        if fence_char is not None:
+        if fence:
             close = _FENCE_CLOSE.match(line)
-            if close is not None and close.group(1)[0] == fence_char and len(close.group(1)) >= fence_width:
-                fence_char = None
+            if close and close.group(1).startswith(fence):
+                fence = ""
             continue
+        # Fence metadata is literal, including any HTML comment markers.
+        if not in_comment:
+            fence = _opens_fence(line, markdown=markdown)
+            if fence:
+                continue
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
         if had_comment:
@@ -535,14 +541,10 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 and (was_paragraph or bool(visible.strip()))
             )
             continue
-        fence = _FENCE.match(visible)
-        if fence is not None:
-            if markdown and not _opens_fence(visible):
-                yield index, None
-                paragraph = True
-                continue
-            fence_char = fence.group(1)[0]
-            fence_width = len(fence.group(1))
+        if markdown and _FENCE.match(visible):
+            # A backtick in the info string made this an inline span.
+            yield index, None
+            paragraph = True
             continue
         if visible.startswith(("    ", "\t")):
             paragraph = markdown and was_paragraph and bool(visible.strip())
