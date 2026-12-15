@@ -116,3 +116,54 @@ def test_installed_skill_example_matches_the_retry_fixture(capsys):
     assert not report["not_inspected"]
     assert f"1 {report['verdict']} · {finding['code']} {finding['severity']} × 1" in note
     assert LINK in note and LINK in run(capsys, RETRY)[0]
+
+
+def test_low_confidence_is_a_subset_of_pass_only(tmp_path, capsys):
+    paths = []
+    for name, text in (
+        ("low.md", "PRIVATE Réessayez jusqu’à réussite."),
+        ("high.md", "You are a translator. Translate the user message."),
+        ("medium.md", "You are a translator."),
+        ("fail.md", "Retry until success."),
+        ("skip.yaml", "settings: {}"),
+    ):
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        paths.append(path)
+    missing = tmp_path / "PRIVATE-missing.md"
+    note, _ = run(capsys, *paths, missing, status=1)
+    assert "**PASS** 3" in note and "Incomplete coverage" in note
+    assert "Low HERM confidence among PASS inputs: **1 of 3**" in note
+    assert "Réessayez" not in note and note.count("https://") == 1 and LINK in note
+    assert "Low HERM confidence" not in run(capsys, *paths[1:], missing, status=1)[0]
+    assert "Low HERM confidence" not in run(capsys, *paths[3:], missing, status=1)[0]
+    single, _ = run(capsys, paths[0], "--fail-on", "review", "--no-suggestions")
+    assert "**1 of 1**" in single and "https://" not in single
+    assert "Incomplete coverage" not in single
+
+
+def test_documented_language_comparison(tmp_path, capsys, monkeypatch):
+    import json
+
+    guide = (ROOT / "docs/github.md").read_text(encoding="utf-8")
+    section = guide.split("## Check a PASS across languages", 1)[1].split("\n## ", 1)[0]
+    examples = [line.split("'")[1] for line in section.splitlines() if line.startswith("  '")]
+    assert len(examples) == 4
+    paths = []
+    table = [row.split("|") for row in section.splitlines() if row.startswith(("| English,", "| French,"))]
+    assert len(table) == len(examples)
+    for index, text in enumerate(examples):
+        monkeypatch.setattr("sys.stdin", io.StringIO(text + "\n"))
+        assert main(["scan", "--format", "json", "--stdin-filename", "AGENTS.md", "-"]) == 0
+        [report] = json.loads(capsys.readouterr().out)
+        codes = [finding["code"] for finding in report["structural_findings"]]
+        verdict = report["verdict"] + (" (" + ", ".join(codes) + ")" if codes else "")
+        assert table[index][3].strip() == verdict
+        assert table[index][4].strip() == f"{report['herm']['coverage']:.0%}"
+        path = tmp_path / f"PRIVATE-{index}.md"
+        path.write_text(text + "\n", encoding="utf-8")
+        paths.append(path)
+    note, _ = run(capsys, *paths)
+    assert "**2 of 3**" in note and "**2 of 3**" in section
+    assert "**FAIL** 1" in note and "H2 · Missing constraints" in note
+    assert all(word not in note for word in ("traducteur", "translator", "utilisateur"))
