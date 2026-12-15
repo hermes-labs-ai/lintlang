@@ -435,6 +435,46 @@ the same baseline and gate across all inputs and produces one report.
 lower-severity findings while still failing only on HIGH or CRITICAL with
 `fail-on: fail`. A missing input fails even in advisory mode.
 
+### Check independent workspaces
+
+When different agents load separate instructions, use `workspace-roots`
+in the [source Action](../action.yml). This preview requires a checkout of
+the current LintLang source. The released v0.10.0 Action and the earlier
+cross-file preview lack this input. The [CI example](../.github/workflows/ci.yml)
+runs the following step inside the LintLang repository.
+
+```yaml
+- name: Check independent workspaces for missing rules
+  uses: ./
+  with:
+    workspace-roots: |
+      samples/fixtures/independent-roots/parcels
+      samples/fixtures/independent-roots/letters
+    also-discover: |
+      SOUL.md
+      TOOLS.md
+    orchestration: "true"
+    required-directives: Always report delivery errors to support.
+    fail-on: review
+    sarif-file: lintlang-workspaces.sarif
+```
+
+Expect one missing rule (O4) in `letters`. Only `parcels` covers the rule.
+The opposing confirmation policies apply to different agents, so no O1
+appears. The step fails on review and still writes the SARIF report.
+Omit `fail-on` for advisory findings. A missing or empty root fails either way.
+
+Choose exactly one of `path`, `paths` or `workspace-roots`. Use `paths` when
+the files belong together. Use `workspace-roots` to run discovery and each
+enabled cross-file check separately per directory. List distinct directories
+that do not overlap, one per line. Each root uses its own `.lintlangignore`
+and applies `exclude` relative to that root.
+
+Only `workspace-roots` accepts `also-discover`. It adds exact, case-sensitive
+text filenames to normal discovery, one name per line. A name can match
+zero files. Use `required-directives` to check wording in every workspace.
+Choose a separate SARIF filename such as `lintlang-workspaces.sarif`.
+
 ### Check instructions across files
 
 For a read-only job with line notices and a summary,

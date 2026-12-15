@@ -213,6 +213,41 @@ jobs:
           assert "region" not in missing["locations"][0]["physicalLocation"]
           PY
 
+      - name: Check independent workspaces for missing rules
+        id: workspace-scan
+        continue-on-error: true
+        uses: ./
+        with:
+          workspace-roots: |
+            samples/fixtures/independent-roots/parcels
+            samples/fixtures/independent-roots/letters
+          also-discover: |
+            SOUL.md
+            TOOLS.md
+          orchestration: "true"
+          required-directives: Always report delivery errors to support.
+          fail-on: review
+          sarif-file: lintlang-workspaces.sarif
+
+      - name: Verify only the letters workspace lacks the rule
+        env:
+          ACTION_OUTCOME: ${{ steps.workspace-scan.outcome }}
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          run, = json.loads(Path("lintlang-workspaces.sarif").read_text(encoding="utf-8"))["runs"]
+          assert run["invocations"][0]["executionSuccessful"] is True
+          missing, = run["results"]
+          assert missing["ruleId"] == "O4"
+          location, = missing["locations"]
+          target = location["physicalLocation"]
+          assert target["artifactLocation"]["uri"] == "samples/fixtures/independent-roots/letters/SOUL.md"
+          assert "region" not in target
+          PY
+
       - name: Stage the three instruction files from the guide
         run: |
           mkdir instructions
