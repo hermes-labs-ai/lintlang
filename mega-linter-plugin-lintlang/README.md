@@ -10,6 +10,21 @@ For a local scan without Docker, [run the native beta with SARIF](#run-without-d
 On GitHub Actions, [try one advisory check on a pull request](../docs/github.md#try-one-advisory-check)
 to review findings for one tracked instruction file before enabling enforcement.
 
+## Reproduce a retry finding before changing CI
+
+Open the [sample SKILL.md](https://lintlang.ai/playground?mode=skill#github=hermes-labs-ai/lintlang/blob/6f72b73f07ec617feb04a0e119da6309dec19951/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md).
+Choose **Load file** to fetch the public example from GitHub, then **Run scan**.
+The browser checks the text without running the skill. Expect FAIL with H2 on
+line 12. To show a teammate the finding, use **Copy summary** and review the
+Markdown before sharing it.
+
+Replace `Retry until success.` on line 12 with the following instruction.
+
+> Retry at most three times. Stop after three failed attempts and return the error.
+
+Run the scan again. Expect PASS. This checks the wording. To verify behavior,
+make a test service fail on every call and count the attempts.
+
 ## Configure
 
 Use a multi-linter Docker image. Standalone single-linter images skip plugins.

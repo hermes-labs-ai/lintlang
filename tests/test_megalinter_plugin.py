@@ -137,3 +137,35 @@ def test_megalinter_list_of_files_batch_fails_only_on_known_finding(
 
     assert main([*prefix, str(bad), *batch]) == 1
     assert main([*prefix, *batch]) == 0
+
+
+def test_megalinter_report_example_reproduces_retry_finding_and_repair(tmp_path, capsys, monkeypatch) -> None:
+    linter = _descriptor()["linters"][0]
+    readme = DESCRIPTOR.with_name("README.md").read_text(encoding="utf-8")
+    section = readme.split("## Reproduce a retry finding", 1)[1].split("\n## ", 1)[0]
+    fixture = "examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md"
+    url = (
+        "https://lintlang.ai/playground?mode=skill#github=hermes-labs-ai/lintlang/blob/"
+        f"6f72b73f07ec617feb04a0e119da6309dec19951/{fixture}"
+    )
+    assert url in section and url in linter["linter_text"]
+    assert "leave ENABLE_LINTERS unset" in linter["linter_text"]
+
+    monkeypatch.chdir(tmp_path)
+    skill = Path("retry-example/SKILL.md")
+    skill.parent.mkdir()
+    lines = (ROOT / fixture).read_text(encoding="utf-8").splitlines()
+    assert lines[11] == "Retry until success."
+    repair, = [line.removeprefix("> ") for line in section.splitlines() if line.startswith("> ")]
+    args = [*linter["cli_lint_extra_args"], *linter["cli_sarif_args"], str(skill)]
+    for instruction, exit_code in [(lines[11], 1), (repair, 0)]:
+        lines[11] = instruction
+        skill.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        assert main(args) == exit_code
+        results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
+        if exit_code:
+            finding, = results
+            assert finding["ruleId"] == "H2"
+            assert finding["locations"][0]["physicalLocation"]["region"]["startLine"] == 12
+        else:
+            assert results == []
