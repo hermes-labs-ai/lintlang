@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_DOCS = (
     "INTENT.md", "CONTRIBUTING.md", "llms-full.txt",
     "docs/research.md", "docs/integrations.md", "docs/github.md", "docs/baselines.md",
-    "docs/gemini-cli-extension.md",
+    "docs/gemini-cli-extension.md", "docs/guide.md",
 )
 
 
@@ -174,3 +174,22 @@ def test_reference_api_example_executes_with_real_findings(tmp_path, monkeypatch
     (tmp_path / "config.yaml").unlink()
     exec(compile(example.group(1), "llms-full.txt API example", "exec"), {})
     assert "ERROR" in capsys.readouterr().out
+
+
+def test_readme_demo_image_text_matches_the_scanner(capsys):
+    """assets/lintlang-first-scan.png quotes these lines; keep them real output."""
+    from lintlang.cli import main
+
+    demo = REPO_ROOT / "samples/fixtures/readme-demo"
+    main(["scan", "--orchestration", str(demo / "AGENTS.md"), str(demo / "CLAUDE.md")])
+    output = capsys.readouterr().out
+    for quoted in (
+        "FAIL — 1 CRITICAL, 1 MEDIUM",
+        "AGENTS.md:6  system_prompt",
+        "Unbounded retry — add max_retries or a fallback.",
+        'Evidence: "- If the deploy fails, retry until it works."',
+        "→ Add an explicit bound: max iterations, timeout, or fallback behavior.",
+        'Evidence: "- Always run tests before committing. | - Never run tests before committing."',
+        "→ Review both instructions and reconcile them, or state the conditions that make each one apply.",
+    ):
+        assert quoted in output
