@@ -311,6 +311,7 @@ The Action pin in a generated workflow depends on which LintLang you run.
 | Published 0.10.0 CLI | v0.9.1 |
 | Initializer in the current source on `main` by default | v0.10.0 |
 | Current source with `--cross-file-preview` | [Unreleased cross-file preview](#check-instructions-across-files) |
+| Current source with `--cross-file-preview --independent-roots` | [Unreleased workspace preview](#check-independent-workspaces) |
 | Maintained [code-scanning example](../examples/github-code-scanning.yml) | v0.10.0 |
 
 If your generated workflow pins v0.9.1, keep your input path and replace only the
@@ -439,7 +440,8 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 
 Use this step after checkout when each agent loads its own instructions.
 It pins an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/afc0c583be2e8c4eb980a549b9c1d284e9f12693/action.yml).
-The v0.10.0 release and the earlier cross-file preview lack these inputs.
+The v0.10.0 release and the earlier cross-file preview lack
+`workspace-roots` and `also-discover`.
 Replace the two [sample directories](../samples/fixtures/independent-roots)
 and the rule with your own. The [CI job](../.github/workflows/ci.yml)
 checks this example against both the pinned Action and the current source.
