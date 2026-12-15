@@ -212,6 +212,8 @@ To catch a rule disappearing from every instruction file, try the
 with `--require-directive` from the source checkout.
 The [GitHub Action guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-instructions-across-files)
 includes a pinned preview step for running all four checks in your repository.
+In a current source checkout, repeat `--path` to
+[generate one workflow for multiple files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#generate-a-workflow-for-several-paths).
 
 [`--isolated`](https://docs.astral.sh/uv/reference/cli/#uv-tool-run--isolated)
 uses a separate environment even when you have a copy installed with
