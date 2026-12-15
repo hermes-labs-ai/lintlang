@@ -813,7 +813,7 @@ def detect_cross_file_conflicts(
     # An ambiguous tail cannot corroborate another ambiguous tail. Require
     # an independently recognized counterpart and prefer it within a file.
     directives.extend(alternatives)
-    findings = _conflicts(directives) if conflicts else []
+    findings = _conflicts(directives, results, canonical) if conflicts else []
     if repetitions:
         findings.extend(_repetitions(directives, results, canonical))
     return findings, errors
@@ -880,7 +880,20 @@ def _repetitions(
     return findings
 
 
-def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
+@dataclass(kw_only=True)
+class _Conflict(Finding):
+    # The native O1 location already includes both lines. CI needs the actual
+    # input key, even when the baseline uses repository-relative display paths.
+    peer: tuple[str, int]
+
+    @property
+    def ci_locations(self) -> tuple[tuple[str, int], ...]:
+        return (self.peer,)
+
+
+def _conflicts(
+    directives: list[_Directive], results: Mapping[str, ScanResult], canonical: Mapping[str, str],
+) -> list[tuple[str, Finding]]:
     grouped: dict[str, dict[bool, list[_Directive]]] = {}
     seen_directives: set[tuple[str, str, bool]] = set()
     for directive in directives:
@@ -901,14 +914,17 @@ def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
             for prohibition in primary_negative if affirmative.alternative else negative:
                 if affirmative.source_path == prohibition.source_path:
                     continue
+                # Mixed absolute and relative arguments or symlinks must not
+                # swap the primary artifact and change the GitLab fingerprint.
                 first, second = sorted(
                     (affirmative, prohibition),
-                    key=lambda item: (item.source_path, item.line),
+                    key=lambda item: canonical[item.source_key],
                 )
                 findings.append(
                     (
                         first.source_key,
-                        Finding(
+                        _Conflict(
+                            peer=(Path(results[second.source_key].file).as_posix(), second.line),
                             pattern_id="O1",
                             pattern_name="Cross-file Instruction Conflict",
                             severity=Severity.MEDIUM,
