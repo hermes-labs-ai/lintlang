@@ -115,12 +115,12 @@ def _break_start(line: str) -> int:
     return len(line) + 1
 
 
-def _opens_fence(line: str) -> str:
+def _opens_fence(line: str, *, markdown: bool = True) -> str:
     match = _FENCE.match(line)
     if match is None:
         return ""
     # Backticks in the info string make this an inline span.
-    if match.group(1).startswith("`") and "`" in line[match.end():]:
+    if markdown and match.group(1).startswith("`") and "`" in line[match.end():]:
         return ""
     return match.group(1)
 
@@ -508,10 +508,6 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                         continue
                     quote = None
                 body = block[list_indent:]
-                # The info string is literal, including any HTML comment markers.
-                fence = _opens_fence(body)
-                if fence:
-                    continue
                 if _EXAMPLE_TAG.match(body.lstrip(" ")):
                     if example_pairs is None:
                         example_pairs = _example_pairs(lines)
@@ -529,6 +525,11 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
             if close and close.group(1).startswith(fence):
                 fence = ""
             continue
+        # Fence metadata is literal, including any HTML comment markers.
+        if not in_comment:
+            fence = _opens_fence(line, markdown=markdown)
+            if fence:
+                continue
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
         if had_comment:
@@ -540,13 +541,10 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 and (was_paragraph or bool(visible.strip()))
             )
             continue
-        if marker := _FENCE.match(visible):
-            if markdown:
-                # A backtick in the info string made this an inline span.
-                yield index, None
-                paragraph = True
-            else:
-                fence = marker.group(1)
+        if markdown and _FENCE.match(visible):
+            # A backtick in the info string made this an inline span.
+            yield index, None
+            paragraph = True
             continue
         if visible.startswith(("    ", "\t")):
             paragraph = markdown and was_paragraph and bool(visible.strip())

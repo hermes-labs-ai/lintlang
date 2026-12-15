@@ -79,6 +79,15 @@ def test_fence_metadata_is_literal_and_does_not_hide_following_rules(tmp_path, c
     assert [gap["evidence"] for _, gap in _gaps(rows)] == [RULE]
 
 
+@pytest.mark.parametrize("filename", ["rules.txt", "rules.prompt", ".windsurfrules"])
+@pytest.mark.parametrize("opener", ["```text <!--", "~~~text <!-- sample -->"])
+def test_literal_fence_metadata_in_plain_prompts(tmp_path, capsys, filename, opener):
+    path = tmp_path / filename
+    path.write_text(f"{opener}\n{RULE}\n{opener[:3]}\n{OTHER}\n", encoding="utf-8")
+    rows = _scan(capsys, str(path), FLAG, RULE, FLAG, OTHER, "--fail-on", "review", expected=1)
+    assert [gap["evidence"] for _, gap in _gaps(rows)] == [RULE]
+
+
 def test_comment_marker_in_fence_metadata_does_not_disable_example_tags(tmp_path, capsys):
     path = tmp_path / "AGENTS.md"
     path.write_text(f"```text <!--\ncode\n```\n<example>\n{RULE}\n</example>\n{OTHER}\n", encoding="utf-8")
