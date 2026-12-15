@@ -616,10 +616,7 @@ def _clause_pending(pending: str, text: str) -> str:
     for token in text.lower().split():
         if token in _CLAUSE_OPENERS:
             pending = token
-        elif token[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(token):
-            pending = ""
-        elif pending in {"before", "after", "while", "when"} and token.endswith("ing"):
-            # A gerund can complete "before merging" without an auxiliary.
+        elif token[-1] in ".!?:;" or _DIRECTIVE_START.fullmatch(token):
             pending = ""
     return pending
 
@@ -630,17 +627,23 @@ def _continues_clause(previous: str, current: str, following: str, pending: str)
         return False
     lead = current.split(maxsplit=2)
     last = previous.rsplit(maxsplit=1)[-1].lower()
+    relative = pending in {"who", "which", "that"} and not previous.lower().endswith("do that")
     if lead[0] in {"always", "never"}:
-        # "files that are / never referenced" contains a frequency adverb.
-        return last in {"am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should"}
-    # Prefer a separate prohibition to guessing that an earlier condition
-    # still governs it. Keep explicit relative subjects such as "customers
-    # who / do not subscribe" together.
+        # Both "files that / never change" and "files that have / never
+        # changed" use a frequency adverb, not an independent prohibition.
+        return relative or last in {
+            "am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should", "has", "have", "had",
+        }
     if _PROHIBITION_START.match(current):
-        if last == "to":
-            return False
-        relative = pending in {"who", "which", "that"} and not previous.lower().endswith("do that")
-        return relative or (bool(pending) and last in {"you", "we", "they", "it"})
+        # An imperative "do not" normally starts its own rule. Require
+        # a nearby relative subject to treat it as a subordinate verb.
+        if lead[0] in {"do", "don't", "don’t", "you"}:
+            return relative and last in {"who", "which", "that", "you", "we", "they"}
+        return relative and last != "to"
+    if pending in {"before", "after", "while", "when"} and last.endswith("ing"):
+        # "before merging" can be complete. Don't clear the opener at
+        # an internal noun modifier such as "while the logging service".
+        return False
     if last == "once":
         # In "run migrations once", once modifies a complete action.
         return False

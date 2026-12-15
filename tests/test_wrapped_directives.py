@@ -171,3 +171,19 @@ def test_explicit_prohibition_after_an_unpunctuated_sentence(prefix, negative):
     assert _rules(f"{prefix}\n{negative} share logs") == [
         (1, prefix[7:], True), (2, "share logs", False),
     ]
+
+
+@pytest.mark.parametrize("clause", [
+    "files that have\nnever been opened",
+    "files that\nnever change",
+    "files that the team\nalways checks",
+    "files that are old, large, or\nshould be archived",
+    "data while the logging service\nshould be running",
+])
+def test_relative_clauses_keep_frequency_and_compound_subjects(clause):
+    assert _rules(f"Always delete {clause}.") == [(1, "delete " + clause.replace("\n", " "), True)]
+
+
+@pytest.mark.parametrize("rule", ["fix bugs that block release", "report a bug when you see it"])
+def test_do_not_begins_a_new_rule_after_a_complete_clause(rule):
+    assert _rules(f"always {rule}\ndo not share logs") == [(1, rule, True), (2, "share logs", False)]
