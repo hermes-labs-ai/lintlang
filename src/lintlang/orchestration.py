@@ -21,6 +21,7 @@ _SUBJECT = r"(?:you\s+)?"
 _POSITIVE = r"(?:always|must|should|shall|do)"
 _NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
 _LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
+_PROHIBITION_START = re.compile(rf"^{_SUBJECT}{_NEGATIVE}(?:\s|$)", re.IGNORECASE)
 _DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
 _INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
 _NEGATIVE_DIRECTIVE = re.compile(
@@ -598,6 +599,7 @@ def _table_header(lines: list[str], index: int) -> bool:
 
 
 def _ends_instruction(text: str) -> bool:
+    text = text.rstrip('")]}*_' + "'”’")
     if text.endswith(".") and text.rsplit(maxsplit=1)[-1].lstrip("([").lower() in {"e.g.", "i.e.", "vs.", "etc."}:
         return False
     return text.endswith((".", "!", "?", ":", ";", "\\"))
@@ -622,7 +624,7 @@ def _clause_pending(pending: str, text: str) -> str:
     return pending
 
 
-def _continues_clause(previous: str, current: str, following: str, pending: bool) -> bool:
+def _continues_clause(previous: str, current: str, following: str, pending: str) -> bool:
     """Distinguish a soft-wrapped auxiliary from a new imperative."""
     if not current[0].islower():
         return False
@@ -631,6 +633,14 @@ def _continues_clause(previous: str, current: str, following: str, pending: bool
     if lead[0] in {"always", "never"}:
         # "files that are / never referenced" contains a frequency adverb.
         return last in {"am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should"}
+    # Prefer a separate prohibition to guessing that an earlier condition
+    # still governs it. Keep explicit relative subjects such as "customers
+    # who / do not subscribe" together.
+    if _PROHIBITION_START.match(current):
+        if last == "to":
+            return False
+        relative = pending in {"who", "which", "that"} and not previous.lower().endswith("do that")
+        return relative or (bool(pending) and last in {"you", "we", "they", "it"})
     if last == "once":
         # In "run migrations once", once modifies a complete action.
         return False
@@ -638,7 +648,7 @@ def _continues_clause(previous: str, current: str, following: str, pending: bool
         # "what to / do next" is an infinitive. Keep "do / not" independent.
         next_word = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         return next_word.lower() != "not"
-    return pending
+    return bool(pending)
 
 
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
@@ -677,7 +687,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             or _table_header(lines, i)
             or _ends_instruction(parts[-1])
             or lines[i - 1].endswith("  ")
-            or (begins and not needs_action() and not _continues_clause(parts[-1], body or raw, following, bool(pending)))
+            or (begins and not needs_action() and not _continues_clause(parts[-1], body or raw, following, pending))
         ):
             if not needs_action():
                 yield assembled()

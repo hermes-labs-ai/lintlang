@@ -126,7 +126,10 @@ def test_lowercase_never_still_starts_an_independent_prohibition(lead):
 
 @pytest.mark.parametrize("subject", ["the team", "the\nteam", "the full review\nteam"])
 def test_modal_after_a_wrapped_subject_is_not_a_directive(subject):
-    for modal, verb, word, polarity in [("must", "retain", "Never", False), ("should", "purge", "Always", True)]:
+    for modal, verb, word, polarity in [
+        ("must", "retain", "Never", False), ("should", "purge", "Always", True),
+        ("must not", "publish", "Never", False),
+    ]:
         text = f"{word} delete files that {subject}\n{modal} {verb}."
         assert _rules(text) == [(1, text.split(" ", 1)[1][:-1].replace("\n", " "), polarity)]
 
@@ -155,3 +158,16 @@ def test_frequency_after_an_auxiliary_is_part_of_the_action(adverb):
 @pytest.mark.parametrize("block", ["## Reporting", "> Reporting", "- Reporting"])
 def test_comment_inside_a_new_block_does_not_invalidate_the_preceding_rule(block):
     assert _rules(f"Always send email\n{block} <!-- omit in toc -->") == [(1, "send email", True)]
+
+
+@pytest.mark.parametrize("rule", ['reply "OK."', "confirm (briefly.)", "check **all logs.**", "say “OK.”"])
+def test_sentence_ending_inside_a_delimiter_starts_a_new_sentence(rule):
+    assert _rules(f"Never {rule}\nExplain your reasoning instead.") == [(1, rule, False)]
+
+
+@pytest.mark.parametrize("prefix", ["always run tests if possible", "always do that"])
+@pytest.mark.parametrize("negative", ["do not", "don't", "must not", "you must not"])
+def test_explicit_prohibition_after_an_unpunctuated_sentence(prefix, negative):
+    assert _rules(f"{prefix}\n{negative} share logs") == [
+        (1, prefix[7:], True), (2, "share logs", False),
+    ]
