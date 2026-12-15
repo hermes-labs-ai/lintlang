@@ -240,7 +240,9 @@ run `lintlang scan --git-index --orchestration --fail-on review` from the
 Git repository root with a CLI installed from current source. This checks
 one shared instruction set using indexed files and the indexed root
 `.lintlangignore`. Unstaged edits and untracked files stay out of the scan.
-See the [pre-commit recipe](docs/integrations.md#review-the-complete-git-index).
+For a managed installation, use the [pinned pre-commit hook](examples/pre-commit-index/.pre-commit-config.yaml)
+and run `pre-commit run lintlang-index`. See the [pre-commit recipe](docs/integrations.md#review-the-complete-git-index)
+for the threshold and a staged conflict example.
 
 ### Check independent workspaces in one report
 
