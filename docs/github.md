@@ -2,6 +2,9 @@
 
 ## Check one skill
 
+For a single prompt or `AGENTS.md`, try the [review summary preview](#read-the-action-summary).
+For skill line notices on a released version, use the caller below.
+
 Save the [15-line caller](../examples/github-skill-advisory.yml) as
 `.github/workflows/lintlang-advisory.yml`. Replace both occurrences of
 `skills/release-notes-drafter/SKILL.md` with the path in your repository.
@@ -89,10 +92,19 @@ or pull request comment is required.
 
 ## Read the Action summary
 
-The [source Action](../action.yml) shows a review on the workflow run’s
-**Summary** page when a terminal scan has findings. Released v0.10.0
-predates this feature. For example, a skill that says “Retry until success”
-can leave the job green in advisory mode while the summary shows **FAIL**.
+[Copy the read-only workflow](../examples/github-review-summary.yml) to
+`.github/workflows/lintlang-review.yml`. It pins an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/c82cef0ef51c9d889b7cb72f00ecdc4635a4f0d7/action.yml)
+that reports version 0.10.0. The released v0.10.0 tag lacks the summary.
+For another file, replace both occurrences of `AGENTS.md` with its path.
+Use an existing file. Missing inputs fail the job.
+
+Open a pull request adding the workflow, then view the run’s **Summary**
+while signed in. Later pull requests run the check when the file or workflow
+changes. To try it without a repository, use the example below.
+
+With no findings, this step adds no summary. Findings are advisory.
+For example, “Retry until success” in `AGENTS.md` can leave the job green
+while the summary shows **FAIL**.
 
 | Rule | Severity | Findings |
 | --- | --- | ---: |
@@ -246,6 +258,9 @@ For your own repository, compare the printed paths with the skills you
 expect CI to cover. Check the exclusion against your tree before copying it.
 
 ## Upgrade a skills-only check
+
+To try a review summary for one file before changing your existing check,
+[compare the example and its fix](#read-the-action-summary).
 
 If CI already checks `skills/`, keep that scope. From the same project root
 and commit, compare the existing command with the proposed one. This example
