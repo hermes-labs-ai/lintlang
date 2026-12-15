@@ -70,7 +70,7 @@ python -m build
 - `init --github` accepts repeated `--path` inputs with the released Action. The opt-in `--cross-file-preview` requires explicit paths and enables O1–O3 with optional repeated `--require-directive` for O4. Both previews use `fail-on: review` unless `--advisory` selects a read-only workflow without a threshold or SARIF upload.
 - `init --github --independent-roots` requires `--cross-file-preview` and distinct non-overlapping directory paths. It uses the same Action pin as the pooled cross-file preview. Generated advisory previews explicitly disable the terminal job summary. Only this mode accepts repeated `--also-discover` filenames. Invalid combinations fail before writing.
 - In Markdown, O1 and O2 compare instructions across prose soft wraps and point to the first line. Keep separate directives and block boundaries intact.
-- `--format review` writes Markdown verdict and rule counts without source text or paths to stdout. Keep diagnostic stderr separate. `--no-suggestions` omits the public example.
+- `--format review` writes Markdown verdict and rule counts, including the number of PASS inputs with low HERM confidence when nonzero, without source text or paths to stdout. Keep diagnostic stderr separate. `--no-suggestions` omits the public example.
 - JSON output for CI via `--format json`
 - conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`. Without a period, require a blank line or EOF next. Skip underlined Markdown headings. `--dry-run` previews and `--backup` saves the original bytes
 - preflight states: `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, or `ERROR`

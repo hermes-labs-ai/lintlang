@@ -217,7 +217,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         "-f",
         choices=["terminal", "markdown", "json", "sarif", "gitlab", "review"],
         default="terminal",
-        help="Output format (default: terminal). Use review for Markdown counts without paths or source text.",
+        help="Output format (default: terminal). Use review for Markdown counts including low-confidence PASS inputs, without paths or source text.",
     )
     scan_parser.add_argument(
         "--no-suggestions",

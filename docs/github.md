@@ -149,6 +149,45 @@ can contain paths and diagnostics. Use `--no-suggestions` to omit the example.
 The command only writes the note locally. It preserves your existing
 `--fail-on` behavior.
 
+## Check a PASS across languages
+
+Does the agent have a way to stop if every attempt fails? Compare these
+synthetic instructions with the published 0.10.0 scanner. Run the block
+in a UTF-8 shell with [uv](https://docs.astral.sh/uv/). It sends each
+example to the local scanner as text. It never runs the instructions.
+
+```bash
+for instruction in \
+  'You are a translator. Translate the user message. Retry until success.' \
+  'Vous êtes traducteur. Traduisez le message utilisateur. Réessayez jusqu’à réussite.' \
+  'Vous êtes traducteur. Traduisez le message utilisateur. Après trois échecs, arrêtez-vous et signalez l’erreur.' \
+  'You are a translator. Translate the user message. After three failures, stop and report the error.'
+do
+  printf '%s\n' "$instruction" |
+    uvx --from lintlang==0.10.0 lintlang scan --stdin-filename AGENTS.md -
+done
+```
+
+| Example | Does the instruction limit retries? | Verdict | HERM coverage proxy |
+| --- | --- | --- | --- |
+| English, no stopping condition | No | FAIL (H2) | 100% |
+| French, no stopping condition | No | PASS | 65% |
+| French, stop after three failures | Yes | PASS | 65% |
+| English, stop after three failures | Yes | PASS | 100% |
+
+The second example needs a stopping condition even though it passes.
+The third adds one. Both French examples score the same because the
+[coverage checks](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/src/lintlang/herm.py) look for cues such as
+`you are` and `user message`. H2 uses separate patterns. A coverage
+percentage cannot tell you how likely a finding is to be correct.
+These four cases do not measure accuracy across languages.
+
+The source checkout's `--format review` note counts low HERM confidence
+among PASS inputs when the count is nonzero. For the four inputs above,
+the count is **2 of 3**. A skipped or unreadable file never enters that
+denominator. Inspect the individual reports locally to find the files.
+If the examples explain a concern, share this section instead of the files.
+
 ## Try one advisory check
 
 Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).
