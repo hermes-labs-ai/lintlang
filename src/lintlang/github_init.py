@@ -11,6 +11,8 @@ import sys
 import uuid
 from pathlib import Path
 
+from .workspace_args import discovery_name, overlapping_roots
+
 _WORKFLOW_PATH = Path(".github/workflows/lintlang.yml")
 _ADVISORY_WORKFLOW_PATH = Path(".github/workflows/lintlang-advisory.yml")
 
@@ -34,6 +36,7 @@ DEFAULT_INPUT_ORDER = (
     Path("AGENTS.override.md"),
 )
 
+_WORKSPACE_PIN = "afc0c583be2e8c4eb980a549b9c1d284e9f12693"
 _PREVIEW_PIN = "409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
 
 _WORKFLOW = """name: LintLang
@@ -150,6 +153,21 @@ def configure_init_parser(subparsers: argparse._SubParsersAction) -> None:
         ),
     )
     parser.add_argument(
+        "--independent-roots",
+        action="store_true",
+        help="With --cross-file-preview, check each non-overlapping --path directory separately",
+    )
+    # Keep the existing argparse abbreviation for --advisory unambiguous.
+    parser.add_argument("--a", dest="advisory", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--also-discover",
+        action="append",
+        default=[],
+        type=discovery_name,
+        metavar="NAME",
+        help="With --independent-roots, also discover this literal filename. Repeat for each name",
+    )
+    parser.add_argument(
         "--require-directive",
         action="append",
         default=[],
@@ -201,20 +219,27 @@ def _literal_line(value: str, option: str) -> str:
     return value
 
 
-def _workflow(targets: list[str], template: str, preview: bool, required: list[str]) -> str:
+def _workflow(
+    targets: list[str], template: str, preview_pin: str | None, required: list[str],
+    workspace_names: list[str] | None,
+) -> str:
     # Quoted YAML scalars preserve literal indentation, punctuation and
     # separators. The Action receives one newline-delimited string per list.
     key = "path" if len(targets) == 1 else "paths"
+    if workspace_names is not None:
+        key = "workspace-roots"
     inputs = [f"{key}: " + json.dumps("\n".join(targets), ensure_ascii=False)]
-    if preview:
+    if workspace_names:
+        inputs.append("also-discover: " + json.dumps("\n".join(workspace_names), ensure_ascii=False))
+    if preview_pin:
         # Change only the Action revision, before inserting any user values.
         prefix, separator, rest = template.partition("hermes-labs-ai/lintlang@")
         _, body = rest.split("\n", 1)
-        template = f"{prefix}{separator}{_PREVIEW_PIN} # unreleased main preview\n{body}"
+        template = f"{prefix}{separator}{preview_pin} # unreleased main preview\n{body}"
         inputs.extend(f'{name}: "true"' for name in ("orchestration", "repeated-directives", "priority-claims"))
         if required:
             inputs.append("required-directives: " + json.dumps("\n".join(required), ensure_ascii=False))
-    template = template.replace("__LINTLANG_THRESHOLD__", "review" if preview else "fail")
+    template = template.replace("__LINTLANG_THRESHOLD__", "review" if preview_pin else "fail")
     return template.replace("__LINTLANG_INPUTS__", "\n          ".join(inputs))
 
 
@@ -307,6 +332,12 @@ def run_init(args: argparse.Namespace) -> int:
         print("Error: select an initialization target", file=sys.stderr)
         return 2
 
+    if args.also_discover and not args.independent_roots:
+        print("Error: --also-discover requires --independent-roots", file=sys.stderr)
+        return 2
+    if args.independent_roots and not args.cross_file_preview:
+        print("Error: --independent-roots requires --cross-file-preview", file=sys.stderr)
+        return 2
     if args.require_directive and not args.cross_file_preview:
         print("Error: --require-directive requires --cross-file-preview", file=sys.stderr)
         return 2
@@ -326,7 +357,18 @@ def run_init(args: argparse.Namespace) -> int:
             if not target.isprintable():
                 raise ValueError("--path must resolve to printable text")
             targets.append(_literal_line(target, "--path"))
-        targets = list(dict.fromkeys(targets))
+        preview_pin = _PREVIEW_PIN if args.cross_file_preview else None
+        workspace_names = None
+        if args.independent_roots:
+            directories = [root / target for target in targets]
+            if not all(path.is_dir() for path in directories):
+                raise ValueError("--independent-roots requires directories for every --path")
+            if overlapping_roots([str(path) for path in directories]):
+                raise ValueError("--independent-roots requires distinct, non-overlapping directories")
+            preview_pin = _WORKSPACE_PIN
+            workspace_names = [_literal_line(name, "--also-discover") for name in args.also_discover]
+        else:
+            targets = list(dict.fromkeys(targets))
         required = []
         for value in args.require_directive:
             rule = " ".join(_literal_line(value, "--require-directive").split())
@@ -342,7 +384,7 @@ def run_init(args: argparse.Namespace) -> int:
     else:
         workflow_path, template = _WORKFLOW_PATH, _WORKFLOW
     destination = root / workflow_path
-    content = _workflow(targets, template, args.cross_file_preview, required)
+    content = _workflow(targets, template, preview_pin, required, workspace_names)
     try:
         action = _install_workflow(root, destination, content, args.force)
     except (OSError, UnicodeError):
@@ -352,8 +394,8 @@ def run_init(args: argparse.Namespace) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    if args.cross_file_preview:
-        print(f"Cross-file preview: unreleased Action {_PREVIEW_PIN}")
+    if preview_pin:
+        print(f"Cross-file preview: unreleased Action {preview_pin}")
     summary = ", ".join(targets)
     if action == "Up to date":
         print(f"Up to date: {workflow_path} scans {summary}")

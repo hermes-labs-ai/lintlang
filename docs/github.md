@@ -437,26 +437,29 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 
 ### Check independent workspaces
 
-When different agents load separate instructions, use `workspace-roots`
-in the [source Action](../action.yml). This preview requires a checkout of
-the current LintLang source. The released v0.10.0 Action and the earlier
-cross-file preview lack this input. The [CI example](../.github/workflows/ci.yml)
-runs the following step inside the LintLang repository.
+Use this step after checkout when each agent loads its own instructions.
+It pins an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/afc0c583be2e8c4eb980a549b9c1d284e9f12693/action.yml).
+The v0.10.0 release and the earlier cross-file preview lack these inputs.
+Replace the two [sample directories](../samples/fixtures/independent-roots)
+and the rule with your own. The [CI job](../.github/workflows/ci.yml)
+checks this example against both the pinned Action and the current source.
 
 ```yaml
 - name: Check independent workspaces for missing rules
-  uses: ./
+  uses: hermes-labs-ai/lintlang@afc0c583be2e8c4eb980a549b9c1d284e9f12693 # unreleased main preview
   with:
-    workspace-roots: |
+    workspace-roots: |-
       samples/fixtures/independent-roots/parcels
       samples/fixtures/independent-roots/letters
-    also-discover: |
+    also-discover: |-
       SOUL.md
       TOOLS.md
     orchestration: "true"
+    repeated-directives: "true"
+    priority-claims: "true"
     required-directives: Always report delivery errors to support.
     fail-on: review
-    sarif-file: lintlang-workspaces.sarif
+    sarif-file: lintlang.sarif
 ```
 
 Expect one missing rule (O4) in `letters`. Only `parcels` covers the rule.
@@ -473,7 +476,22 @@ and applies `exclude` relative to that root.
 Only `workspace-roots` accepts `also-discover`. It adds exact, case-sensitive
 text filenames to normal discovery, one name per line. A name can match
 zero files. Use `required-directives` to check wording in every workspace.
-Choose a separate SARIF filename such as `lintlang-workspaces.sarif`.
+If another step writes SARIF, choose a different report filename for each step.
+
+With the CLI installed from this source revision, generate a complete workflow
+from your repository root with the same settings.
+
+```bash
+lintlang init --github --cross-file-preview --independent-roots \
+  --path samples/fixtures/independent-roots/parcels \
+  --path samples/fixtures/independent-roots/letters \
+  --also-discover SOUL.md --also-discover TOOLS.md \
+  --require-directive 'Always report delivery errors to support.'
+```
+
+Repeat `--path` for each directory. Omit both `--also-discover` options
+to use default discovery. Add `--advisory` for a read-only pull request
+workflow without the finding threshold or SARIF upload.
 
 ### Check instructions across files
 
