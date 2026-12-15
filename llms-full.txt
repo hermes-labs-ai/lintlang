@@ -119,7 +119,8 @@ checks; they still run in Python extraction mode when an H-series filter is set.
 
 `--min-severity` accepts `info` (default), `low`, `medium`, `high`, or `critical`.
 It filters structural findings before verdict computation and baseline matching.
-`--format`/`-f` accepts `terminal` (default), `markdown`, `json`, `sarif`, or `gitlab`.
+`--format`/`-f` accepts `terminal` (default), `markdown`, `json`, `sarif`, `gitlab`, or
+`review` (source checkout only).
 `--no-suggestions` hides suggestions in terminal, Markdown, SARIF, and GitLab reports;
 it does not remove the JSON `suggestion` field or redact finding evidence.
 `--fail-under` is a separate legacy HERM quality-score gate; prefer `--fail-on`
@@ -661,6 +662,21 @@ attribute. HERM dimensional scores are separate from structural findings and
 verdicts. They are not a validated probability of correctness or safety.
 
 ## JSON and SARIF
+
+`--format review` writes a single Markdown note to stdout for the selected
+inputs. It groups input verdicts and remaining findings by rule and severity,
+reports baseline suppression and flags incomplete coverage. The note omits
+paths, locations, source text and diagnostic messages. Standard error remains
+local diagnostic output and can include private details. Keep the two
+streams separate. Review counts and rule names before you share them.
+The note describes static findings. Use the exit status to check enforcement,
+including baseline writes and the separate quality gate.
+
+The note links to one public example for the highest severity finding with
+a matching exercise (ties use rule code order). The URL selects a stock
+example by rule ID. Opening it does not reproduce your inputs or settings.
+Use `--no-suggestions` to omit the link. Nothing is uploaded by the scan.
+See [a review example](docs/github.md#share-a-review-without-the-source).
 
 `--format json` writes an array, including for a single input. Each entry has
 `file`, `verdict`, `input_error`, `inspected` (counts of what the verdict

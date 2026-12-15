@@ -186,9 +186,9 @@ def _main(argv: list[str] | None = None) -> int:
     scan_parser.add_argument(
         "--format",
         "-f",
-        choices=["terminal", "markdown", "json", "sarif", "gitlab"],
+        choices=["terminal", "markdown", "json", "sarif", "gitlab", "review"],
         default="terminal",
-        help="Output format (default: terminal)",
+        help="Output format (default: terminal). Use review for Markdown counts without paths or source text.",
     )
     scan_parser.add_argument(
         "--no-suggestions",
@@ -429,6 +429,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     baseline_data = None
     baseline_root = None
+    skipped_symlinks: list[Path] = []
     baseline_counts: dict[str, int] = {}
     baseline_path = args.baseline or args.write_baseline
     if baseline_path:
@@ -516,7 +517,6 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             # same document twice. A recognized instruction file skipped for
             # that reason is a coverage gap, and a gap the user cannot see is
             # the one failure mode this tool exists to prevent, so name it.
-            skipped_symlinks: list[Path] = []
             traversal_errors: list[OSError] = []
             try:
                 is_filtered = build_input_filter(discovery_root, args.exclude)
@@ -812,6 +812,16 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             for result in skipped_files:
                 print(f"    - {result.file}: {result.skipped}")
             print()
+    elif args.format == "review":
+        from .review import format_review
+
+        print(format_review(
+            results.values(),
+            show_example=not args.no_suggestions,
+            filtered=bool(args.patterns) or args.min_severity != "info",
+            suppressed=sum(baseline_counts.values()) if args.baseline else None,
+            skipped_links=len(skipped_symlinks),
+        ))
     elif args.format == "markdown":
         for key, result in results.items():
             if result.input_error:
@@ -1067,7 +1077,9 @@ def _empty_scan_failure(
     import json
 
     print(f"Error: {message}", file=sys.stderr)
-    if args.format == "gitlab":
+    if args.format == "review":
+        print("**LintLang ERROR** — No review available. Check local diagnostics.")
+    elif args.format == "gitlab":
         print("[]")
     elif args.format == "sarif":
         from .sarif import format_sarif_error
@@ -1102,7 +1114,9 @@ def _baseline_failure(args: argparse.Namespace, message: str) -> int:
     import json
 
     print(f"Error: Baseline: {message}", file=sys.stderr)
-    if args.format == "gitlab":
+    if args.format == "review":
+        print("**LintLang ERROR** — No review available. Check local diagnostics.")
+    elif args.format == "gitlab":
         print("[]")
     elif args.format == "sarif":
         from .sarif import format_sarif_error

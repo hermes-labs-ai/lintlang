@@ -63,6 +63,7 @@ python -m build
 - The source Action maps `orchestration`, `repeated-directives`, `priority-claims` and `required-directives` to O1 through O4. Use one required rule per line. Keep the switches off and the list empty by default. See [GitHub usage](docs/github.md) for which inputs a pin supports.
 - `init --github` accepts repeated `--path` inputs with the released Action. Only `--cross-file-preview` selects the unreleased pin, requires explicit paths and enables O1–O3 with optional repeated `--require-directive` for O4. The preview uses `fail-on: review` unless `--advisory` is selected.
 - In Markdown, O1 and O2 compare instructions across prose soft wraps and point to the first line. Keep separate directives and block boundaries intact.
+- `--format review` writes Markdown verdict and rule counts without source text or paths to stdout. Keep diagnostic stderr separate. `--no-suggestions` omits the public example.
 - JSON output for CI via `--format json`
 - conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`; `--dry-run` previews and `--backup` saves the original bytes
 - preflight states: `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, or `ERROR`
