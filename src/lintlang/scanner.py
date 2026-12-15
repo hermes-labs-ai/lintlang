@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .herm import HermResult, score_text
 from .parsers import is_claude_rule_path, is_copilot_agent_path, parse_source, read_file_text
-from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, is_localization_reference
+from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, _reference_batch, is_localization_reference
 
 # The VS Code bridge calls scan_file and consumes SARIF from this package.
 # Keep the protocol independent of package releases. Incompatible bridge
@@ -734,6 +734,7 @@ def _is_test_code(filepath: Path, base_dir: Path) -> bool:
     )
 
 
+@_reference_batch()
 def scan_directory(
     directory: str | Path,
     patterns: list[str] | None = None,
