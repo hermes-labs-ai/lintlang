@@ -2313,3 +2313,16 @@ def test_adjacent_commands_do_not_supply_qualifiers(gap: str) -> None:
 def test_new_blocks_cannot_complete_a_qualifier(gap: str) -> None:
     assert not detect_h2(AgentConfig(system_prompt=f"Loop over the queue{gap}forever."))
     assert not detect_h4(AgentConfig(system_prompt=f"Always keep the prior{gap}session's state."))
+
+
+@pytest.mark.parametrize("end", range(76, 84))
+def test_qualifier_window_cannot_invent_a_word_or_sentence_end(end: int) -> None:
+    cue = " rows\ncontinuously"
+    stem = "Loop over" + (" the " + "x" * (end - len(cue) - 5)) + cue
+    assert not detect_h2(AgentConfig(system_prompt=stem + " monitor the logs."))
+    assert not detect_h2(AgentConfig(system_prompt=stem + "_updated."))
+    assert bool(detect_h2(AgentConfig(system_prompt=stem + "."))) == (end <= 80)
+
+    keep = "Always keep" + " " * (end - len("session")) + "session"
+    assert not detect_h4(AgentConfig(system_prompt=keep + "_id stable."))
+    assert bool(detect_h4(AgentConfig(system_prompt=keep + " history."))) == (end <= 80)

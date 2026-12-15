@@ -313,6 +313,9 @@ _TRAVERSAL_CONTINUATION = re.compile(
 )
 
 
+_TRAVERSAL_TAIL = re.compile(r"[ \t]*(?:[.,!?;\r\n]|\Z|(?:until|while)[ \t]|\w+ing\b)")
+
+
 def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str] | None:
     """Look for a qualifier in the same clause, preserving its original offset.
 
@@ -320,14 +323,14 @@ def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str
     separate commands ("run the scheduler forever") outside the clause.
     """
     signal = _UNBOUNDED_CONTINUATION_SIGNALS if traversal else _CROSS_CONTEXT_PERSISTENCE_SIGNALS
-    window = text[start : start + 80]
+    # Read one extra character so the search limit cannot create a word
+    # boundary in the middle of an identifier such as "session_id".
+    window = text[start : start + 81]
     boundary = _CLAUSE_BOUNDARY.search(window)
-    if not boundary:
-        return signal.search(window)
-    prefix = window[: boundary.start()]
+    prefix = window[: boundary.start()] if boundary else window
     found = signal.search(prefix)
-    if found or boundary[0] != "\n":
-        return found
+    if found or not boundary or boundary[0] != "\n":
+        return found if found and found.end() <= 80 else None
 
     following = window[boundary.end() :].lstrip(" \t")
     if not following or not following[0].islower():
@@ -335,7 +338,7 @@ def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str
     end = _CLAUSE_BOUNDARY.search(window, boundary.end())
     clause = window[: end.start()] if end else window
     match = signal.search(clause)
-    if match is None:
+    if match is None or match.end() > 80:
         return None
     if match.start() < boundary.start() or not prefix.strip() or _UNFINISHED_OBJECT.search(prefix.rstrip()):
         return match
@@ -350,10 +353,9 @@ def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str
         continuation = _TRAVERSAL_CONTINUATION.search(clause[: match.start()])
         if continuation is None or continuation.start() >= boundary.start():
             return None
-    tail = clause[match.end() :].strip()
-    if not tail or tail.startswith((",", "until ", "while ")) or re.match(r"\w+ing\b", tail):
-        return match
-    return None
+    # The window limits where evidence can occur. Only the original text
+    # can tell us whether a new command follows the apparent adverb.
+    return match if _TRAVERSAL_TAIL.match(text, start + match.end()) else None
 
 
 def _left_clause_start(before_negator: str, sentence_start: int) -> int:
