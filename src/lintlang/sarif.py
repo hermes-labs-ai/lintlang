@@ -234,7 +234,7 @@ def format_sarif(
         for finding in scan_result.structural_findings:
             # Use only validated repository URIs. A rejected input already
             # fails the invocation, and a partial group would misstate the evidence.
-            if any(peer not in artifacts for peer, _ in finding.related_locations):
+            if any(peer not in artifacts for peer, _ in finding.ci_locations):
                 continue
             candidate_rule = _rule(finding)
             existing_rule = rules.get(finding.code)
@@ -243,7 +243,7 @@ def format_sarif(
             ):
                 rules[finding.code] = candidate_rule
             item = _result(finding, artifact_uri, show_suggestions=show_suggestions)
-            if finding.related_locations:
+            if finding.ci_locations:
                 item["relatedLocations"] = [
                     {
                         "id": index,
@@ -252,7 +252,7 @@ def format_sarif(
                             "region": {"startLine": line},
                         },
                     }
-                    for index, (peer, line) in enumerate(finding.related_locations, start=1)
+                    for index, (peer, line) in enumerate(finding.ci_locations, start=1)
                 ]
             region = finding.source_region
             sort_key = (
@@ -262,6 +262,7 @@ def format_sarif(
                 finding.code,
                 finding.description,
                 finding.suggestion if show_suggestions else "",
+                tuple((artifacts[peer], line) for peer, line in finding.ci_locations),
             )
             sarif_results.append((sort_key, item))
 

@@ -73,6 +73,11 @@ class Finding:
         return ()
 
     @property
+    def ci_locations(self) -> tuple[tuple[str, int], ...]:
+        """Additional inputs that must be validated before publishing a CI finding."""
+        return self.related_locations
+
+    @property
     def code(self) -> str:
         """The most specific stable identifier for this finding."""
         return self.sub_id or self.pattern_id
