@@ -529,6 +529,11 @@ _RETRY_TIMEOUT_HEADING = re.compile(
     r"(times?[ \t]+out):?[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?\Z",
     re.IGNORECASE | re.MULTILINE,
 )
+_RETRY_TIMEOUT_INLINE = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+)?(?:if|when|error:)[ \t]+(?:[\w-]+[ \t]+)+"
+    r"(times?[ \t]+out)[ \t]*(?:,|→|->)[ \t]*\Z",
+    re.IGNORECASE | re.MULTILINE,
+)
 _LOOP_AS_NOUN = re.compile(
     r"(?:\b(?:a|an|the|this|that|its|their|your|each|every|agent|agentic|run|event|main|outer|inner|"
     r"feedback|control|tool|game|while|for|revise|retry|review)\s+|[-=]>\s*\w+\s+|\w-)$",
@@ -546,9 +551,11 @@ def _sentence_around(text: str, start: int, end: int) -> str:
         cap = _RETRY_STOP_AFTER.match(text, right)
         if cap:
             right = cap.end()
-        # "## If the service times out" names the trigger for the next retry.
+        # A timeout in a heading or an inline condition can trigger the retry.
         # Ignore only that verb, keeping any actual limits on either side.
         trigger = _RETRY_TIMEOUT_HEADING.search(text, left + 1, start)
+        if not trigger:
+            trigger = _RETRY_TIMEOUT_INLINE.search(text, left + 1, start)
         if trigger:
             return text[left + 1 : trigger.start(1)] + text[trigger.end(1) : right]
     return text[left + 1 : right]
