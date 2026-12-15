@@ -5,6 +5,7 @@ on:
     paths: &inputs
       - .github/workflows/instruction-advisory.yml
       - .github/workflows/test-instruction-advisory.yml
+      - examples/github-instruction-advisory.yml
       - samples/fixtures/priority-claims/**
       - samples/fixtures/repeated-directives/**
       - samples/fixtures/required-directives/**
@@ -39,12 +40,20 @@ jobs:
         samples/fixtures/required-directives/SOUL.md
         samples/fixtures/required-directives/TOOLS.md
       required-directives: Always escalate billing disputes to support.
+  pinned:
+    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@88df96d50e1d3b7121f919341cc2c1c3378873ca
+    with:
+      paths: |
+        samples/fixtures/wrapped-directives/first.md
+        samples/fixtures/wrapped-directives/second.md
   check-outputs:
-    needs: [review, covered]
+    needs: [review, covered, pinned]
     runs-on: ubuntu-latest
     steps:
-      - name: Verify advisory counts for both input sets
+      - name: Verify advisory counts for local and pinned workflows
         env:
+          PINNED_TOTAL: ${{ needs.pinned.outputs.findings }}
+          PINNED_MISSING: ${{ needs.pinned.outputs.missing }}
           TOTAL: ${{ needs.review.outputs.findings }}
           MISSING: ${{ needs.review.outputs.missing }}
           COVERED_TOTAL: ${{ needs.covered.outputs.findings }}
@@ -54,3 +63,5 @@ jobs:
           test "$MISSING" = 1
           test "$COVERED_TOTAL" = 0
           test "$COVERED_MISSING" = 0
+          test "$PINNED_TOTAL" = 1
+          test "$PINNED_MISSING" = 0
