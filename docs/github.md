@@ -353,9 +353,11 @@ O1 preview pin above and the v0.10.0 release lack these inputs. Check the
 `action.yml` at your chosen commit before enabling them. GitHub can warn
 about an unknown input and still run a scan that omits the requested check.
 
-For a workflow testing a **LintLang source checkout**, this step uses its
-local Action and sample files. In a different repository, `./` points at
-that repository's root.
+Run this step after checkout in a workflow testing the **LintLang repository**.
+It uses the local Action and sample files. In another repository, replace
+`./` with `hermes-labs-ai/lintlang@<commit-sha>` using a full commit SHA
+that includes these inputs. Replace the three sample paths and the rules
+with the ones you want to check.
 
 ```yaml
 - name: Check the support instructions
@@ -388,7 +390,7 @@ Leave `required-directives` empty to disable O4. Use a YAML literal block
 nonempty value consisting entirely of whitespace is rejected. Use only
 wording suitable for logs and reports.
 
-O4 runs the [required directive check](../llms-full.txt#L172) once across
+O4 runs the [required directive check](https://github.com/hermes-labs-ai/lintlang/blob/f6302399468dfc69cc62ed8bbaa64f249074e853/llms-full.txt#L172) once across
 the selected files. Each rule needs an exact standalone match in at least
 one inspected instruction document. Case and punctuation matter. Whitespace
 is normalized and a leading list marker is optional. A scan with no eligible
