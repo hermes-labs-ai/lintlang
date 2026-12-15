@@ -57,6 +57,7 @@ python -m build
 - `SKIPPED` means LintLang inspected no content in that file. Check the reported reason. If all matched files are skipped, the scan returns `ERROR` by default.
 - structural findings by pattern `H1` through `H7`, plus Python pipeline findings `P1` and `P2`
 - With `scan --discover ROOT`, repeat `--also-discover NAME` to add exact, case-sensitive text filenames at any depth. Existing filters still apply. An unmatched name is optional. Pass a required file explicitly.
+- `scan --independent-roots DIR [DIR ...]` discovers each workspace separately, including `--also-discover` names. Keep O1–O4 local to each root, use one report and fail on any input error. Roots cannot overlap.
 - `--orchestration` reports direct opposites across files as `O1` (MEDIUM)
 - `--repeated-directives` reports the same directive in three or more distinct files as one `O2` (INFO). Check which files each agent reads before consolidating copies.
 - `--priority-claims` reports competing explicit highest-priority claims by two or more files for the same topic or with no topic (`O3`, MEDIUM). Verify which files load together.
