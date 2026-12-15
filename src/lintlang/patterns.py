@@ -145,10 +145,13 @@ _LOOP_OVER_THROUGH_PATTERN = r"loop\s+(?:through|over)"
 
 # Repeated validation is open-ended when the same checks must eventually succeed.
 # Match the verb itself so the finding points to the action, not the list marker.
-_VALIDATION_TARGET = r"(?:validation(?:[ \t]+step)?|checks?|tests?)"
+# Within a fixed phrase, allow one line break between words. Keep the
+# original text intact for scope checks, offsets and evidence.
+_WORD_GAP = r"(?:[ \t]+|[ \t]*\r?\n[ \t]*)"
+_VALIDATION_TARGET = rf"(?:validation(?:{_WORD_GAP}step)?|checks?|tests?)"
 _RERUN_CHECK = (
-    rf"\b(?:re-?run|retry)[ \t]+(?:the[ \t]+)?{_VALIDATION_TARGET}"
-    r"[ \t]+until[ \t]+(?:it[ \t]+(?:passes|succeeds)|they[ \t]+(?:pass|succeed))"
+    rf"\b(?:re-?run|retry){_WORD_GAP}(?:the{_WORD_GAP})?{_VALIDATION_TARGET}"
+    rf"{_WORD_GAP}until{_WORD_GAP}(?:it{_WORD_GAP}(?:passes|succeeds)|they{_WORD_GAP}(?:pass|succeed))"
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _RERUN_CONTEXT = re.compile(
@@ -164,9 +167,9 @@ _RERUN_EXCLUSION = re.compile(
     re.IGNORECASE,
 )
 _RERUN_LEAD = re.compile(
-    r"(?:(?:[-*+]|\d+[.)])\s+)?"
-    rf"(?:if (?:the )?{_VALIDATION_TARGET} fails?,\s+"
-    r"(?:(?:iterate on|revise|fix|update) (?:the )?[\w-]+ and )?)?",
+    r"(?:(?:[-*+]|\d+[.)])[ \t]+)?"
+    rf"(?:if{_WORD_GAP}(?:the{_WORD_GAP})?{_VALIDATION_TARGET}{_WORD_GAP}fails?,{_WORD_GAP}"
+    rf"(?:(?:iterate{_WORD_GAP}on|revise|fix|update){_WORD_GAP}(?:the{_WORD_GAP})?[\w-]+{_WORD_GAP}and{_WORD_GAP})?)?",
     re.IGNORECASE,
 )
 
@@ -175,7 +178,7 @@ DANGEROUS_PATTERNS = [
     (r"keep\s+(?:on\s+)?trying\s+until", "Unbounded retry loop — 'keep trying until' needs an explicit limit."),
     (_RERUN_CHECK, "Unbounded validation retry — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
-    (r"don'?t\s+stop\s+until", "Negative termination condition — rephrase as a positive bound."),
+    (r"\bdon['’]?t\s+stop\s+until\b", "Negative termination condition — rephrase as a positive bound."),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
     (_LOOP_OVER_THROUGH_PATTERN, "Potential infinite loop — ensure a max iteration count."),
     (r"continue\s+(?:until|indefinitely)", "Unbounded continuation — add an explicit termination condition."),
@@ -302,16 +305,55 @@ _CLAUSE_BOUNDARY = re.compile(
 )
 
 
-def _immediate_clause(text: str, start: int, limit: int = 80) -> str:
-    """Return text from ``start`` up to the nearest sentence or clause boundary.
+_UNFINISHED_OBJECT = re.compile(r"\b(?:a|an|the(?: full)?|of|from|with|across|between)$", re.IGNORECASE)
+_TRAVERSAL_CONTINUATION = re.compile(
+    r"\b(?:[\w-]+\s+(?:list|queue|collection|array|set|items|events),?\s*"
+    r"|[\w-]+\s+and\s+do\s+not\s+stop\s+(?:\w+ing\s+)?)$",
+    re.IGNORECASE,
+)
 
-    Qualifier signals for a matched phrase must come from the phrase's own
-    clause; a later sentence, semicolon clause, or coordinated clause says
-    nothing about it.
+
+def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str] | None:
+    """Look for a qualifier in the same clause, preserving its original offset.
+
+    A single newline can interrupt an object or the qualifier itself. Keep
+    separate commands ("run the scheduler forever") outside the clause.
     """
-    window = text[start : start + limit]
+    signal = _UNBOUNDED_CONTINUATION_SIGNALS if traversal else _CROSS_CONTEXT_PERSISTENCE_SIGNALS
+    window = text[start : start + 80]
     boundary = _CLAUSE_BOUNDARY.search(window)
-    return window[: boundary.start()] if boundary else window
+    if not boundary:
+        return signal.search(window)
+    prefix = window[: boundary.start()]
+    found = signal.search(prefix)
+    if found or boundary[0] != "\n":
+        return found
+
+    following = window[boundary.end() :].lstrip(" \t")
+    if not following or not following[0].islower():
+        return None
+    end = _CLAUSE_BOUNDARY.search(window, boundary.end())
+    clause = window[: end.start()] if end else window
+    match = signal.search(clause)
+    if match is None:
+        return None
+    if match.start() < boundary.start() or not prefix.strip() or _UNFINISHED_OBJECT.search(prefix.rstrip()):
+        return match
+
+    # The word(s) on the new line must attach to the qualifier itself.
+    lead = clause[boundary.end() : match.start()].strip()
+    if not traversal:
+        if lead in {"of", "from", "with", "across", "between"} or (not lead and match[0].startswith("from ")):
+            return match
+        return None
+    if lead:
+        continuation = _TRAVERSAL_CONTINUATION.search(clause[: match.start()])
+        if continuation is None or continuation.start() >= boundary.start():
+            return None
+    tail = clause[match.end() :].strip()
+    if not tail or tail.startswith((",", "until ", "while ")) or re.match(r"\w+ing\b", tail):
+        return match
+    return None
 
 
 def _left_clause_start(before_negator: str, sentence_start: int) -> int:
@@ -413,8 +455,7 @@ def _is_unbounded_loop_traversal(text: str, match: re.Match[str]) -> bool:
     applied here to the continuation signal ("loop over the items but never
     indefinitely").
     """
-    window = _immediate_clause(text, match.end())
-    signal = _UNBOUNDED_CONTINUATION_SIGNALS.search(window)
+    signal = _immediate_signal(text, match.end(), traversal=True)
     if signal is None:
         return False
     return not _is_negated_prohibition(text, match.end() + signal.start())
@@ -450,7 +491,9 @@ _STATED_BOUND = re.compile(
 # Do not reach across paragraphs or absorb conditional or unrelated steps.
 _RETRY_STOP_AFTER = re.compile(
     r"\.(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?)"
-    r"stop[ \t]+after[ \t]+[1-9]\d*[ \t]+(?:attempts?|retries|tries)\.?[ \t]*\r?$",
+    rf"stop{_WORD_GAP}after{_WORD_GAP}[1-9]\d*{_WORD_GAP}(?:attempts?|retries|tries)"
+    # A wrapped qualification ("only in test mode") makes the cap conditional.
+    r"(?:\.[ \t]*\r?$|[ \t]*\r?$(?!\n[ \t]*(?-i:only|if|when|unless|except)\b))",
     re.IGNORECASE | re.MULTILINE,
 )
 _RETRY_TIMEOUT_HEADING = re.compile(
@@ -466,9 +509,11 @@ _LOOP_AS_NOUN = re.compile(
 
 
 def _sentence_around(text: str, start: int, end: int) -> str:
-    left = max(text.rfind(".", 0, start), text.rfind("\n\n", 0, start), text.rfind("!", 0, start), text.rfind("?", 0, start))
-    rights = [i for i in (text.find(". ", end), text.find(".\n", end), text.find("\n\n", end)) if i != -1]
-    right = min(rights) if rights else len(text)
+    left = max(text.rfind(sep, 0, start) for sep in (".", "!", "?", "\n\n", "\r\n\r\n"))
+    right = min(
+        (i for sep in (". ", ".\t", ".\n", ".\r\n", "\n\n", "\r\n\r\n") if (i := text.find(sep, end)) != -1),
+        default=len(text),
+    )
     if text[start:end].lower().startswith("retry"):
         cap = _RETRY_STOP_AFTER.match(text, right)
         if cap:
@@ -538,7 +583,12 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     """Require a direct imperative, not a description or a wrapped alternative."""
     start = text.rfind("\n", 0, match.start()) + 1
     # A nested step can inherit a prohibition or retry limit from its parent.
-    # Only assess top-level commands rather than guessing the parent scope.
+    # Require a top-level lead. Include the preceding line only if it forms
+    # the complete "If tests fail," prefix together with this one.
+    if start:
+        previous_start = text.rfind("\n", 0, start - 1) + 1
+        if _RERUN_LEAD.fullmatch(text, previous_start, match.start()):
+            start = previous_start
     lead = text[start:match.start()]
     if not _RERUN_LEAD.fullmatch(lead):
         return False
@@ -901,8 +951,7 @@ def _is_cross_context_persistence(text: str, match: re.Match[str]) -> bool:
     session carryover within the same clause. Bare temporal words such as
     "before" ("keep results sorted before returning them") are not evidence.
     """
-    window = _immediate_clause(text, match.end())
-    return bool(_CROSS_CONTEXT_PERSISTENCE_SIGNALS.search(window))
+    return _immediate_signal(text, match.end(), traversal=False) is not None
 
 
 _LIST_MARKER = re.compile(r"(?:[-*+]|\d+[.)])[ \t]+")

@@ -460,8 +460,13 @@ such as "keep trying until", negative termination such as "don't stop until",
 "continue until" without limits, "retrying / try again / repeat until", and
 missing retry budgets. A match is not reported when the same sentence states a
 bound (`max_iterations`, "at most", "up to 3", "5 attempts", a timeout) or when
-"loop" is a noun being described ("block the agent loop until answered"). These are static
-indicators, not a proof that a loop will or will not terminate.
+"loop" is a noun being described ("block the agent loop until answered").
+H2 recognizes both straight and curly apostrophes in "don't stop until".
+A single line break between words can preserve a direct command such as
+"Rerun the check until it passes." or an immediate cap such as "Retry until
+success. Stop after 3 attempts." A blank line separates those steps.
+See [the wrapped examples](samples/h2-prose.md). These checks cannot prove
+whether a loop will terminate.
 
 ### H3: Schema-Intent Mismatch
 
@@ -478,6 +483,12 @@ Checks selected unscoped requests to remember everything or use all conversation
 history, or context; unbounded always-remember language; and, for chat prompts
 only, long prompts without recognized boundary markers. It does not inspect a
 host's actual context window.
+
+For phrases such as "loop through" (H2 in a system prompt) and "always keep"
+(H4), the next 80 characters can supply a qualifier. A single line break
+can split a phrase like "prior session". This heuristic recognizes selected
+lowercase continuations and can miss unfamiliar wording or longer wraps.
+See [the wrapped system prompt](samples/wrapped-instructions.yaml).
 
 H4.5 (MEDIUM; only `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, Copilot
 instruction files and files with skill front matter, read from disk) reports a

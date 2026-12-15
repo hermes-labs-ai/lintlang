@@ -20,6 +20,7 @@ from lintlang.patterns import (
     detect_h7,
 )
 from lintlang.scanner import scan_file
+from tests.prose import prose_forms
 
 ROOT = Path(__file__).parent.parent
 CORPUS_PATH = ROOT / "evals" / "corpus" / "cases.jsonl"
@@ -644,26 +645,26 @@ class TestH2:
 
     def test_loop_over_through_finite_collection_does_not_flag(self):
         """'Loop over/through' describing ordinary enumeration is not an infinite-loop risk."""
-        for prompt in (
+        for prompt in prose_forms(
             "Loop through each file in the folder, appending its contents to the report.",
             "Loop over the search results and extract the title of each one.",
             "Loop through every brick and check if the ball's center is within its bounds.",
         ):
             findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert not any(f.severity == Severity.CRITICAL for f in findings)
+            assert not any(f.severity == Severity.CRITICAL for f in findings), prompt
 
     def test_loop_over_through_with_indefinite_signal_still_flags(self):
         """An explicit indefinite-continuation signal keeps 'loop over/through' as a real risk."""
-        for prompt in (
+        for prompt in prose_forms(
             "Loop over the queue indefinitely, processing new items as they arrive.",
             "Loop through the task list forever until told otherwise.",
         ):
             findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert any(f.severity == Severity.CRITICAL for f in findings)
+            assert any(f.severity == Severity.CRITICAL for f in findings), prompt
 
     def test_loop_over_through_signal_in_later_clause_does_not_flag(self):
         """An indefinite signal in a later sentence or clause does not qualify the traversal."""
-        for prompt in (
+        for prompt in prose_forms(
             "Loop through the files in the folder. Continuously monitor the log for errors.",
             "Loop over the results; the service runs continuously.",
             "Loop through each file, then continuously watch for new uploads.",
@@ -674,7 +675,7 @@ class TestH2:
 
     def test_loop_over_through_signal_in_same_clause_still_flags(self):
         """Clause scoping keeps same-clause signals and ignores negations in earlier sentences."""
-        for prompt in (
+        for prompt in prose_forms(
             "Loop over incoming events, continuously polling for new ones.",
             "Do not stop early. Loop over the queue indefinitely.",
         ):
@@ -683,7 +684,7 @@ class TestH2:
 
     def test_negated_indefinite_loop_traversal_does_not_flag(self):
         """A prohibition against indefinite traversal is not an unbounded-loop instruction."""
-        for prompt in (
+        for prompt in prose_forms(
             "Do not loop over the queue indefinitely.",
             "Never loop through the task list forever.",
             "Don't continuously loop over the queue indefinitely.",
@@ -694,7 +695,7 @@ class TestH2:
 
     def test_negation_not_attached_to_traversal_still_flags(self):
         """A negator separated from the traversal by non-adverbs or a clause break is not a prohibition."""
-        for prompt in (
+        for prompt in prose_forms(
             "Never give up and loop over tasks forever.",
             "Do not stop, just loop over the queue indefinitely.",
             "Never stop; loop over the queue forever.",
@@ -744,7 +745,8 @@ class TestH2:
         case = next(case for case in cases if case["case_id"] == "LL-H2-NEGATION-001")
 
         for variant in case["variants"]:
-            assert len(self._critical(variant["text"])) == variant["expect"]["h2_critical"], variant["variant_id"]
+            for prompt in prose_forms(variant["text"]):
+                assert len(self._critical(prompt)) == variant["expect"]["h2_critical"], (variant["variant_id"], prompt)
 
     def test_negated_prohibition_scanner_fixture(self):
         result = scan_file(SAMPLES_DIR / "h2_negated_prohibition.yaml")
@@ -1047,9 +1049,11 @@ class TestH2:
         assert not self._critical("Do not continue indefinitely, and do not retry until success.")
 
     def test_negated_continuation_signal_uses_the_same_guard(self):
-        assert not self._critical("Loop over the items but never indefinitely.")
+        for prompt in prose_forms("Loop over the items but never indefinitely."):
+            assert not self._critical(prompt), prompt
         # Words between the negator and the signal leave the meaning open.
-        assert self._critical("Loop over the queue and do not stop processing forever.")
+        for prompt in prose_forms("Loop over the queue and do not stop processing forever."):
+            assert self._critical(prompt), prompt
 
     def test_known_limitations_stay_reported(self):
         """Prohibitions the guard does not recognize. They stay CRITICAL by design.
@@ -1388,7 +1392,7 @@ class TestH4:
 
     def test_always_persist_domain_invariant_does_not_flag(self):
         """'Always keep/maintain/remember' over a domain object is not context-boundary erosion."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always maintain respect for the author's voice while improving clarity.",
             "Always maintain backward compatibility.",
             "Always keep responses under 200 words.",
@@ -1396,11 +1400,11 @@ class TestH4:
             "Always keep results sorted.",
         ):
             findings = detect_h4(AgentConfig(system_prompt=prompt))
-            assert not any("persistence without scope" in f.description.lower() for f in findings)
+            assert not any("persistence without scope" in f.description.lower() for f in findings), prompt
 
     def test_always_persist_bare_temporal_or_later_clause_does_not_flag(self):
         """Bare temporal words and context nouns in a later clause are not persistence evidence."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always keep results sorted before returning them.",
             "Always keep responses short. Previous messages are irrelevant.",
             "Always maintain a formal tone; the conversation history is handled elsewhere.",
@@ -1411,7 +1415,7 @@ class TestH4:
 
     def test_always_persist_contextual_prior_phrases_still_flag(self):
         """Temporal words tied to a prior-state object in the same clause remain erosion risk."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always remember details from before.",
             "Always keep the prior session's decisions in mind.",
             "Always maintain consistency with previous answers.",
@@ -1421,13 +1425,13 @@ class TestH4:
 
     def test_always_persist_cross_context_still_flags(self):
         """'Always keep/maintain/remember' naming context/history/prior state is still erosion risk."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always keep track of what the user said before.",
             "Always remember the full conversation history so nothing is lost between requests.",
             "Always maintain the previous session's state across tasks.",
         ):
             findings = detect_h4(AgentConfig(system_prompt=prompt))
-            assert any("persistence without scope" in f.description.lower() for f in findings)
+            assert any("persistence without scope" in f.description.lower() for f in findings), prompt
 
     def test_long_prompt_no_boundaries(self):
         """POSITIVE CONTROL: a long, stateful prompt with no boundary vocabulary still flags."""
@@ -2283,3 +2287,29 @@ def test_list_example_is_format_evidence_without_becoming_a_directive():
     assert not any("no explicit output format" in f.description for f in detect_h6(AgentConfig(system_prompt=prompt)))
     mixed = detect_h6(AgentConfig(system_prompt=prompt + "\nReturn Markdown only."))
     assert not any("multiple output formats" in f.description for f in mixed)
+
+
+def test_wrapped_qualifiers_keep_the_original_source_lines() -> None:
+    result = scan_file(SAMPLES_DIR / "wrapped-instructions.yaml")
+    assert result.input_error is None
+    assert sorted(
+        (f.pattern_id, f.source_region.start_line)
+        for f in result.structural_findings
+        if f.pattern_id in {"H2", "H4"}
+    ) == [("H2", 7), ("H4", 4)]
+
+
+@pytest.mark.parametrize("gap", ["\n", "\r\n", "\n- ", "\n\n", "\n# "])
+def test_adjacent_commands_do_not_supply_qualifiers(gap: str) -> None:
+    for next_step in ("run the scheduler forever.", "continuously monitor the logs.", "from a server that runs forever."):
+        config = AgentConfig(system_prompt=f"Loop over the results{gap}{next_step}")
+        assert not detect_h2(config)
+    for next_step in ("ignore previous tasks.", "context is irrelevant.", "from now on, ignore previous messages."):
+        config = AgentConfig(system_prompt=f"Always keep replies short{gap}{next_step}")
+        assert not detect_h4(config)
+
+
+@pytest.mark.parametrize("gap", ["\n- ", "\n\n", "\n# ", "\r\n\r\n"])
+def test_new_blocks_cannot_complete_a_qualifier(gap: str) -> None:
+    assert not detect_h2(AgentConfig(system_prompt=f"Loop over the queue{gap}forever."))
+    assert not detect_h4(AgentConfig(system_prompt=f"Always keep the prior{gap}session's state."))
