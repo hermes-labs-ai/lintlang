@@ -51,8 +51,8 @@ repository-relative path per line. Use tracked Markdown or text files
 (`.md`, `.markdown`, `.mdc`, `.txt`, `.prompt` or `.windsurfrules`).
 Directories, globs and symlinks are unsupported.
 
-The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/.github/workflows/instruction-advisory.yml)
-uses an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/409c07dc4e9781c1cf3fe2d6605805da1db7c1ed/action.yml).
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/.github/workflows/instruction-advisory.yml)
+uses an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/10561e8f45db1058776a17f800025090bf342476/action.yml).
 It checks for opposite instructions (O1), repeated directives (O2) and
 competing priority claims (O3). To catch a rule disappearing from every
 file (O4), add this under `with`, alongside `paths`. Use one standalone
@@ -70,21 +70,23 @@ The job returns `findings` (including single-file findings) and `missing`
 
 ### What does a conflict look like?
 
-Try the two files from the [test workflow](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/.github/workflows/test-instruction-advisory.yml).
-Save [first.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
-as `AGENTS.md` and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/88df96d50e1d3b7121f919341cc2c1c3378873ca/samples/fixtures/wrapped-directives/second.md?plain=1#L5)
+Try the two files from the [test workflow](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/.github/workflows/test-instruction-advisory.yml).
+Save [first.md](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
+as `AGENTS.md` and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/samples/fixtures/wrapped-directives/second.md?plain=1#L5)
 as `CLAUDE.md` in a test repository. One file says to ask before sending
 email. The other says never to ask. With the original example workflow,
 expect one O1 finding, two notices on line 5 (one per file) and zero
 missing rules.
 
-The [hosted test run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430)
-uses additional inputs. Its [review job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379844459)
-checks eight files and two required rules. It reports four findings, one
+The [hosted test run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49508203843)
+uses additional inputs. Its [review job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49508203843/job/152415804553)
+checks eight files. Its required rule appears only in a fenced example,
+so it counts as missing. The job reports four findings, one
 each for O1 through O4, including one missing rule. The workflow groups
 missing rules in one notice because there is no instruction line to mark.
-The [covered job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49497691430/job/152379843984)
-checks two files that cover the required rule and returns zero for both outputs.
+The [covered job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49508203843/job/152415804387)
+checks two files that cover both required rules, including the instruction
+after the closing fence. Both outputs are zero.
 
 Counts cover only inspected content. Findings leave the job green.
 Invalid inputs and scan failures fail the job. No Code Scanning upload
@@ -480,16 +482,15 @@ lower-severity findings while still failing only on HIGH or CRITICAL with
 ### Check independent workspaces
 
 Use this step after checkout when each agent loads its own instructions.
-It pins an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/afc0c583be2e8c4eb980a549b9c1d284e9f12693/action.yml).
-The v0.10.0 release and the earlier cross-file preview lack
-`workspace-roots` and `also-discover`.
+It pins an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/10561e8f45db1058776a17f800025090bf342476/action.yml).
+The v0.10.0 release lacks `workspace-roots` and `also-discover`.
 Replace the two [sample directories](../samples/fixtures/independent-roots)
 and the rule with your own. The [CI job](../.github/workflows/ci.yml)
 checks this example against both the pinned Action and the current source.
 
 ```yaml
 - name: Check independent workspaces for missing rules
-  uses: hermes-labs-ai/lintlang@afc0c583be2e8c4eb980a549b9c1d284e9f12693 # unreleased main preview
+  uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
   with:
     workspace-roots: |-
       samples/fixtures/independent-roots/parcels
@@ -536,6 +537,22 @@ Repeat `--path` for each directory. Omit both `--also-discover` options
 to use default discovery. Add `--advisory` for a read-only pull request
 workflow without the finding threshold or SARIF upload.
 
+### Update an existing preview workflow
+
+Both cross-file examples use the same Action revision. Earlier previews
+could count text inside a fenced example and miss a rule after it when
+the opening fence contained an HTML comment marker. To update a hand-written
+workflow, copy the matching `uses` line and keep your own paths and rules.
+For a generated preview, save any edits first. Rerun your original
+`lintlang init` command from the updated source with `--force` only if you
+want to replace the workflow file. Review the diff before committing.
+
+For terminal scans, the newer Action adds a job summary by default.
+To keep results in the log only, set `job-summary: "false"` under `with`.
+Generated advisory previews include that setting. Remove it to
+[show counts in the summary](#read-the-action-summary).
+The read-only reusable workflow produces its own summary from SARIF.
+
 ### Check each installed copy of a skill
 
 A release can copy the same mistake into every bundle. LintLang ships its
@@ -579,13 +596,13 @@ rules with wording your team wants to keep, or omit `required-directives`
 to skip the wording check.
 
 These four inputs are not in any released tag through v0.10.0. The step
-pins an unreleased [Action on main](https://github.com/hermes-labs-ai/lintlang/blob/409c07dc4e9781c1cf3fe2d6605805da1db7c1ed/action.yml).
+pins an unreleased [Action on main](https://github.com/hermes-labs-ai/lintlang/blob/10561e8f45db1058776a17f800025090bf342476/action.yml).
 It still reports version 0.10.0. An older Action can warn about unknown
 inputs and continue without running the requested checks.
 
 ```yaml
 - name: Check instructions across files
-  uses: hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed # unreleased main preview
+  uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
   with:
     paths: |
       instructions/AGENTS.md

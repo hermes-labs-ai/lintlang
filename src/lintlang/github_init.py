@@ -36,8 +36,7 @@ DEFAULT_INPUT_ORDER = (
     Path("AGENTS.override.md"),
 )
 
-_WORKSPACE_PIN = "afc0c583be2e8c4eb980a549b9c1d284e9f12693"
-_PREVIEW_PIN = "409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+_PREVIEW_PIN = "10561e8f45db1058776a17f800025090bf342476"
 
 _WORKFLOW = """name: LintLang
 
@@ -232,6 +231,9 @@ def _workflow(
     if workspace_names:
         inputs.append("also-discover: " + json.dumps("\n".join(workspace_names), ensure_ascii=False))
     if preview_pin:
+        # Generated advisory workflows have always reported to the log only.
+        if template == _ADVISORY_WORKFLOW:
+            inputs.append('job-summary: "false"')
         # Change only the Action revision, before inserting any user values.
         prefix, separator, rest = template.partition("hermes-labs-ai/lintlang@")
         _, body = rest.split("\n", 1)
@@ -365,7 +367,6 @@ def run_init(args: argparse.Namespace) -> int:
                 raise ValueError("--independent-roots requires directories for every --path")
             if overlapping_roots([str(path) for path in directories]):
                 raise ValueError("--independent-roots requires distinct, non-overlapping directories")
-            preview_pin = _WORKSPACE_PIN
             workspace_names = [_literal_line(name, "--also-discover") for name in args.also_discover]
         else:
             targets = list(dict.fromkeys(targets))

@@ -912,7 +912,7 @@ def test_github_guide_preview_matches_the_hosted_consumer_step(tmp_path):
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"]["action-smoke"]["steps"]
     preview = next(s for s in steps if s.get("id") == "pinned-preview")
-    assert step["uses"] == preview["uses"] == "hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+    assert step["uses"] == preview["uses"] == "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
     assert step["with"] == preview["with"]
     assert set(step["with"]) <= set(ACTION["inputs"])
     assert "not in any released tag" in section
