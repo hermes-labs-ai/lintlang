@@ -193,13 +193,16 @@ def _main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "Opt in to cross-file checks for exact opposite directives in scanned "
-            "instruction documents; does not infer semantic equivalence"
+            "instruction documents, including Markdown soft wraps. Does not infer semantic equivalence"
         ),
     )
     scan_parser.add_argument(
         "--repeated-directives",
         action="store_true",
-        help="Report identical explicit directives in three or more instruction files (O2, info)",
+        help=(
+            "Report identical explicit directives in three or more instruction files "
+            "including Markdown soft wraps (O2, info)"
+        ),
     )
     scan_parser.add_argument(
         "--min-severity",

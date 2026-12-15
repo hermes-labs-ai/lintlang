@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,13 +18,17 @@ if TYPE_CHECKING:
 
 _LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
 _SUBJECT = r"(?:you\s+)?"
+_POSITIVE = r"(?:always|must|should|shall|do)"
+_NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
+_LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
+_DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
+_INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
 _NEGATIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_SUBJECT}(?:must\s+not|mustn['’]t|should\s+not|shouldn['’]t|"
-    r"shall\s+not|do\s+not|don['’]t|never)\s+(?P<action>.+?)\s*[.!?]?$",
+    rf"^{_LIST_PREFIX}{_SUBJECT}{_NEGATIVE}\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _POSITIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_SUBJECT}(?:always|must|should|shall|do)\s+(?P<action>.+?)\s*[.!?]?$",
+    rf"^{_LIST_PREFIX}{_SUBJECT}{_POSITIVE}\s+(?P<action>.+?)\s*[.!?]?$",
     re.IGNORECASE,
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -422,10 +426,8 @@ class _Quote:
         self.paragraph = not self.fence and not self.layout
 
 
-def _extract_directives(
-    lines: list[str], first_line: int, source_key: str, source_path: str,
-) -> list[_Directive]:
-    directives: list[_Directive] = []
+def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str | None]]:
+    """Yield eligible physical lines. None invalidates a partially read directive."""
     fence_char: str | None = None
     fence_width = 0
     list_indent = 0
@@ -442,9 +444,7 @@ def _extract_directives(
     close_column = 0
     example_depth: int | None = None
 
-    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
     for index, line in enumerate(lines):
-        line_number = first_line + index
         if index <= skip_until:
             if index == skip_until:
                 _, in_comment = _strip_html_comments(line.expandtabs(4)[close_column:], False)
@@ -526,6 +526,8 @@ def _extract_directives(
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
         if had_comment:
+            if markdown and not line.lstrip().startswith("<!--"):
+                yield index, None
             # An inline comment can leave an ordinary paragraph open.
             paragraph = (
                 markdown and bool(line.strip()) and not line.lstrip().startswith("<!--")
@@ -535,6 +537,7 @@ def _extract_directives(
         fence = _FENCE.match(visible)
         if fence is not None:
             if markdown and not _opens_fence(visible):
+                yield index, None
                 paragraph = True
                 continue
             fence_char = fence.group(1)[0]
@@ -542,6 +545,8 @@ def _extract_directives(
             continue
         if visible.startswith(("    ", "\t")):
             paragraph = markdown and was_paragraph and bool(visible.strip())
+            if paragraph:
+                yield index, None
             continue
         stripped = visible.strip()
         if not stripped:
@@ -567,15 +572,77 @@ def _extract_directives(
         if stripped.startswith(">") or (markdown and _SETEXT_UNDERLINE.fullmatch(visible)):
             continue
         paragraph = markdown and (was_paragraph or not _LINK_DEFINITION.match(visible))
-        if example_indent or example_depth is not None or "`" in stripped:
+        if example_indent or example_depth is not None:
+            continue
+        if "`" in stripped:
+            yield index, None
             continue
 
         # The underline must be in the same block as its heading.
         if markdown and not lazy and index + 1 < len(lines):
             underline = lines[index + 1].expandtabs(4)
             if underline.startswith(" " * list_indent) and _SETEXT_UNDERLINE.fullmatch(underline[list_indent:]):
+                yield index, None
                 continue
+        yield index, stripped
 
+
+def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
+    """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
+    start = 0
+    parts: list[str] = []
+
+    def needs_action() -> bool:
+        # "Do" can be the action in "You must not / do this". A lead has at
+        # most three words, so never rebuild a long paragraph at every break.
+        return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
+
+    def assembled() -> tuple[int, str, str]:
+        evidence = " ".join(line.strip() for line in lines[start:start + len(parts)])
+        return start, " ".join(parts), evidence
+
+    for i, body in _instruction_lines(lines, markdown):
+        raw = lines[i].strip()
+        if not markdown:
+            if body is not None:
+                yield i, body, raw
+            continue
+
+        begins = _DIRECTIVE_START.match(body or raw)
+        # "You / must check" starts a directive, but "before / you / send"
+        # belongs to the action already in progress.
+        if body and body.lower() == "you" and i + 1 < len(lines):
+            begins = _DIRECTIVE_START.match(lines[i + 1].strip())
+        if parts and (
+            i != start + len(parts)
+            or (begins and not needs_action())
+            or _LIST_ITEM.match(raw)
+            or _LINK_DEFINITION.match(raw)
+            or (_HTML_TAG.match(raw) and raw.endswith(">"))
+            or parts[-1].endswith((".", "!", "?", ":", ";", "\\"))
+            or lines[i - 1].endswith("  ")
+        ):
+            if not needs_action():
+                yield assembled()
+            parts.clear()
+        if body is None:
+            # Do not report a prefix of a heading or an unsupported inline example.
+            parts.clear()
+        elif parts:
+            parts.append(body)
+        elif begins or body.lower() == "you":
+            start = i
+            parts.append(body)
+    if parts and not needs_action():
+        yield assembled()
+
+
+def _extract_directives(
+    lines: list[str], first_line: int, source_key: str, source_path: str,
+) -> list[_Directive]:
+    directives: list[_Directive] = []
+    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
+    for index, stripped, text in _directive_text(lines, markdown):
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
         positive = False
         if match is None:
@@ -587,7 +654,7 @@ def _extract_directives(
         action = " ".join(match.group("action").split()).rstrip(".!?")
         if action:
             directives.append(
-                _Directive(source_key, source_path, line_number, action, positive, lines[index].strip())
+                _Directive(source_key, source_path, first_line + index, action, positive, text)
             )
     return directives
 
