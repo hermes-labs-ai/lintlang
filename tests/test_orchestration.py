@@ -78,6 +78,57 @@ def test_does_not_compare_directives_from_the_same_file(tmp_path):
     assert errors == []
 
 
+@pytest.mark.parametrize("emphasized", [
+    "**Never ask before sending email.**",
+    "**Never ask before sending email**.",
+    "*Never ask before sending email.*",
+    "__Never ask before sending email.__",
+    "_Never ask before sending email._",
+    "- **Never ask before sending email.**",
+])
+def test_emphasis_around_a_whole_rule_does_not_hide_a_conflict(tmp_path, emphasized):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text(f"# Instructions\n\n{emphasized}\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert errors == []
+    [(source, finding)] = findings
+    assert source == str(first)
+    assert finding.code == "O1"
+    assert finding.source_region.start_line == 3
+    # The report quotes each file as written rather than the stripped action.
+    assert emphasized.lstrip("- ") in finding.evidence
+
+
+def test_emphasis_inside_an_action_still_distinguishes_rules(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text("# Instructions\n\nNever ask before **sending email**.\n", encoding="utf-8")
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert findings == []
+    assert errors == []
+
+
+def test_partial_emphasis_on_the_lead_is_not_a_directive(tmp_path):
+    first = tmp_path / "AGENTS.md"
+    second = tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\n\nAlways ask before sending email.\n", encoding="utf-8")
+    second.write_text(
+        "# Instructions\n\n**Note:** never ask before sending email.\n", encoding="utf-8",
+    )
+
+    findings, errors = detect_cross_file_conflicts(_scan_documents(first, second))
+
+    assert findings == []
+    assert errors == []
+
+
 def test_reports_a_read_failure_instead_of_silently_skipping_a_file(tmp_path):
     first = tmp_path / "AGENTS.md"
     second = tmp_path / "CLAUDE.md"

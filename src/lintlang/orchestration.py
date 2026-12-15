@@ -17,18 +17,26 @@ if TYPE_CHECKING:
     from .scanner import ScanResult
 
 _LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
+# Bold or italic wrapped around a whole rule is presentation, not a code span
+# or an example label. Only a run that also closes the line is removed, so
+# inline markup inside the action is left alone.
+_EMPHASIS_RUN = r"(?:\*\*|\*|__|_)?"
+_EMPHASIS = r"(?P<emphasis>\*\*|\*|__|_)?"
+_EMPHASIS_END = r"(?(emphasis)(?P=emphasis)|)"
 _SUBJECT = r"(?:you\s+)?"
 _POSITIVE = r"(?:always|must|should|shall|do)"
 _NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
-_LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
+_LEAD = rf"{_LIST_PREFIX}{_EMPHASIS_RUN}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
 _DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
-_INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
+_INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}{_EMPHASIS_RUN}you|{_LEAD})", re.IGNORECASE)
 _NEGATIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_SUBJECT}{_NEGATIVE}\s+(?P<action>.+?)\s*[.!?]?$",
+    rf"^{_LIST_PREFIX}{_EMPHASIS}{_SUBJECT}{_NEGATIVE}"
+    rf"\s+(?P<action>.+?)\s*[.!?]?{_EMPHASIS_END}[.!?]?\s*$",
     re.IGNORECASE,
 )
 _POSITIVE_DIRECTIVE = re.compile(
-    rf"^{_LIST_PREFIX}{_SUBJECT}{_POSITIVE}\s+(?P<action>.+?)\s*[.!?]?$",
+    rf"^{_LIST_PREFIX}{_EMPHASIS}{_SUBJECT}{_POSITIVE}"
+    rf"\s+(?P<action>.+?)\s*[.!?]?{_EMPHASIS_END}[.!?]?\s*$",
     re.IGNORECASE,
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")

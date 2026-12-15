@@ -60,6 +60,27 @@ def test_setext_rules_do_not_apply_to_plain_text():
     assert [(d.line, d.action) for d in directives] == [(1, "send email")]
 
 
+@pytest.mark.parametrize(("line", "expected"), [
+    ("**Always send email.**", "send email"),
+    ("*Always send email.*", "send email"),
+    ("__Always send email.__", "send email"),
+    ("**Always send email**.", "send email"),
+    ("Always send **email**.", "send **email**"),
+])
+def test_emphasis_runs_are_stripped_only_when_they_wrap_the_rule(line, expected):
+    from lintlang.orchestration import _extract_directives
+
+    directives = _extract_directives([line], 1, "a", "AGENTS.md")
+    assert [d.action for d in directives] == [expected]
+
+
+@pytest.mark.parametrize("line", ["*Always send email.**", "**Always** send email."])
+def test_unbalanced_or_partial_emphasis_is_not_normalized(line):
+    from lintlang.orchestration import _extract_directives
+
+    assert [d.action for d in _extract_directives([line], 1, "a", "AGENTS.md")] != ["send email"]
+
+
 @pytest.mark.parametrize(("markdown", "expected"), [
     ("- ```make test``` runs the suite\n\nAlways send email.\n", [3]),
     ("- ```text\n  sample\n\nAlways send email.\n", [4]),
