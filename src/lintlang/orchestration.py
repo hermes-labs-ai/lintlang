@@ -21,7 +21,6 @@ _SUBJECT = r"(?:you\s+)?"
 _POSITIVE = r"(?:always|must|should|shall|do)"
 _NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
 _LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
-_PROHIBITION_START = re.compile(rf"^{_SUBJECT}{_NEGATIVE}(?:\s|$)", re.IGNORECASE)
 _DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
 _INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
 _NEGATIVE_DIRECTIVE = re.compile(
@@ -598,67 +597,66 @@ def _table_header(lines: list[str], index: int) -> bool:
     return all(re.fullmatch(r":?-+:?", cell.strip()) for cell in cells)
 
 
-def _ends_instruction(text: str) -> bool:
-    text = text.rstrip('")]}*_' + "'”’")
-    if text.endswith(".") and text.rsplit(maxsplit=1)[-1].lstrip("([").lower() in {"e.g.", "i.e.", "vs.", "etc."}:
-        return False
+def _ends_instruction(text: str, current: str) -> bool:
+    text = text.rstrip("\"')]}*_”’")
+    if text.endswith("."):
+        token = text.rsplit(maxsplit=1)[-1].lstrip("([").lower()
+        if token in {"e.g.", "i.e.", "vs."} or (token == "etc." and current[0].islower()):
+            return False
     return text.endswith((".", "!", "?", ":", ";", "\\"))
 
 
-_CLAUSE_OPENERS = {
-    "that", "which", "who", "where", "whether", "when", "whenever", "while",
-    "until", "unless", "if", "before", "after", "because", "once", "how",
+_RELATIVE = {"that", "which", "who", "whom", "whose"}
+_CONNECTORS = _RELATIVE | {
+    "where", "whether", "when", "whenever", "while", "until", "unless", "if", "before", "after", "because", "how",
 }
+_SUBJECT_WORDS = {"you", "they", "we", "it", "i", "he", "she"}
+_DETERMINERS = {"the", "a", "an", "these", "those", "our", "their", "your", "its", "each", "any"}
 
 
-def _clause_pending(pending: str, text: str) -> str:
-    """Carry a clause opener across its subject without rescanning earlier lines."""
-    for token in text.lower().split():
-        if token in _CLAUSE_OPENERS:
-            pending = token
-        elif token[-1] in ".!?:;" or _DIRECTIVE_START.fullmatch(token):
-            pending = ""
-    return pending
-
-
-def _continues_clause(previous: str, current: str, following: str, pending: str) -> bool:
-    """Distinguish a soft-wrapped auxiliary from a new imperative."""
+def _continues_clause(parts: list[str], current: str, following: str) -> bool:
+    """Require a local cue to override a new directive at the start of a line."""
     if not current[0].islower():
         return False
+    # Only inspect the tail, even for a paragraph split after every word.
+    # A connector earlier in the paragraph cannot capture the next rule.
+    words = " ".join(parts[-6:]).lower().rsplit(maxsplit=6)[-6:]
+    last = words[-1]
     lead = current.split(maxsplit=2)
-    last = previous.rsplit(maxsplit=1)[-1].lower()
-    relative = pending in {"who", "which", "that"} and not previous.lower().endswith("do that")
-    if lead[0] in {"always", "never"}:
-        # Both "files that / never change" and "files that have / never
-        # changed" use a frequency adverb, not an independent prohibition.
-        return relative or last in {
-            "am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should", "has", "have", "had",
-        }
-    if _PROHIBITION_START.match(current):
-        # An imperative "do not" normally starts its own rule. Require
-        # a nearby relative subject to treat it as a subordinate verb.
-        if lead[0] in {"do", "don't", "don’t", "you"}:
-            return relative and last in {"who", "which", "that", "you", "we", "they"}
-        return relative and last != "to"
-    if pending in {"before", "after", "while", "when"} and last.endswith("ing"):
-        # "before merging" can be complete. Don't clear the opener at
-        # an internal noun modifier such as "while the logging service".
-        return False
-    if last == "once":
-        # In "run migrations once", once modifies a complete action.
-        return False
+    if last in {"and", "or", "but"}:
+        return True
     if last == "to" and lead[0] == "do":
         # "what to / do next" is an infinitive. Keep "do / not" independent.
         next_word = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         return next_word.lower() != "not"
-    return bool(pending)
+    if lead[0] in {"always", "never"} and last in {
+        "am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should", "has", "have", "had",
+    }:
+        return True
+    # Prefer an independent rule unless a relative pronoun or a short
+    # subject is still waiting for its verb ("files that the team / must").
+    for i in range(len(words) - 1, -1, -1):
+        word = words[i]
+        if word in _CONNECTORS:
+            subject = words[i + 1:]
+            if not subject:
+                if word == "that" and i and words[i - 1] == "do":
+                    return False
+                return word in _RELATIVE or lead[0] == "you"
+            if len(subject) == 1:
+                return subject[0] in _SUBJECT_WORDS or word in {"whose", "whom"} or (
+                    word in _RELATIVE and subject[0].endswith("s")
+                )
+            return subject[0] in _DETERMINERS
+        if word[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(word):
+            return False
+    return False
 
 
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
     parts: list[str] = []
-    pending = ""
 
     def needs_action() -> bool:
         # "Do" can be the action in "You must not / do this". A lead has at
@@ -688,9 +686,9 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             or _LINK_DEFINITION.match(raw)
             or (_HTML_TAG.match(raw) and raw.endswith(">"))
             or _table_header(lines, i)
-            or _ends_instruction(parts[-1])
+            or _ends_instruction(parts[-1], body or raw)
             or lines[i - 1].endswith("  ")
-            or (begins and not needs_action() and not _continues_clause(parts[-1], body or raw, following, pending))
+            or (begins and not needs_action() and not _continues_clause(parts, body or raw, following))
         ):
             if not needs_action():
                 yield assembled()
@@ -701,8 +699,6 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         elif parts or begins or body.lower() == "you":
             if not parts:
                 start = i
-                pending = ""
-            pending = _clause_pending(pending, body)
             parts.append(body)
     if parts and not needs_action():
         yield assembled()

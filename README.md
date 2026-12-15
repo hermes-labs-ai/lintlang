@@ -83,9 +83,11 @@ one space and report the first line. For example, in the
 the rules about sending reports have different conditions. Only the rules
 about asking before sending email conflict. A blank line, a new list item
 or a new explicit directive starts a separate instruction. The checks use
-English cues such as “files that the team” to keep a wrapped “must” with
-its subject. These cues can miss ambiguous sentence breaks. Use a separate
-list item for each rule to make the boundary explicit.
+up to six preceding words to decide whether a lowercase directive opener
+continues a clause. For example, “must” after “files that the team” stays
+with its subject. Long subjects, ambiguous sentence breaks and paraphrases
+can still produce missed or extra findings. Use one list item per rule to
+make the boundary explicit.
 
 **Did Codex get the whole file?** A nested `AGENTS.md` can pass a scan
 and still be cut short at startup. [Check the combined size and find where

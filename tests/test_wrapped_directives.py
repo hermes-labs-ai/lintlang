@@ -187,3 +187,24 @@ def test_relative_clauses_keep_frequency_and_compound_subjects(clause):
 @pytest.mark.parametrize("rule", ["fix bugs that block release", "report a bug when you see it"])
 def test_do_not_begins_a_new_rule_after_a_complete_clause(rule):
     assert _rules(f"always {rule}\ndo not share logs") == [(1, rule, True), (2, "share logs", False)]
+
+
+@pytest.mark.parametrize("text", [
+    "files that are always referenced and\nshould be retained",
+    "files whose owners\nshould be notified",
+    "files that reviewers\nmust retain",
+    "files while the nightly billing\nshould be running",
+    "files that the team\nwill retain and\nmust archive",
+])
+def test_compound_conditions_remain_one_action(text):
+    assert _rules(f"Never delete {text}.") == [(1, "delete " + text.replace("\n", " "), False)]
+
+
+@pytest.mark.parametrize("action", ["verify that tests pass", "fix bugs that block release", "record who you spoke to"])
+@pytest.mark.parametrize("modal", ["must not", "should not", "never"])
+def test_a_distant_opener_is_not_enough_to_merge_two_rules(action, modal):
+    assert _rules(f"always {action}\n{modal} share logs") == [(1, action, True), (2, "share logs", False)]
+
+
+def test_etc_can_end_a_sentence():
+    assert _rules("Never share tokens, etc.\nThe security team audits this.") == [(1, "share tokens, etc", False)]
