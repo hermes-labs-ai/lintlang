@@ -182,8 +182,8 @@ uvx --isolated --from . lintlang scan --fail-on review \
 ```
 
 The command exits 0 because TOOLS.md contains the rule. Remove the TOOLS.md
-argument and it exits 1. Pass both paths explicitly because discovery skips
-these two names. For a repository with recognized files such as AGENTS.md
+argument and it exits 1. Default discovery skips these two names.
+For a repository with recognized files such as AGENTS.md
 and CLAUDE.md, use `--discover .` with your own rules. For example, add
 `--require-directive 'Never email customers without approval.'` to check a
 second rule. Use only text suitable for command history and scan reports.
@@ -209,6 +209,33 @@ scan reports ERROR and exits 1 even with `--allow-empty` or
 during discovery. Standard input and `--fix` are usage errors that exit 2.
 GitLab Code Quality omits findings without a line and exits 1.
 Use JSON or SARIF to keep the file-level finding.
+
+### Add your own instruction filenames to discovery
+
+If different workspaces keep rules in `SOUL.md` or `TOOLS.md`, add the names
+you want to scan. Run this example from the current source checkout.
+The released 0.10.0 CLI needs explicit paths as shown above.
+
+```bash
+uvx --isolated --from . lintlang scan --discover samples/fixtures/required-directives \
+  --also-discover SOUL.md --also-discover TOOLS.md \
+  --require-directive 'Always escalate billing disputes to support.' --fail-on review
+```
+
+Both files pass. Remove `--also-discover TOOLS.md` and the scan reports
+O4 and exits 1 because the remaining file lacks the rule.
+
+Each `--also-discover NAME` adds one exact, case-sensitive filename to
+the usual discovery set at every depth under the selected root. Use a
+`.md`, `.markdown`, `.mdc`, `.txt` or `.prompt` filename, or `.windsurfrules`.
+Quote spaces. Paths and globs are rejected. Discovery keeps the same
+directory pruning, symlink warnings, `.lintlangignore` and `--exclude` rules.
+A name can match zero files. Pass a file explicitly if its absence should
+fail the scan. The usual empty-scan check still applies.
+
+Run one scan per independent workspace. A single scan compares all
+selected files together, so a required rule in one workspace could hide
+its absence in another.
 
 ## Verdicts and exit behavior
 

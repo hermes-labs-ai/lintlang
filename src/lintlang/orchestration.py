@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import Finding, Severity, SourceRegion
-from .parsers import parse_text, read_file_text
+from .parsers import is_instruction_text_path, parse_text, read_file_text
 
 if TYPE_CHECKING:
     from .scanner import ScanResult
@@ -772,7 +772,7 @@ def is_instruction_document(result: ScanResult) -> bool:
     return (
         result.input_error is None and result.skipped is None
         and bool(result.inspected.get("instructions") or result.inspected.get("system_prompt"))
-        and (path.name == ".windsurfrules" or path.suffix.lower() in {".md", ".markdown", ".mdc", ".txt", ".prompt"})
+        and is_instruction_text_path(path)
     )
 
 
