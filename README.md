@@ -205,8 +205,8 @@ With [uv](https://docs.astral.sh/uv/) installed, run this from your project root
 uvx --isolated lintlang scan --discover .
 ```
 If two files each claim highest priority, try the
-[opt-in priority check](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#competing-priority-claims)
-from a source checkout. The published 0.10.0 CLI lacks `--priority-claims`.
+[opt-in priority check](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L135)
+from a source checkout if your installed CLI lacks `--priority-claims`.
 
 [`--isolated`](https://docs.astral.sh/uv/reference/cli/#uv-tool-run--isolated)
 uses a separate environment even when you have a copy installed with

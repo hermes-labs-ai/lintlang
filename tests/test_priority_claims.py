@@ -157,3 +157,10 @@ def test_markdown_wraps_keep_the_topic_and_first_line(documents, capsys):
     [(_, finding)] = _claims(_scan(capsys, *documents, FLAG))
     assert finding["line"] == 3
     assert finding["related_locations"] == [{"file": "CLAUDE.md", "line": 1}]
+
+
+@pytest.mark.parametrize("topic", ["", " for sending email"])
+def test_space_before_punctuation_preserves_the_topic(documents, capsys, topic):
+    Path(documents[0]).write_text(f"This file has highest priority{topic} .\n", encoding="utf-8")
+    Path(documents[1]).write_text(f"This document has the highest priority{topic}!\n", encoding="utf-8")
+    assert len(_claims(_scan(capsys, *documents, FLAG))) == 1

@@ -898,6 +898,8 @@ def _extract_claims(lines: list[str], first_line: int, source_key: str, source_p
     markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
     for index, text in _claim_lines(lines, markdown):
         normalized = " ".join(text.split())
+        if normalized.endswith((" .", " !")):
+            normalized = normalized[:-2] + normalized[-1]
         match = _PRIORITY.fullmatch(normalized)
         if match is None:
             continue
