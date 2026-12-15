@@ -344,6 +344,11 @@ inputs and continue without running the requested checks.
     sarif-file: lintlang-preview.sarif
 ```
 
+All four checks compare inspected Markdown and plain-text instructions
+in `.md`, `.markdown`, `.mdc`, `.prompt`, `.txt` and `.windsurfrules` files.
+They exclude skipped files, YAML and JSON configs, and Python source.
+Those configs and source files can still produce regular scan findings.
+
 Each input can run alone. The example writes a SARIF report and fails
 on any MEDIUM or higher finding. For an advisory scan, omit `fail-on`.
 
@@ -398,9 +403,7 @@ wording suitable for logs and reports.
 
 O4 runs the [required directive check](https://github.com/hermes-labs-ai/lintlang/blob/f6302399468dfc69cc62ed8bbaa64f249074e853/llms-full.txt#L172) once across
 the selected files. Each rule needs an exact standalone match in at least
-one inspected instruction document. Eligible files are `.md`, `.markdown`,
-`.mdc`, `.prompt`, `.txt` and `.windsurfrules`. Skipped files, YAML and JSON
-configs, and Python source do not count. Case and punctuation matter.
+one eligible instruction document. Case and punctuation matter.
 Whitespace is normalized and a leading list marker is optional. Use ordinary
 line breaks between rules. Unicode line separators also start a new rule.
 With O4 enabled, the scan fails even in advisory mode if no documents
