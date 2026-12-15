@@ -173,7 +173,20 @@ def configure_init_parser(subparsers: argparse._SubParsersAction) -> None:
         metavar="TEXT",
         help="With --cross-file-preview, require this standalone wording. Repeat for each rule",
     )
-    parser.add_argument(
+    # --c was already accepted as shorthand for --cross-file-preview.
+    parser.add_argument("--c", dest="cross_file_preview", action="store_true", help=argparse.SUPPRESS)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument(
+        "--stdout",
+        action="store_true",
+        help="Print only the generated YAML without reading or writing the workflow",
+    )
+    output.add_argument(
+        "--check",
+        action="store_true",
+        help="Compare without writing or printing YAML. Exit 1 if the workflow is missing or differs",
+    )
+    output.add_argument(
         "--force",
         action="store_true",
         help="Replace an existing LintLang workflow whose content differs",
@@ -273,22 +286,27 @@ def _write_new(path: Path, data: bytes, mode: int) -> None:
         raise
 
 
-def _install_workflow(root: Path, destination: Path, content: str, force: bool) -> str:
-    """Publish only complete workflows. Never upgrade a create to an overwrite."""
+def _sync_workflow(root: Path, destination: Path, content: str, *, force: bool, check: bool) -> str:
+    """Compare before staging any writes. Never upgrade a create to an overwrite."""
     _check_workflow_path(root, destination)
     try:
         existing = destination.lstat()
     except FileNotFoundError:
         existing = None
-    if existing is not None:
-        relative = destination.relative_to(root)
+    relative = destination.relative_to(root)
+    if existing is None:
+        if check:
+            raise ValueError(f"workflow is missing: {relative}")
+    else:
         if not stat.S_ISREG(existing.st_mode):
             raise ValueError(f"workflow destination is not a file: {relative}")
         original = destination.read_bytes()
         if original.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") == content:
             return "Up to date"
+        if check:
+            raise ValueError(f"workflow differs: {relative}")
         if not force:
-            raise ValueError(f"{relative} already exists and differs; review it or rerun with --force")
+            raise ValueError(f"{relative} already exists and differs. Review with --stdout or replace with --force")
         if not existing.st_mode & 0o222 or not os.access(destination, os.W_OK):
             raise ValueError(f"workflow is not writable: {relative}")
 
@@ -386,15 +404,26 @@ def run_init(args: argparse.Namespace) -> int:
         workflow_path, template = _WORKFLOW_PATH, _WORKFLOW
     destination = root / workflow_path
     content = _workflow(targets, template, preview_pin, required, workspace_names)
+    if args.stdout:
+        try:
+            sys.stdout.write(content)
+        except (OSError, UnicodeError):
+            print("Error: could not print workflow", file=sys.stderr)
+            return 1
+        return 0
     try:
-        action = _install_workflow(root, destination, content, args.force)
+        action = _sync_workflow(root, destination, content, force=args.force, check=args.check)
     except (OSError, UnicodeError):
-        print(f"Error: could not read or write workflow: {workflow_path}", file=sys.stderr)
+        operation = "read" if args.check else "read or write"
+        print(f"Error: could not {operation} workflow: {workflow_path}", file=sys.stderr)
         return 1
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
+    if args.check:
+        print(f"Up to date: {workflow_path}")
+        return 0
     if preview_pin:
         print(f"Cross-file preview: unreleased Action {preview_pin}")
     summary = ", ".join(targets)
