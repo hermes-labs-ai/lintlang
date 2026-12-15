@@ -7,6 +7,7 @@ import io
 import math
 import os
 import sys
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -50,7 +51,8 @@ def _quality_threshold(value: str) -> float:
     return threshold
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, review_sink: Callable[[str], None] | None = None) -> int:
+    """Optionally send a counts-only review of terminal findings to a host."""
     # Windows pipes can default to an ANSI code page even when the console
     # supports Unicode. Keep CLI output lossless without changing a caller's
     # replacement streams, interactive terminal, or subsequent writes.
@@ -62,10 +64,10 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 restore.callback(stream.reconfigure, encoding=stream.encoding, errors=stream.errors)
                 stream.reconfigure(encoding="utf-8", errors=stream.errors)
-        return _main(argv)
+        return _main(argv, review_sink)
 
 
-def _main(argv: list[str] | None = None) -> int:
+def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> int:
     parser = argparse.ArgumentParser(
         prog="lintlang",
         description="Linguistic linter for AI agent systems. H1-H7 structural analysis with PASS/REVIEW/FAIL verdicts.",
@@ -300,7 +302,7 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "patterns":
         return _cmd_patterns()
     elif args.command == "scan":
-        return _cmd_scan(args)
+        return _cmd_scan(args, review_sink)
     elif args.command == "preflight":
         return run_preflight(args)
     elif args.command == "init":
@@ -336,7 +338,7 @@ def _cmd_patterns() -> int:
     return 0
 
 
-def _cmd_scan(args: argparse.Namespace) -> int:
+def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | None) -> int:
     """Scan files with H1-H7 structural detectors."""
     import json as json_mod
     import time
@@ -863,6 +865,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             "Pass an explicit file, widen --discover, or use --allow-empty.",
         )
 
+    def review_note() -> str:
+        from .review import format_review
+
+        return format_review(
+            results.values(),
+            show_example=not args.no_suggestions,
+            filtered=bool(args.patterns) or args.min_severity != "info",
+            suppressed=sum(baseline_counts.values()) if args.baseline else None,
+            skipped_links=len(skipped_symlinks),
+        )
+
     # Output
     if args.format == "terminal":
         use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -886,16 +899,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             for result in skipped_files:
                 print(f"    - {result.file}: {result.skipped}")
             print()
+        if review_sink is not None and any(r.structural_findings for r in results.values()):
+            review_sink(review_note())
     elif args.format == "review":
-        from .review import format_review
-
-        print(format_review(
-            results.values(),
-            show_example=not args.no_suggestions,
-            filtered=bool(args.patterns) or args.min_severity != "info",
-            suppressed=sum(baseline_counts.values()) if args.baseline else None,
-            skipped_links=len(skipped_symlinks),
-        ))
+        print(review_note())
     elif args.format == "markdown":
         for key, result in results.items():
             if result.input_error:
