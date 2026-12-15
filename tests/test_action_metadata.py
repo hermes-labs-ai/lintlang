@@ -621,6 +621,43 @@ def test_action_workspace_report_cannot_replace_discovery_inputs(tmp_path, name)
     assert target.read_bytes() == original
 
 
+def test_workspace_report_rejects_an_input_alias_but_can_refresh_a_report(tmp_path):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    source = root / "AGENTS.md"
+    report = root / "review.sarif"
+    report.hardlink_to(source)
+    env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_SARIF_FILE=str(report))
+    rejected = _run_action("sarif", tmp_path, env)
+    assert rejected.returncode != 0 and "must differ" in rejected.stderr
+    assert report.samefile(source)
+    report.unlink()
+    report.write_text("previous report", encoding="utf-8")
+    assert _run_action("sarif", tmp_path, env).returncode == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["runs"][0]["invocations"][0]["executionSuccessful"]
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", "SOUL.txt", "agent.yaml", ".lintlangignore"])
+def test_workspace_report_rejects_case_aliases(tmp_path, name):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    (root / "SOUL.txt").write_text("Use plain language.\n", encoding="utf-8")
+    (root / "agent.yaml").write_text("system_prompt: Use plain language.\n", encoding="utf-8")
+    (root / ".lintlangignore").write_text("vendor/**\n", encoding="utf-8")
+    source = root / name
+    original = source.read_bytes()
+    alias = tmp_path / "AGENTS" / name.swapcase()
+    if not alias.exists() or not source.samefile(alias):
+        pytest.skip("case-sensitive filesystem")
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_ALSO_DISCOVER="SOUL.txt",
+        LINTLANG_SARIF_FILE=str(alias),
+    )
+    completed = _run_action("sarif", tmp_path, env)
+    assert source.read_bytes() == original
+    assert completed.returncode != 0 and "must differ" in completed.stderr
+
+
 def test_action_missing_workspace_publishes_a_failed_scan_in_advisory_mode(tmp_path):
     _write_pair(tmp_path / "agents")
     env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents\nmissing", LINTLANG_FAIL_ON="")

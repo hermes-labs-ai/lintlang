@@ -280,16 +280,29 @@ runs:
         if baseline and collides(baseline):
             raise SystemExit("Error: inputs baseline and sarif-file must differ.")
 
-        if roots and any(resolved.is_relative_to(Path(root).resolve()) for root in paths):
-            from lintlang.instructions import is_recognized_instruction_path
+        if roots:
+            from lintlang.instructions import RECOGNIZED_INSTRUCTION_BASENAMES
 
-            # Protect discovery inputs even when a workspace has no findings.
-            # Markdown profiles can also be selected by their front matter.
-            if (
-                is_recognized_instruction_path(resolved)
-                or resolved.name in names.splitlines()
-                or resolved.name == ".lintlangignore"
-                or resolved.name.endswith(".md")
+            reserved = RECOGNIZED_INSTRUCTION_BASENAMES.union(names.splitlines(), {".lintlangignore"})
+
+            def protected(name):
+                # Markdown profiles may be selected by layout or front matter.
+                return name in reserved or name.endswith((".md", ".mdc"))
+
+            # resolve() can preserve a different spelling of the same directory
+            # or file on case-insensitive and Unicode-normalizing filesystems.
+            def in_workspace(root):
+                return resolved.is_relative_to(root.resolve()) or (
+                    root.is_dir() and any(p.exists() and root.samefile(p) for p in resolved.parents)
+                )
+
+            if any(in_workspace(Path(root)) for root in paths) and (
+                protected(resolved.name) or (
+                    resolved.exists() and any(
+                        protected(entry.name) and entry.is_file() and resolved.samefile(entry)
+                        for entry in resolved.parent.iterdir()
+                    )
+                )
             ):
                 raise SystemExit("Error: sarif-file must differ from workspace instruction and ignore files.")
 
