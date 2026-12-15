@@ -66,6 +66,7 @@ def test_setext_rules_do_not_apply_to_plain_text():
     ("__Always send email.__", "send email"),
     ("**Always send email**.", "send email"),
     ("Always send **email**.", "send **email**"),
+    ("_Never log API_KEY._", "log API_KEY"),
 ])
 def test_emphasis_runs_are_stripped_only_when_they_wrap_the_rule(line, expected):
     from lintlang.orchestration import _extract_directives
@@ -88,12 +89,13 @@ def test_emphasized_sample_conflicts_with_plain_opposite():
     assert "**Always send email.**" in finding.evidence
 
 
-def test_partial_emphasis_cannot_split_an_action_across_soft_wraps(tmp_path):
+@pytest.mark.parametrize("tail", ["**you must contact** for consent.", "**you must contact**."])
+def test_partial_emphasis_cannot_split_an_action_across_soft_wraps(tmp_path, tail):
     first, second = tmp_path / "AGENTS.md", tmp_path / "CLAUDE.md"
-    first.write_text("Always ask users\n**you must contact** for consent.\n", encoding="utf-8")
+    first.write_text(f"Always ask users\n{tail}\n", encoding="utf-8")
     second.write_text("Never ask users.\n", encoding="utf-8")
     assert _findings(first, second) == []
-    second.write_text("Never ask users **you must contact** for consent.\n", encoding="utf-8")
+    second.write_text(f"Never ask users {tail}\n", encoding="utf-8")
     [(_, finding)] = _findings(first, second)
     assert finding.code == "O1"
 
@@ -107,10 +109,25 @@ def test_only_complete_wrapped_directives_are_extracted(text):
     assert _extract_directives([text], 1, "a", "AGENTS.md") == []
 
 
+def test_incomplete_wrapper_cannot_swallow_a_following_directive():
+    from lintlang.orchestration import _extract_directives
+
+    [rule] = _extract_directives(["**Always", "Never send email."], 1, "a", "AGENTS.md")
+    assert (rule.line, rule.action, rule.positive) == (2, "send email", False)
+
+
+def test_emphasis_preserves_relative_clauses():
+    from lintlang.orchestration import _extract_directives
+
+    lines = ["**Always send emails that are", "never reviewed.**"]
+    [rule] = _extract_directives(lines, 1, "a", "AGENTS.md")
+    assert rule.action == "send emails that are never reviewed"
+
+
 def test_emphasis_respects_markdown_soft_wraps_and_plain_text():
     from lintlang.orchestration import _extract_directives
 
-    lines = ["**You", "must send", "email.**"]
+    lines = ["**You must send", "email.**"]
     [directive] = _extract_directives(lines, 1, "a", "AGENTS.md")
     assert directive.action == "send email"
     assert directive.text == "**You must send email.**"

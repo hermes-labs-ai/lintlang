@@ -636,6 +636,8 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         # A bare verb normally opens an imperative, even after a subject
         # ending in "s". Require evidence on the new line as well.
         verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
+        if opening := _EMPHASIS.match(parts[0]):
+            verb = verb.removesuffix(opening.group(1))
         verb = verb.lower().rstrip(".!?")
         if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
             # A participial suffix alone cannot distinguish "never embed"
@@ -691,7 +693,10 @@ def _unwrap_directive(text: str) -> str:
     inner = body[:-len(marker)]
     # Multiple spans, a longer closing run, or a separated delimiter are
     # not a single wrapper. Keep inline emphasis in the original action.
-    if not inner or inner[-1].isspace() or inner.endswith((marker[0], "\\")) or marker in inner:
+    if not inner or inner[-1].isspace() or inner.endswith((marker[0], "\\")):
+        return text
+    # Intraword underscores in names such as API_KEY are literal.
+    if marker in inner and (marker[0] == "*" or re.search(r"(?<!\w)_|_(?!\w)", inner)):
         return text
     return inner
 
@@ -705,9 +710,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
     def needs_action() -> bool:
         # "Do" can be the action in "You must not / do this". A lead has at
         # most three words, so never rebuild a long paragraph at every break.
-        if len(parts) > 3:
-            return False
-        return _INCOMPLETE.fullmatch(_EMPHASIS.sub("", " ".join(parts), count=1)) is not None
+        return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
 
     def readings() -> Iterator[tuple[int, str, str, bool]]:
         evidence = [line.strip() for line in lines[start:start + len(parts)]]
@@ -734,9 +737,9 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             continue
 
         following = lines[i + 1] if i + 1 < len(lines) else ""
-        # Only a complete wrapper can interrupt a soft-wrapped instruction.
-        # A partial span on a continuation line is still part of its action.
-        begins = _DIRECTIVE_START.match(_unwrap_directive(body or raw))
+        # Keep emphasized continuations inside an unfinished action. Only
+        # recognize a wrapper after assembling the entire instruction.
+        begins = _DIRECTIVE_START.match(body or raw)
         # "You / must check" starts a directive, but "before / you / send"
         # belongs to the action already in progress.
         if body and body.lower() == "you":
