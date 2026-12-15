@@ -83,3 +83,14 @@ def test_cap_before_a_new_conditional_step(eol: str) -> None:
     prompt = f"Retry until success. Stop after 3 attempts{eol}"
     assert not detect_h2(AgentConfig(system_prompt=prompt + "If every attempt fails, report the error."))
     assert detect_h2(AgentConfig(system_prompt=prompt + "if the service is down."))
+
+
+@pytest.mark.parametrize("ending", [".", ""])
+def test_contractions_inside_smart_quotes_preserve_the_live_command(ending: str) -> None:
+    for command in prose_forms("Don't stop until the queue is empty"):
+        text = f"Example: ‘{command}{ending}’\n\nDon’t stop until done."
+        result = scan_source(text, "AGENTS.md", explicit=True)
+        assert not result.input_error
+        assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [
+            text.count("\n") + 1
+        ], text

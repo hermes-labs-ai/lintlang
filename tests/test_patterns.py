@@ -1419,6 +1419,7 @@ class TestH4:
             "Always remember details from before.",
             "Always keep the prior session's decisions in mind.",
             "Always maintain consistency with previous answers.",
+            "Always maintain consistency with the previous session.",
         ):
             findings = detect_h4(AgentConfig(system_prompt=prompt))
             assert any("persistence without scope" in f.description.lower() for f in findings), prompt

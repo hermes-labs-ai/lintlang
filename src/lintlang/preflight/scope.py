@@ -107,10 +107,17 @@ def _smart_quote_regions(text: str, scopes: list[ScopeKind]) -> str | None:
                     return f"nested {label} delimiter"
                 opening = index
             elif char == closing_char:
+                # An intraword apostrophe can occur inside a quotation
+                # (‘Don’t stop.’). Outside quotes, also allow users’ and
+                # other trailing possessives.
+                if (
+                    closing_char == "’"
+                    and index > 0
+                    and text[index - 1].isalnum()
+                    and (opening is None or (index + 1 < len(text) and text[index + 1].isalnum()))
+                ):
+                    continue
                 if opening is None:
-                    # Curly apostrophes in contractions are not quote closers.
-                    if closing_char == "’" and index > 0 and text[index - 1].isalnum():
-                        continue
                     return f"misordered {label} delimiter"
                 _mark(scopes, opening, index + 1, ScopeKind.QUOTED)
                 opening = None

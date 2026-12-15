@@ -11,3 +11,7 @@ Don’t stop until the queue is empty.
 
 Retry until success. Stop after
 3 attempts.
+
+## Example wording
+
+‘Don’t stop until the queue is empty.’

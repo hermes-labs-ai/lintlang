@@ -348,7 +348,7 @@ def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str
     # The word(s) on the new line must attach to the qualifier itself.
     lead = clause[boundary.end() : match.start()].strip()
     if not traversal:
-        if lead in {"of", "from", "with", "across", "between"} or (not lead and match[0].startswith("from ")):
+        if re.fullmatch(r"(?:of|from|with|across|between)(?:[ \t]+the)?", lead) or (not lead and match[0].startswith("from ")):
             return match
         return None
     if lead:

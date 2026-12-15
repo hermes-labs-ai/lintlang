@@ -466,6 +466,15 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertIs(preflight_text(PreflightRequest(prompt)).status, Status.ALLOW)
 
+    def test_smart_contractions_inside_quotes_preserve_the_live_scope(self) -> None:
+        quoted = "Example: ‘Don’t use exactly one sentence and at least three paragraphs.’"
+        self.assertIs(preflight_text(PreflightRequest(quoted)).status, Status.ALLOW)
+        live = quoted + " Use exactly one sentence and at least three paragraphs."
+        result = preflight_text(PreflightRequest(live))
+        self.assertIs(result.status, Status.HOLD)
+        self.assertEqual([f.rule_id for f in result.findings], ["PF005"])
+        self.assertIs(preflight_text(PreflightRequest(quoted[:-1])).status, Status.UNAVAILABLE)
+
     def test_counterfactual_and_negated_requirements_are_not_operational(self) -> None:
         prompts = (
             "If the seed vault inventory were required to use exactly one sentence and at least three paragraphs, identify why that hypothetical requirement would be inconsistent.",
