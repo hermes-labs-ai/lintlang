@@ -8,11 +8,19 @@ branding:
 
 inputs:
   path:
-    description: One literal file or directory to scan. Set either path or paths.
+    description: One literal file or directory to scan. Set exactly one of path, paths or workspace-roots.
     required: false
     default: ""
   paths:
     description: Files or directories to scan together, one literal path per line. Blank lines are ignored.
+    required: false
+    default: ""
+  workspace-roots:
+    description: "Discover instructions independently in each directory, one literal root per line. Cross-file checks and required directives apply separately to each root. Replaces path and paths."
+    required: false
+    default: ""
+  also-discover:
+    description: "With workspace-roots, add exact case-sensitive instruction filenames such as SOUL.md, one per line. Paths and globs are rejected."
     required: false
     default: ""
   exclude:
@@ -180,6 +188,8 @@ runs:
         LINTLANG_PYTHON: ${{ steps.install.outputs.python }}
         LINTLANG_PATH: ${{ inputs.path }}
         LINTLANG_PATHS: ${{ inputs.paths }}
+        LINTLANG_WORKSPACE_ROOTS: ${{ inputs.workspace-roots }}
+        LINTLANG_ALSO_DISCOVER: ${{ inputs.also-discover }}
         LINTLANG_EXCLUDE: ${{ inputs.exclude }}
         LINTLANG_MIN_SEVERITY: ${{ inputs.min-severity }}
         LINTLANG_FAIL_ON: ${{ inputs.fail-on }}
@@ -201,12 +211,25 @@ runs:
 
         source = os.environ["LINTLANG_PATH"]
         paths = [line for line in os.environ["LINTLANG_PATHS"].splitlines() if line.strip()]
-        if bool(source) == bool(paths):
-            raise SystemExit("Error: set exactly one of path or paths.")
-        if source:
-            paths = [source]
+        roots = os.environ["LINTLANG_WORKSPACE_ROOTS"]
+        names = os.environ["LINTLANG_ALSO_DISCOVER"]
+        if sum(map(bool, (source, paths, roots))) != 1:
+            raise SystemExit("Error: set exactly one of path, paths or workspace-roots.")
+        if names and not roots:
+            raise SystemExit("Error: also-discover requires workspace-roots.")
 
         args = ["scan"]
+        if roots:
+            paths = [line for line in roots.splitlines() if line.strip()]
+            if not paths:
+                raise SystemExit("Error: workspace-roots must contain a nonblank directory.")
+            if names and not names.strip():
+                raise SystemExit("Error: also-discover must contain a nonblank filename or be empty.")
+            args.append("--independent-roots")
+            args.extend(f"--also-discover={name}" for name in names.splitlines() if name.strip())
+        elif source:
+            paths = [source]
+
         for option in ("orchestration", "repeated-directives", "priority-claims"):
             value = os.environ["LINTLANG_" + option.upper().replace("-", "_")]
             if value not in ("true", "false"):
@@ -257,12 +280,42 @@ runs:
         if baseline and collides(baseline):
             raise SystemExit("Error: inputs baseline and sarif-file must differ.")
 
+        if roots:
+            from lintlang.instructions import RECOGNIZED_INSTRUCTION_BASENAMES
+
+            reserved = RECOGNIZED_INSTRUCTION_BASENAMES.union(names.splitlines(), {".lintlangignore"})
+
+            def protected(name):
+                # Markdown profiles may be selected by layout or front matter.
+                return name in reserved or name.endswith((".md", ".mdc"))
+
+            # resolve() can preserve a different spelling of the same directory
+            # or file on case-insensitive and Unicode-normalizing filesystems.
+            def in_workspace(root):
+                return resolved.is_relative_to(root.resolve()) or (
+                    root.is_dir() and any(p.exists() and root.samefile(p) for p in resolved.parents)
+                )
+
+            if any(in_workspace(Path(root)) for root in paths) and (
+                protected(resolved.name) or (
+                    resolved.exists() and any(
+                        protected(entry.name) and entry.is_file() and resolved.samefile(entry)
+                        for entry in resolved.parent.iterdir()
+                    )
+                )
+            ):
+                raise SystemExit("Error: sarif-file must differ from workspace instruction and ignore files.")
+
         # Stage outside the scan tree. Publish even on a blocking verdict, but
         # never replace a report when argument parsing fails before the scan.
         with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as temporary:
             staged = Path(temporary) / "lintlang.sarif"
             with staged.open("w", encoding="utf-8") as output, redirect_stdout(output):
                 status = main(args)
+            # Root overlap is a usage error returned by the CLI after parsing.
+            # There is no report to publish in that case.
+            if status == 2:
+                raise SystemExit(status)
             report.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(staged, report)
         raise SystemExit(status)

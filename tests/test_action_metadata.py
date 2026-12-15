@@ -39,6 +39,8 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "PYTHONPATH": str(REPO_ROOT / "src"),
         "LINTLANG_PATH": str(source),
         "LINTLANG_PATHS": "",
+        "LINTLANG_WORKSPACE_ROOTS": "",
+        "LINTLANG_ALSO_DISCOVER": "",
         "LINTLANG_EXCLUDE": "",
         "LINTLANG_MIN_SEVERITY": "",
         "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
@@ -88,10 +90,11 @@ def test_marketplace_metadata_and_inputs_are_minimal():
 
     inputs = ACTION["inputs"]
     assert set(inputs) == {
-        "path", "paths", "exclude", "min-severity", "fail-on", "orchestration", "repeated-directives",
+        "path", "paths", "workspace-roots", "also-discover", "exclude", "min-severity", "fail-on",
+        "orchestration", "repeated-directives",
         "priority-claims", "required-directives", "baseline", "python-version", "sarif-file",
     }
-    for name in ("path", "paths", "exclude", "min-severity", "required-directives"):
+    for name in ("path", "paths", "workspace-roots", "also-discover", "exclude", "min-severity", "required-directives"):
         assert inputs[name]["required"] is False
         assert inputs[name]["default"] == ""
     assert inputs["fail-on"]["default"] == ""
@@ -127,6 +130,8 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
         "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
         "LINTLANG_PATH": "${{ inputs.path }}",
         "LINTLANG_PATHS": "${{ inputs.paths }}",
+        "LINTLANG_WORKSPACE_ROOTS": "${{ inputs.workspace-roots }}",
+        "LINTLANG_ALSO_DISCOVER": "${{ inputs.also-discover }}",
         "LINTLANG_EXCLUDE": "${{ inputs.exclude }}",
         "LINTLANG_MIN_SEVERITY": "${{ inputs.min-severity }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
@@ -517,15 +522,151 @@ def test_action_scans_all_paths_and_applies_min_severity(tmp_path, output_format
 
 
 @pytest.mark.parametrize("output_format", ["terminal", "sarif"])
-@pytest.mark.parametrize(("source", "paths"), [("agents", "agents\n"), ("", "")], ids=["both", "neither"])
-def test_action_requires_exactly_one_of_path_and_paths(tmp_path, output_format, source, paths):
+@pytest.mark.parametrize(("source", "paths", "roots"), [
+    ("", "", ""), ("agents", "agents\n", ""), ("agents", "", "team"), ("", "agents", "team"),
+    ("agents", "agents", "team"),
+])
+def test_action_requires_exactly_one_input_mode(tmp_path, output_format, source, paths, roots):
     _write_root(tmp_path, "agents")
+    _write_root(tmp_path, "team")
+    env = _multi_env(tmp_path, paths, source, LINTLANG_WORKSPACE_ROOTS=roots)
+    report = tmp_path / "report.sarif"
+    report.write_bytes(b"prior report")
 
-    completed = _run_action(output_format, tmp_path, _multi_env(tmp_path, paths, source))
+    completed = _run_action(output_format, tmp_path, env)
 
     assert completed.returncode != 0
     assert "path" in completed.stderr.lower()
-    assert not (tmp_path / "report.sarif").exists()
+    assert report.read_bytes() == b"prior report"
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(("fail_on", "status"), [("", 0), ("review", 1)])
+def test_action_keeps_workspace_requirements_and_opposites_local(tmp_path, output_format, fail_on, status):
+    base = "samples/fixtures/independent-roots"
+    roots = f"{base}/letters\r\n  \r\n{base}/parcels\r\n"
+    env = _multi_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS=roots, LINTLANG_ALSO_DISCOVER="SOUL.md\r\n\r\nTOOLS.md\r\n",
+        LINTLANG_ORCHESTRATION="true", LINTLANG_REQUIRED_DIRECTIVES="Always report delivery errors to support.",
+        LINTLANG_FAIL_ON=fail_on,
+    )
+    independent = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert independent.returncode == status, independent.stdout + independent.stderr
+    if output_format == "terminal":
+        detail = independent.stdout.partition("SUMMARY")[0].replace("\\", "/")
+        assert detail.count("O4:") == 1 and "O1:" not in detail
+        assert "letters/SOUL.md" in detail and "parcels/" not in detail
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        [finding] = report["runs"][0]["results"]
+        assert finding["ruleId"] == "O4"
+        [location] = finding["locations"]
+        assert location["physicalLocation"] == {"artifactLocation": {"uri": f"{base}/letters/SOUL.md"}}
+
+    env.update(LINTLANG_PATHS=roots, LINTLANG_WORKSPACE_ROOTS="", LINTLANG_ALSO_DISCOVER="")
+    pooled = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert pooled.returncode == status, pooled.stdout + pooled.stderr
+    assert _o1_count(output_format, tmp_path, pooled) == 1
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_workspace_roots_and_extra_names_are_literal(tmp_path, output_format):
+    for root in ("--help", "team rules"):
+        (tmp_path / root).mkdir()
+        (tmp_path / root / "--review.md").write_text("Always verify the output.\n", encoding="utf-8")
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="--help\nteam rules", LINTLANG_ALSO_DISCOVER="--review.md",
+        LINTLANG_REQUIRED_DIRECTIVES="Always verify the output.", LINTLANG_FAIL_ON="review",
+    )
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    if output_format == "terminal":
+        assert completed.stdout.count("--review.md") >= 2
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert report["runs"][0]["invocations"][0]["executionSuccessful"]
+        assert not report["runs"][0]["results"]
+
+
+@pytest.mark.parametrize(("source", "paths", "roots", "names"), [
+    ("agents", "", "", "TOOLS.md"), ("", "agents", "", "TOOLS.md"),
+    ("agents", "", " \r\n\t", ""), ("", "", " \r\n\t", ""), ("", "", "agents", " \r\n\t"),
+    ("", "", "agents", "TOOLS.md\n*.md"), ("", "", "agents\nagents/sub", ""),
+])
+def test_action_invalid_workspace_options_preserve_prior_sarif(tmp_path, source, paths, roots, names):
+    _write_pair(tmp_path / "agents")
+    _write_pair(tmp_path / "agents/sub")
+    env = _multi_env(tmp_path, paths, source, LINTLANG_WORKSPACE_ROOTS=roots, LINTLANG_ALSO_DISCOVER=names)
+    report = tmp_path / "report.sarif"
+    report.write_bytes(b"prior report")
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode != 0
+    assert report.read_bytes() == b"prior report"
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", "SOUL.md", ".lintlangignore"])
+def test_action_workspace_report_cannot_replace_discovery_inputs(tmp_path, name):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    (root / "SOUL.md").write_text("Use plain language.\n", encoding="utf-8")
+    (root / ".lintlangignore").write_text("vendor/**\n", encoding="utf-8")
+    target = root / name
+    original = target.read_bytes()
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_ALSO_DISCOVER="SOUL.md",
+        LINTLANG_SARIF_FILE=str(target),
+    )
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode != 0
+    assert target.read_bytes() == original
+
+
+def test_workspace_report_rejects_an_input_alias_but_can_refresh_a_report(tmp_path):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    source = root / "AGENTS.md"
+    report = root / "review.sarif"
+    report.hardlink_to(source)
+    env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_SARIF_FILE=str(report))
+    rejected = _run_action("sarif", tmp_path, env)
+    assert rejected.returncode != 0 and "must differ" in rejected.stderr
+    assert report.samefile(source)
+    report.unlink()
+    report.write_text("previous report", encoding="utf-8")
+    assert _run_action("sarif", tmp_path, env).returncode == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["runs"][0]["invocations"][0]["executionSuccessful"]
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", "SOUL.txt", "agent.yaml", ".lintlangignore"])
+def test_workspace_report_rejects_case_aliases(tmp_path, name):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    (root / "SOUL.txt").write_text("Use plain language.\n", encoding="utf-8")
+    (root / "agent.yaml").write_text("system_prompt: Use plain language.\n", encoding="utf-8")
+    (root / ".lintlangignore").write_text("vendor/**\n", encoding="utf-8")
+    source = root / name
+    original = source.read_bytes()
+    alias = tmp_path / "AGENTS" / name.swapcase()
+    if not alias.exists() or not source.samefile(alias):
+        pytest.skip("case-sensitive filesystem")
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_ALSO_DISCOVER="SOUL.txt",
+        LINTLANG_SARIF_FILE=str(alias),
+    )
+    completed = _run_action("sarif", tmp_path, env)
+    assert source.read_bytes() == original
+    assert completed.returncode != 0 and "must differ" in completed.stderr
+
+
+def test_action_missing_workspace_publishes_a_failed_scan_in_advisory_mode(tmp_path):
+    _write_pair(tmp_path / "agents")
+    env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents\nmissing", LINTLANG_FAIL_ON="")
+    report = tmp_path / "report.sarif"
+    report.write_bytes(b"prior report")
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode == 1
+    [run] = json.loads(report.read_text(encoding="utf-8"))["runs"]
+    assert run["invocations"][0]["executionSuccessful"] is False
 
 
 @pytest.mark.parametrize("output_format", ["terminal", "sarif"])
