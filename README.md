@@ -58,6 +58,25 @@ If a bundled `lintlang-audit` reports `PASS` for conflicting files or rejects th
 See [Codex](https://github.com/hermes-labs-ai/lintlang#install-the-codex-skill) or [Claude Code](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/claude-code/README.md#install-in-claude-code-from-the-marketplace)
 for an on-demand audit of local files.
 
+**Which instructions do several agents share?** Try this example from the
+root of a source checkout. The published 0.10.0 CLI lacks this flag.
+
+```bash
+uvx --isolated --from . lintlang scan --repeated-directives samples/fixtures/repeated-directives/*.md
+```
+
+All three files pass. One `O2` (INFO) lists the redaction rule at
+`handoff.md:7`, `intake.md:5` and `review.md:5`. Keep all three copies if each
+agent reads only its own file. If all three load a shared policy, consider
+maintaining the rule there. LintLang leaves the files unchanged.
+
+When a directive line appears in at least three files, `O2` lists its first
+occurrence in each file under the first path in sorted order. Paths that
+resolve to the same file count once. List markers and outer whitespace can
+differ. Wording, case, punctuation and internal whitespace must match.
+The same exclusions as `O1` apply, including fenced code and block quotes.
+Add `--orchestration` to check for conflicts in the same run.
+
 **Did Codex get the whole file?** A nested `AGENTS.md` can pass a scan
 and still be cut short at startup. [Check the combined size and find where
 the instructions stop](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/codex-instruction-overrides.md#when-codex-misses-the-end-of-agentsmd).

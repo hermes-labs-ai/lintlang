@@ -226,14 +226,14 @@ def format_terminal(
                 # never actually appears anywhere a human reads.
                 code = f"{f.sub_id} " if f.sub_id else ""
                 where = f.location
-                if f.source_region is not None and result.file:
+                if f.source_region is not None and result.file and not f.related_locations:
                     where = f"{result.file}:{f.source_region.start_line}  {DIM}{f.location}{RESET}"
                 lines.append(
                     f"    {color}{icon_f} [{f.severity.value.upper()}]{RESET} "
                     f"{BOLD}{code}{RESET}{where}"
                 )
                 lines.append(f"      {f.description}")
-                if f.evidence:
+                if f.evidence and not f.related_locations:
                     lines.append(f'      {DIM}Evidence: "{f.evidence}"{RESET}')
                 if show_suggestions:
                     lines.append(f"      {DIM}→ {f.suggestion}{RESET}")
@@ -326,12 +326,14 @@ def format_markdown(
             for f in pattern_findings:
                 severity_badge = f"**[{f.severity.value.upper()}]**"
                 code = f"{f.sub_id} " if f.sub_id else ""
-                line_md = f" (line {f.source_region.start_line})" if f.source_region is not None else ""
+                line_md = ""
+                if f.source_region is not None and not f.related_locations:
+                    line_md = f" (line {f.source_region.start_line})"
                 lines.append(f"#### {severity_badge} {code}`{f.location}`{line_md}")
                 lines.append("")
                 lines.append(f"{f.description}")
                 lines.append("")
-                if f.evidence:
+                if f.evidence and not f.related_locations:
                     lines.append(f'> Evidence: *"{f.evidence}"*')
                     lines.append("")
                 if show_suggestions:
