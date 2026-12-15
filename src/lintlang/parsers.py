@@ -107,6 +107,12 @@ def parse_file(path: str | Path) -> AgentConfig:
     return parse_source(read_file_text(path), path)
 
 
+def is_instruction_text_path(path: Path) -> bool:
+    """Paths that select the text parser independently of repository layout."""
+    suffix = path.suffix.lower()
+    return suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name == ".windsurfrules"
+
+
 def parse_source(text: str, path: str | Path, *, selection_path: Path | None = None) -> AgentConfig:
     """Parse in-memory source text as if it had been read from ``path``.
 
@@ -124,9 +130,7 @@ def parse_source(text: str, path: str | Path, *, selection_path: Path | None = N
     elif suffix == ".json":
         return parse_json(text, source_file=str(path))
     elif (
-        suffix in _MARKDOWN_SUFFIXES
-        or suffix in (".txt", ".prompt")
-        or path.name == ".windsurfrules"
+        is_instruction_text_path(path)
         or (path.name == ".md" and is_claude_rule_path(selection_path or path))
     ):
         return parse_text(text, source_file=str(path), selection_path=selection_path)

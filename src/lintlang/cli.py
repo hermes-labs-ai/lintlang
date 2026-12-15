@@ -14,7 +14,7 @@ from pathlib import Path
 from . import __version__
 from .github_init import configure_init_parser, run_init
 from .herm import confidence_breakdown
-from .parsers import decode_file_bytes
+from .parsers import decode_file_bytes, is_instruction_text_path
 from .patterns import PATTERNS as _PATTERNS
 from .preflight_cli import configure_preflight_parser, run_preflight
 from .report import compute_verdict, format_markdown, format_summary_table, format_terminal, strip_ansi
@@ -32,6 +32,18 @@ from .scanner import (
 # Neither a Unicode report nor a portable baseline can identify those paths.
 _UNENCODABLE_PATH = re.compile(r"[\ud800-\udfff]")
 _PATH_ERROR = "Scan output error: source paths must be UTF-8 encodable."
+
+
+def _discovery_name(value: str) -> str:
+    if (
+        not value.isprintable() or value != value.strip()
+        or any(char in value for char in '/\\:*?"<>|[]')
+        or not is_instruction_text_path(Path(value))
+    ):
+        raise argparse.ArgumentTypeError(
+            "expected one literal text filename such as SOUL.md, without paths or globs"
+        )
+    return value
 
 
 def _required_directive(value: str) -> str:
@@ -130,6 +142,18 @@ def _main(argv: list[str] | None = None) -> int:
             "(Cursor rules) anywhere. Symlinks are not "
             "followed; a skipped one is named on stderr. Explicit inputs still "
             "win and are unioned with the discovered set."
+        ),
+    )
+    scan_parser.add_argument(
+        "--also-discover",
+        action="append",
+        type=_discovery_name,
+        default=[],
+        metavar="NAME",
+        help=(
+            "With --discover, also select this exact, case-sensitive filename at any depth. "
+            "Repeat for each .md, .markdown, .mdc, .txt, .prompt or .windsurfrules name. "
+            "Paths and globs are not accepted. Unmatched names are optional."
         ),
     )
     scan_parser.add_argument(
@@ -325,6 +349,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     t_start = time.monotonic()
 
+    if args.also_discover and args.discover is None:
+        print("Error: --also-discover requires --discover [ROOT].", file=sys.stderr)
+        return 2
     if args.dry_run and not args.fix:
         print("Error: --dry-run requires --fix.", file=sys.stderr)
         return 2
@@ -527,7 +554,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 discovered_files = []
             else:
                 discovered_files = discover_instruction_files(
-                    discovery_root, skipped_symlinks=skipped_symlinks,
+                    discovery_root, additional_names=frozenset(args.also_discover),
+                    skipped_symlinks=skipped_symlinks,
                     is_excluded=is_filtered, is_excluded_dir=is_filtered.excludes_directory,
                     onerror=traversal_errors.append,
                 )
