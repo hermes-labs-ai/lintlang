@@ -587,6 +587,22 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
         yield index, stripped
 
 
+def _table_header(lines: list[str], index: int) -> bool:
+    if "|" not in lines[index] or index + 1 == len(lines):
+        return False
+    delimiter = lines[index + 1].strip()
+    if "|" not in delimiter:
+        return False
+    cells = delimiter.removeprefix("|").removesuffix("|").split("|")
+    return all(re.fullmatch(r":?-+:?", cell.strip()) for cell in cells)
+
+
+def _ends_instruction(text: str) -> bool:
+    if text.endswith(".") and text.rsplit(maxsplit=1)[-1].lower() in {"e.g.", "i.e.", "vs."}:
+        return False
+    return text.endswith((".", "!", "?", ":", ";", "\\"))
+
+
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
@@ -613,13 +629,17 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         # belongs to the action already in progress.
         if body and body.lower() == "you" and i + 1 < len(lines):
             begins = _DIRECTIVE_START.match(lines[i + 1].strip())
+        # An infinitive may split just before "do", as in "what to / do next".
+        if parts and parts[-1].split()[-1] == "to" and body and body.startswith("do "):
+            begins = None
         if parts and (
             i != start + len(parts)
             or (begins and not needs_action())
             or _LIST_ITEM.match(raw)
             or _LINK_DEFINITION.match(raw)
             or (_HTML_TAG.match(raw) and raw.endswith(">"))
-            or parts[-1].endswith((".", "!", "?", ":", ";", "\\"))
+            or _table_header(lines, i)
+            or _ends_instruction(parts[-1])
             or lines[i - 1].endswith("  ")
         ):
             if not needs_action():

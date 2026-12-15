@@ -66,3 +66,22 @@ def test_subject_wrapped_before_a_modal_starts_a_new_directive():
         (1, "send email", True), (2, "check addresses", True),
     ]
     assert _rules("Always ask before\nyou\nsend email.") == [(1, "ask before you send email", True)]
+
+
+@pytest.mark.parametrize("table", [
+    "| Team | Owner |\n| :-- | --: |\n| A | B |",
+    "Team | Owner\n--- | ---\nA | B",
+    "***", "___",
+])
+def test_tables_and_thematic_breaks_end_the_instruction(table):
+    assert _rules("Always send email\n" + table) == [(1, "send email", True)]
+
+
+@pytest.mark.parametrize(("prefix", "continuation"), [
+    ("ask the user what to", "do before deleting files."),
+    ("contact external teams, e.g.", "vendors."),
+    ("verify the owner, i.e.", "the reviewer."),
+    ("compare selected vs.", "expected outputs."),
+])
+def test_clear_continuations_keep_the_full_action(prefix, continuation):
+    assert _rules(f"Always {prefix}\n{continuation}") == [(1, f"{prefix} {continuation[:-1]}", True)]
