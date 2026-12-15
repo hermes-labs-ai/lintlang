@@ -479,9 +479,9 @@ still run independently of that selection.
 - A string is extracted as a prompt when the code uses it as one: it is bound to
   a prompt-like name, keyword argument or message-dict key (`prompt`, `system`,
   `instructions`, `template`, `content`, ...), or it addresses a model ("You
-  are", "your task"), or it matches three or more prompt signals. Docstrings, bare
-  string statements, and text passed to logging, argparse/click help, or an
-  exception are never prompts.
+  are", "your task"), or it matches three or more prompt signals. The extractor
+  excludes docstrings, bare string statements and text passed to logging,
+  argparse/click help or an exception.
 - Tool definitions written as literals are read: a call or dict literal with a
   literal `name`, a schema keyword (`inputSchema`, `input_schema`, `parameters`,
   `parameters_json_schema`, `args_schema`) and a literal or absent description —
@@ -615,10 +615,10 @@ It is not full JSON Schema validation or an oracle for a tool's implementation.
 
 ### H4: Context Boundary Erosion
 
-Checks selected unscoped requests to remember everything or use all conversation,
-history, or context; unbounded always-remember language; and, for chat prompts
-only, long prompts without recognized boundary markers. It does not inspect a
-host's actual context window.
+H4 flags selected instructions that require unlimited retention or use of the
+entire conversation, history or context without a scope limit. For chat prompts
+it also checks for long prompts without recognized boundary markers. The check
+examines the wording of the prompt. The host's context window is outside its scope.
 
 For phrases such as "loop through" (H2 in a system prompt) and "always keep"
 (H4), the next 80 characters can supply a qualifier. Up to two line breaks
@@ -635,11 +635,10 @@ path with a directory part and a known file extension, in backticks or a Markdow
 link, outside fenced code; a first segment that exists beside the document or at
 the repository root; a path that resolves from no directory between the document
 and the repository root, both included (nothing above the root is read); and a
-line that does not talk about creating, renaming, removing or exemplifying it. It
-reads the filesystem, so it does not run on standard input, and it is deliberately quiet:
-directories, globs, placeholders and paths into other projects are never reported,
-nor is a path whose resolved location would leave the repository, through
-`..` segments or a symlink.
+line that does not talk about creating, renaming, removing or exemplifying it. The
+check requires files on disk and skips standard input. It excludes directories,
+globs, placeholders, paths into other projects and paths that resolve outside
+the repository through `..` segments or a symlink.
 
 ### H5: Implicit Instruction Failure
 
@@ -988,11 +987,12 @@ lintlang init --github --path AGENTS.md
 ```
 
 An identical generated workflow is unchanged. A different existing workflow is
-left alone. With the current source CLI, add `--stdout` to inspect proposed
+left alone. Review any local edits before replacing it with `--force`.
+With the current source CLI, add `--stdout` to inspect proposed
 YAML locally or `--check` to compare without printing YAML. Neither writes a
 workflow. A missing or different file returns 1 with `--check`. The published
 0.10.0 CLI lacks both options. See [GitHub CI](docs/github.md#preview-or-check-a-workflow)
-before using `--force` to replace a file with local edits.
+for examples of both modes.
 
 ### Windows PowerShell
 
