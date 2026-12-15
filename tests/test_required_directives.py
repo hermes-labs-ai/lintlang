@@ -70,6 +70,22 @@ def test_near_matches_and_non_instruction_text_do_not_satisfy_coverage(tmp_path,
     assert len(_gaps(_scan(capsys, str(path), FLAG, RULE))) == 1
 
 
+@pytest.mark.parametrize("marker", ["```", "~~~~"])
+@pytest.mark.parametrize("info", ["text <!-- sample -->", "text <!--", "text -->"])
+def test_fence_metadata_is_literal_and_does_not_hide_following_rules(tmp_path, capsys, marker, info):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(f"- {marker}{info}\n  {RULE}\n  {marker}\n  {OTHER}\n", encoding="utf-8")
+    rows = _scan(capsys, str(path), FLAG, RULE, FLAG, OTHER, "--fail-on", "review", expected=1)
+    assert [gap["evidence"] for _, gap in _gaps(rows)] == [RULE]
+
+
+def test_comment_marker_in_fence_metadata_does_not_disable_example_tags(tmp_path, capsys):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(f"```text <!--\ncode\n```\n<example>\n{RULE}\n</example>\n{OTHER}\n", encoding="utf-8")
+    rows = _scan(capsys, str(path), FLAG, RULE, FLAG, OTHER)
+    assert [gap["evidence"] for _, gap in _gaps(rows)] == [RULE]
+
+
 def test_missing_text_is_deduplicated_and_anchored_in_path_order(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     Path("AGENTS.md").write_text("Always verify the output.\n", encoding="utf-8")
