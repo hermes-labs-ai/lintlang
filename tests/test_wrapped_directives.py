@@ -85,3 +85,35 @@ def test_tables_and_thematic_breaks_end_the_instruction(table):
 ])
 def test_clear_continuations_keep_the_full_action(prefix, continuation):
     assert _rules(f"Always {prefix}\n{continuation}") == [(1, f"{prefix} {continuation[:-1]}", True)]
+
+
+@pytest.mark.parametrize("separator", ["\n", "\n\n", "\n# Rules\n", "\n- ", "  \n"])
+def test_infinitive_does_not_swallow_an_independent_prohibition(separator):
+    lines = _rules("Always record who you spoke to" + separator + "do not share logs.")
+    assert lines == [(1, "record who you spoke to", True), (1 + separator.count("\n"), "share logs", False)]
+
+
+@pytest.mark.parametrize("action", [
+    "delete files that\nmust be retained.",
+    "delete files which\nshould be purged.",
+    "notify customers who\ndo not subscribe.",
+    "confirm before you\ndo anything destructive.",
+    "ask if\nyou must proceed.",
+    "ask when\nyou\nmust proceed.",
+    "contact external teams (e.g.\nvendors) after approval.",
+    "share keys, tokens, etc.\nwithout approval.",
+])
+def test_subordinate_clauses_do_not_create_new_directives(action):
+    assert _rules("Never " + action) == [(1, action.replace("\n", " ")[:-1], False)]
+
+
+def test_opposite_prefixes_with_different_modal_conditions(tmp_path, capsys):
+    a, b = tmp_path / "A.md", tmp_path / "B.md"
+    a.write_text("Never delete files that\nmust be retained.", encoding="utf-8")
+    b.write_text("Always delete files that\nshould be purged.", encoding="utf-8")
+    assert main(["scan", str(a), str(b), "--orchestration", "--fail-on", "review", "--format", "json"]) == 0
+    assert not [f for row in json.loads(capsys.readouterr().out) for f in row["structural_findings"] if f["code"] == "O1"]
+
+
+def test_pronoun_object_does_not_merge_lowercase_directives():
+    assert _rules("always check it\nnever share it") == [(1, "check it", True), (2, "share it", False)]

@@ -598,9 +598,31 @@ def _table_header(lines: list[str], index: int) -> bool:
 
 
 def _ends_instruction(text: str) -> bool:
-    if text.endswith(".") and text.rsplit(maxsplit=1)[-1].lower() in {"e.g.", "i.e.", "vs."}:
+    if text.endswith(".") and text.rsplit(maxsplit=1)[-1].lstrip("([").lower() in {"e.g.", "i.e.", "vs.", "etc."}:
         return False
     return text.endswith((".", "!", "?", ":", ";", "\\"))
+
+
+def _continues_clause(parts: list[str], current: str) -> bool:
+    """A lowercase modal can belong to an unfinished clause, e.g. 'files that / must stay'."""
+    if not current[0].islower():
+        return False
+    # Inspect at most the preceding two words, even across a second wrap.
+    words = parts[-1].rsplit(maxsplit=2)
+    last = words[-1].lower()
+    if last == "to":
+        # "what to / do next" is an infinitive. Keep "do not" independent.
+        lead = current.split(maxsplit=2)
+        return lead[0] == "do" and (len(lead) == 1 or lead[1].lower() != "not")
+    if last in {"you", "they", "we", "it", "i", "he", "she"}:
+        if len(words) > 1:
+            last = words[-2].lower()
+        elif len(parts) > 1:
+            last = parts[-2].rsplit(maxsplit=1)[-1].lower()
+    return last in {
+        "that", "which", "who", "where", "whether", "when", "whenever", "while",
+        "until", "unless", "if", "before", "after", "because", "once", "how",
+    }
 
 
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
@@ -629,18 +651,15 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         # belongs to the action already in progress.
         if body and body.lower() == "you" and i + 1 < len(lines):
             begins = _DIRECTIVE_START.match(lines[i + 1].strip())
-        # An infinitive may split just before "do", as in "what to / do next".
-        if parts and parts[-1].split()[-1] == "to" and body and body.startswith("do "):
-            begins = None
         if parts and (
             i != start + len(parts)
-            or (begins and not needs_action())
             or _LIST_ITEM.match(raw)
             or _LINK_DEFINITION.match(raw)
             or (_HTML_TAG.match(raw) and raw.endswith(">"))
             or _table_header(lines, i)
             or _ends_instruction(parts[-1])
             or lines[i - 1].endswith("  ")
+            or (begins and not needs_action() and not _continues_clause(parts, body or raw))
         ):
             if not needs_action():
                 yield assembled()
