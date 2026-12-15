@@ -766,37 +766,44 @@ def _extract_directives(
     return directives
 
 
+def is_instruction_document(result: ScanResult) -> bool:
+    """Whether a successful scan can contribute to the cross-file checks."""
+    path = Path(result.file)
+    return (
+        result.input_error is None and result.skipped is None
+        and bool(result.inspected.get("instructions") or result.inspected.get("system_prompt"))
+        and (path.name == ".windsurfrules" or path.suffix.lower() in {".md", ".markdown", ".mdc", ".txt", ".prompt"})
+    )
+
+
 def detect_cross_file_conflicts(
     results: Mapping[str, ScanResult], *, baseline_root: Path | None = None,
     conflicts: bool = True, repetitions: bool = False, priorities: bool = False,
+    required: list[str] | None = None,
 ) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
-    """Check explicit opposites by default, with optional repetitions and priority claims.
+    """Check explicit opposites by default and other cross-file rules on request.
 
     Read each eligible instruction document once across the selected checks.
     No check infers semantic equivalence or compares within a single file.
     """
-    canonical: dict[str, str] = {}
+    document_paths: dict[str, str] = {}
     claims: list[_Claim] = []
     alternatives: list[_Directive] = []
     directives: list[_Directive] = []
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
 
+    missing = dict.fromkeys(_wording(text) for text in required or ())
     for key, result in sorted(results.items()):
-        if result.input_error is not None or result.skipped is not None:
-            continue
-        if not (result.inspected.get("instructions") or result.inspected.get("system_prompt")):
+        if not is_instruction_document(result):
             continue
 
         path = Path(result.file)
-        if path.name != ".windsurfrules" and path.suffix.lower() not in {".md", ".markdown", ".mdc", ".txt", ".prompt"}:
-            continue
         try:
             resolved = path.resolve(strict=True)
             if resolved in seen_sources:
                 continue
             seen_sources.add(resolved)
-            canonical[key] = resolved.as_posix()
             text = read_file_text(path)
             offset = parse_text(text, source_file=str(path)).prompt_line_offset
             source_path = (
@@ -807,22 +814,50 @@ def detect_cross_file_conflicts(
         except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
+        # Every successfully read document contributes its result key in
+        # sorted order, including prose with no O1/O2 directives.
+        document_paths[key] = resolved.as_posix()
         lines = text.splitlines()[offset:]
         if conflicts or repetitions:
             directives.extend(_extract_directives(
                 lines, offset + 1, key, source_path, alternatives=alternatives,
             ))
-        if priorities:
-            claims.extend(_extract_claims(lines, offset + 1, key, source_path))
+        if priorities or missing:
+            markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
+            for index, statement in _statements(lines, markdown):
+                normalized = " ".join(statement.split())
+                if missing:
+                    missing.pop(_wording(normalized), None)
+                if priorities:
+                    claim = _priority_claim(normalized, offset + 1 + index, key, source_path)
+                    if claim:
+                        claims.append(claim)
 
     # An ambiguous tail cannot corroborate another ambiguous tail. Require
     # an independently recognized counterpart and prefer it within a file.
     directives.extend(alternatives)
-    findings = _conflicts(directives, results, canonical) if conflicts else []
+    findings = _conflicts(directives, results, document_paths) if conflicts else []
     if repetitions:
-        findings.extend(_repetitions(directives, results, canonical))
+        findings.extend(_repetitions(directives, results, document_paths))
     if priorities:
-        findings.extend(_priority_findings(claims, results, canonical))
+        findings.extend(_priority_findings(claims, results, document_paths))
+    # Absence needs a complete scan. Report it once at file level without
+    # inventing a source line or claiming the first file should own the rule.
+    if missing and document_paths and not errors and all(r.input_error is None for r in results.values()):
+        anchor = next(iter(document_paths))
+        for text in missing:
+            findings.append((anchor, Finding(
+                pattern_id="O4",
+                pattern_name="Required Directive Missing",
+                severity=Severity.MEDIUM,
+                location="Inspected instruction documents",
+                description=(
+                    f'Required directive "{text}" missing from eligible inspected documents '
+                    "(.md, .markdown, .mdc, .prompt, .txt or .windsurfrules)."
+                ),
+                suggestion="Check the selected files and spelling, then add the rule where the agent will read it.",
+                evidence=text,
+            )))
     return findings, errors
 
 
@@ -830,6 +865,12 @@ def detect_cross_file_conflicts(
 # normalization. A list marker is formatting, but a different modal verb,
 # case or whitespace inside the instruction can change its meaning.
 _MARKER = re.compile(r"(?:[-*+]|\d+[.)])\s+")
+
+
+def _wording(normalized: str) -> str:
+    """Ignore a leading list marker in both a statement and a pasted requirement."""
+    marker = _MARKER.match(normalized)
+    return normalized[marker.end():] if marker else normalized
 
 
 @dataclass(kw_only=True)
@@ -870,8 +911,8 @@ class _Claim:
     topic: str
 
 
-def _claim_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str]]:
-    """Keep soft-wrapped topics and qualifiers attached to their claim."""
+def _statements(lines: list[str], markdown: bool) -> Iterator[tuple[int, str]]:
+    """Keep soft-wrapped topics and qualifiers attached to their statement."""
     parts: list[str] = []
     start = 0
     for index, body in _instruction_lines(lines, markdown):
@@ -894,18 +935,13 @@ def _claim_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str]]:
         yield start, " ".join(parts)
 
 
-def _extract_claims(lines: list[str], first_line: int, source_key: str, source_path: str) -> Iterator[_Claim]:
-    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
-    for index, text in _claim_lines(lines, markdown):
-        normalized = " ".join(text.split())
-        if normalized.endswith((" .", " !")):
-            normalized = normalized[:-2] + normalized[-1]
-        match = _PRIORITY.fullmatch(normalized)
-        if match is None:
-            continue
-        topic = match["topic"] or ""
-        if not _QUALIFIER.search(topic):
-            yield _Claim(source_key, source_path, first_line + index, normalized, topic)
+def _priority_claim(normalized: str, line: int, source_key: str, source_path: str) -> _Claim | None:
+    if normalized.endswith((" .", " !")):
+        normalized = normalized[:-2] + normalized[-1]
+    match = _PRIORITY.fullmatch(normalized)
+    if match is None or _QUALIFIER.search(match["topic"] or ""):
+        return None
+    return _Claim(source_key, source_path, line, normalized, match["topic"] or "")
 
 
 def _priority_findings(
