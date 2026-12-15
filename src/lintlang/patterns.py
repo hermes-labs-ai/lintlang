@@ -313,7 +313,9 @@ _TRAVERSAL_CONTINUATION = re.compile(
 )
 
 
-_TRAVERSAL_TAIL = re.compile(r"[ \t]*(?:[.,!?;\r\n]|\Z|(?:until|while)[ \t]|\w+ing\b)")
+_TRAVERSAL_TAIL = re.compile(r"[ \t]*(?:[.,!?;\r\n]|\Z|(?:until|while)[ \t])")
+# A separate imperative can itself end in "ing" ("continuously ping").
+_TRAVERSAL_PARTICIPLE = re.compile(r"[ \t]+(?:polling|processing|checking|fetching|reading|watching|monitoring)\b")
 
 
 def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str] | None:
@@ -355,7 +357,12 @@ def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str
             return None
     # The window limits where evidence can occur. Only the original text
     # can tell us whether a new command follows the apparent adverb.
-    return match if _TRAVERSAL_TAIL.match(text, start + match.end()) else None
+    tail = start + match.end()
+    if _TRAVERSAL_TAIL.match(text, tail):
+        return match
+    if clause[: match.start()].rstrip().endswith(",") and _TRAVERSAL_PARTICIPLE.match(text, tail):
+        return match
+    return None
 
 
 def _left_clause_start(before_negator: str, sentence_start: int) -> int:

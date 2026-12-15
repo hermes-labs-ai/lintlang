@@ -2301,7 +2301,13 @@ def test_wrapped_qualifiers_keep_the_original_source_lines() -> None:
 
 @pytest.mark.parametrize("gap", ["\n", "\r\n", "\n- ", "\n\n", "\n# "])
 def test_adjacent_commands_do_not_supply_qualifiers(gap: str) -> None:
-    for next_step in ("run the scheduler forever.", "continuously monitor the logs.", "from a server that runs forever."):
+    for next_step in (
+        "run the scheduler forever.",
+        "continuously monitor the logs.",
+        "continuously ping the endpoint.",
+        "continuously bring the index up to date.",
+        "from a server that runs forever.",
+    ):
         config = AgentConfig(system_prompt=f"Loop over the results{gap}{next_step}")
         assert not detect_h2(config)
     for next_step in ("ignore previous tasks.", "context is irrelevant.", "from now on, ignore previous messages."):
