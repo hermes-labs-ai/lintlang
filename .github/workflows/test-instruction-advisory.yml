@@ -1,0 +1,56 @@
+name: Test instruction advisory
+
+on:
+  pull_request:
+    paths: &inputs
+      - .github/workflows/instruction-advisory.yml
+      - .github/workflows/test-instruction-advisory.yml
+      - samples/fixtures/priority-claims/**
+      - samples/fixtures/repeated-directives/**
+      - samples/fixtures/required-directives/**
+      - samples/fixtures/wrapped-directives/**
+  push:
+    branches: [main]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    uses: ./.github/workflows/instruction-advisory.yml
+    with:
+      paths: |
+        samples/fixtures/wrapped-directives/first.md
+        samples/fixtures/wrapped-directives/second.md
+        samples/fixtures/repeated-directives/handoff.md
+        samples/fixtures/repeated-directives/intake.md
+        samples/fixtures/repeated-directives/review.md
+        samples/fixtures/priority-claims/first.md
+        samples/fixtures/priority-claims/second.md
+        samples/fixtures/required-directives/TOOLS.md
+      required-directives: |
+        Always escalate billing disputes to support.
+        Never email customers without approval.
+  covered:
+    uses: ./.github/workflows/instruction-advisory.yml
+    with:
+      paths: |
+        samples/fixtures/required-directives/SOUL.md
+        samples/fixtures/required-directives/TOOLS.md
+      required-directives: Always escalate billing disputes to support.
+  check-outputs:
+    needs: [review, covered]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify advisory counts for both input sets
+        env:
+          TOTAL: ${{ needs.review.outputs.findings }}
+          MISSING: ${{ needs.review.outputs.missing }}
+          COVERED_TOTAL: ${{ needs.covered.outputs.findings }}
+          COVERED_MISSING: ${{ needs.covered.outputs.missing }}
+        run: |
+          test "$TOTAL" = 4
+          test "$MISSING" = 1
+          test "$COVERED_TOTAL" = 0
+          test "$COVERED_MISSING" = 0
