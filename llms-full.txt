@@ -235,6 +235,13 @@ fail the scan. The usual empty-scan check still applies.
 
 ### Check independent workspaces in one report
 
+To catch a staged edit that conflicts with an unchanged instruction,
+run `lintlang scan --git-index --orchestration --fail-on review` from the
+Git repository root with a CLI installed from current source. This checks
+one shared instruction set using indexed files and the indexed root
+`.lintlangignore`. Unstaged edits and untracked files stay out of the scan.
+See the [pre-commit recipe](docs/integrations.md#review-the-complete-git-index).
+
 Use `--independent-roots` when agents read separate sets of instructions.
 For example, a parcel agent asks for delivery confirmation and a letter
 agent never does. Only the parcel workspace tells the agent to report

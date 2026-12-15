@@ -132,6 +132,14 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         ),
     )
     scan_parser.add_argument(
+        "--git-index",
+        action="store_true",
+        help=(
+            "From the repository root, discover instructions in the Git index, including unchanged files. "
+            "Ignore unstaged edits and untracked files. Use without other inputs, --fix or baselines."
+        ),
+    )
+    scan_parser.add_argument(
         "--independent-roots",
         action="store_true",
         help=(
@@ -147,7 +155,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         default=[],
         metavar="NAME",
         help=(
-            "With --discover or --independent-roots, also select this exact, case-sensitive filename at any depth. "
+            "With --discover, --git-index or --independent-roots, also select this exact, case-sensitive filename at any depth. "
             "Repeat for each .md, .markdown, .mdc, .txt, .prompt or .windsurfrules name. "
             "Paths and globs are not accepted. Unmatched names are optional."
         ),
@@ -302,6 +310,21 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
     if args.command == "patterns":
         return _cmd_patterns()
     elif args.command == "scan":
+        if args.git_index:
+            from .git_index import IndexScanError, index_workspace
+
+            if (
+                args.files or args.discover is not None or args.independent_roots or args.fix
+                or args.baseline or args.write_baseline or args.stdin_filename is not None
+            ):
+                print("Error: --git-index cannot be combined with other inputs, --fix or baselines.", file=sys.stderr)
+                return 2
+            args.discover = "."
+            try:
+                with index_workspace(args.also_discover):
+                    return _cmd_scan(args, review_sink)
+            except IndexScanError as error:
+                return _empty_scan_failure(args, "--git-index", str(error))
         return _cmd_scan(args, review_sink)
     elif args.command == "preflight":
         return run_preflight(args)
