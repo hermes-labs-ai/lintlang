@@ -124,6 +124,12 @@ the file pair without line numbers. When upgrading, regenerate the target
 branch report with the same scanner before comparing merge requests.
 LintLang baseline files use a separate fingerprint.
 
+The development scanner orders each pair by resolved path in every format.
+If a mix of absolute paths, relative paths or symlinks used to put the
+other file first, the primary location and GitLab fingerprint can change
+once on upgrade. Subsequent scans of the same pair agree across those
+path spellings.
+
 From a source checkout, try the [wrapped instructions](../samples/fixtures/wrapped-directives/)
 with the development CLI. Run from the repository root.
 

@@ -42,6 +42,17 @@ def _scan(capsys, output, paths, *options, expected=0):
     return run["results"]
 
 
+def test_native_json_hosts_mixed_paths_on_the_first_resolved_file(docs, capsys):
+    first, second, _ = docs
+    assert main(["scan", str(second), first.name, "--orchestration", "--format", "json"]) == 0
+    rows = {row["file"]: row for row in json.loads(capsys.readouterr().out)}
+    [finding] = rows[first.name]["structural_findings"]
+    assert finding["code"] == "O1"
+    assert finding["location"] == f"{first.name}:1 vs {second.as_posix()}:3"
+    assert "related_locations" not in finding
+    assert rows[str(second)]["structural_findings"] == []
+
+
 def test_sarif_distinguishes_identical_opposing_lines(docs, capsys):
     assert main(["scan", *map(str, docs), "--orchestration", "--format", "sarif"]) == 0
     document = json.loads(capsys.readouterr().out)
