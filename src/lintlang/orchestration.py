@@ -662,6 +662,8 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
                     or word in {"whose", "whom"}
                     or (word in _RELATIVE and subject[0].endswith(("ers", "ors")))
                 )
+            if word not in _RELATIVE and any(w in {"did", "not", "was", "were"} for w in subject):
+                return False
             if subject[0] not in _DETERMINERS or word in {"before", "after"}:
                 return False
             # Keep the next rule separate after "the build passes" and
@@ -684,14 +686,21 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
 
     def readings() -> Iterator[tuple[int, str, str, bool]]:
-        # A lowercase modal may also start a separate instruction. Preserve
-        # disjoint secondary spans, never the truncated lead-in. Total work
-        # is linear even when a paragraph has many ambiguous line breaks.
         evidence = [line.strip() for line in lines[start:start + len(parts)]]
         yield start, " ".join(parts), " ".join(evidence), False
-        for n, left in enumerate(breaks):
-            right = breaks[n + 1] if n + 1 < len(breaks) else len(parts)
-            yield start + left, " ".join(parts[left:right]), " ".join(evidence[left:right]), True
+        if not breaks:
+            return
+
+        # Check either side of an ambiguous break against standalone rules.
+        # Allow one further ambiguous wrap within a candidate, without
+        # constructing every substring of a long paragraph. Ordinary prose
+        # wraps do not count toward this limit.
+        bounds = [0, *breaks, len(parts)]
+        for n, left in enumerate(bounds[:-1]):
+            for right in bounds[n + 1:n + 3]:
+                if left == 0 and right == len(parts):
+                    continue  # The full reading was already emitted.
+                yield start + left, " ".join(parts[left:right]), " ".join(evidence[left:right]), True
 
     for i, body in _instruction_lines(lines, markdown):
         raw = lines[i].strip()

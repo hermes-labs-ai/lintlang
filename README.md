@@ -85,9 +85,10 @@ about asking before sending email conflict. A blank line, a new list item
 or a new explicit directive starts a separate instruction. The checks use
 up to six preceding words to decide whether a lowercase directive opener
 continues a clause. For example, “must” after “files that the team” stays
-with its subject. When a joined line also looks like a directive, LintLang
-checks that reading against a standalone rule in another file. Two ambiguous
-continuations alone cannot establish a conflict or repetition.
+with its subject. If a joined line could start a directive, LintLang
+also checks both sides of that break against standalone rules in other
+files. Each alternative can span one more ambiguous break. Two ambiguous
+readings alone cannot establish a conflict or repetition.
 Long subjects, ambiguous sentence breaks and paraphrases
 can still produce missed or extra findings. Use one list item per rule to
 make the boundary explicit.

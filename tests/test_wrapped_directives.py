@@ -286,3 +286,28 @@ def test_an_ambiguous_reading_is_not_evidence_for_another(tmp_path, capsys):
     b.write_text("Always track reports that the team\nmust not archive.", encoding="utf-8")
     assert main(["scan", str(a), str(b), "--orchestration", "--format", "json"]) == 0
     assert not [f for r in json.loads(capsys.readouterr().out) for f in r["structural_findings"] if f["code"] == "O1"]
+
+
+@pytest.mark.parametrize(("body", "peer", "line"), [
+    ("Always roll back if the deploy did not work\nmust not retry.",
+     "Never roll back if the deploy did not work.", 1),
+    ("always report anything that matters\nmust not share logs.",
+     "Never report anything that matters.", 1),
+    ("Always track files that the team\nmust not delete records that\nmust be retained.",
+     "Always delete records that must be retained.", 2),
+])
+def test_standalone_peer_can_confirm_either_side_of_a_break(tmp_path, capsys, body, peer, line):
+    a, b = tmp_path / "A.md", tmp_path / "B.md"
+    a.write_text(body, encoding="utf-8")
+    b.write_text(peer, encoding="utf-8")
+    assert main(["scan", str(a), str(b), "--orchestration", "--format", "json", "--fail-on", "review"]) == 1
+    [hit] = [f for r in json.loads(capsys.readouterr().out) for f in r["structural_findings"] if f["code"] == "O1"]
+    assert hit["line"] == line and peer in hit["evidence"]
+
+
+def test_ambiguous_prefixes_cannot_confirm_each_other(tmp_path, capsys):
+    a, b = tmp_path / "A.md", tmp_path / "B.md"
+    a.write_text("Always archive files that the team\nmust keep.", encoding="utf-8")
+    b.write_text("Never archive files that the team\nmust purge.", encoding="utf-8")
+    assert main(["scan", str(a), str(b), "--orchestration", "--format", "json"]) == 0
+    assert not [f for r in json.loads(capsys.readouterr().out) for f in r["structural_findings"] if f["code"] == "O1"]
