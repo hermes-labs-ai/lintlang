@@ -252,3 +252,37 @@ def test_demonstrative_that_is_not_a_relative_pronoun():
     assert _rules("Always confirm before doing that\ndo not share logs.") == [
         (1, "confirm before doing that", True), (2, "share logs", False),
     ]
+
+
+@pytest.mark.parametrize(("prefix", "second", "opposite"), [
+    ("always track files that the team", "must not share.", "Always share."),
+    ("always run cleanup after each job", "must not delete audit logs.", "Always delete audit logs."),
+    ("always page on-call if the deploy failed", "must not retry.", "Always retry."),
+    ("always record who the owner is", "never embed credentials.", "Always embed credentials."),
+    ("always keep replies like that", "never share credentials.", "Always share credentials."),
+])
+def test_standalone_peer_confirms_an_ambiguous_second_rule(tmp_path, capsys, prefix, second, opposite):
+    files = [tmp_path / f"{letter}.md" for letter in "ABCD"]
+    for path, body in zip(files, [prefix + "\n" + second, second, second, opposite], strict=True):
+        path.write_text(body + "\n", encoding="utf-8")
+    assert main(["scan", *map(str, files), "--orchestration", "--repeated-directives", "--format", "json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    hits = [f for f in rows[0]["structural_findings"] if f["code"] in {"O1", "O2"}]
+    assert sorted((f["code"], f["line"]) for f in hits) == [("O1", 2), ("O2", 2)]
+    assert all(second in f["evidence"] for f in hits)
+
+
+def test_matching_only_ambiguous_tails_does_not_manufacture_repetition(tmp_path, capsys):
+    files = [tmp_path / f"{letter}.md" for letter in "ABC"]
+    for path, noun in zip(files, ["documents", "reports", "files"], strict=True):
+        path.write_text(f"Always delete {noun} that have\nnever been opened.\n", encoding="utf-8")
+    assert main(["scan", *map(str, files), "--repeated-directives", "--format", "json"]) == 0
+    assert not [f for r in json.loads(capsys.readouterr().out) for f in r["structural_findings"] if f["code"] == "O2"]
+
+
+def test_an_ambiguous_reading_is_not_evidence_for_another(tmp_path, capsys):
+    a, b = tmp_path / "A.md", tmp_path / "B.md"
+    a.write_text("Always track files that the team\nmust archive.", encoding="utf-8")
+    b.write_text("Always track reports that the team\nmust not archive.", encoding="utf-8")
+    assert main(["scan", str(a), str(b), "--orchestration", "--format", "json"]) == 0
+    assert not [f for r in json.loads(capsys.readouterr().out) for f in r["structural_findings"] if f["code"] == "O1"]

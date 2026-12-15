@@ -78,6 +78,7 @@ class _Directive:
     action: str
     positive: bool
     text: str
+    alternative: bool = False
 
 
 def _strip_html_comments(line: str, in_comment: bool, *, markdown: bool = True) -> tuple[str, bool]:
@@ -634,11 +635,11 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         verb = verb.lower().rstrip(".!?")
         if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
-            # An auxiliary closing "as they are" is not evidence that
-            # "never embed" or "never ping" is a participial phrase.
-            if len(words) >= 3 and words[-3] == "as" and words[-2] in _SUBJECT_WORDS:
-                return False
-            return verb == "been" or verb.endswith(("ed", "ing"))
+            # A participial suffix alone cannot distinguish "never embed"
+            # from "never opened". Require an adjacent relative marker.
+            return len(words) >= 2 and words[-2] in _RELATIVE and (
+                verb == "been" or verb.endswith(("ed", "ing"))
+            )
         if last not in _RELATIVE and (not verb.endswith("s") or verb.endswith("ss")):
             return False
     # Prefer an independent rule unless a relative pronoun or a short
@@ -648,7 +649,7 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         if word in _CONNECTORS:
             subject = words[i + 1:]
             if not subject:
-                if word == "that" and i and words[i - 1] in {"do", "doing", "did", "done"}:
+                if word == "that" and i and words[i - 1] in {"do", "doing", "did", "done", "like", "as", "for", "of", "to"}:
                     return False
                 return word in _RELATIVE or lead[0] == "you"
             if lead[0] in {"do", "don't", "don’t", "you"}:
@@ -661,35 +662,42 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
                     or word in {"whose", "whom"}
                     or (word in _RELATIVE and subject[0].endswith(("ers", "ors")))
                 )
-            if subject[0] not in _DETERMINERS:
+            if subject[0] not in _DETERMINERS or word in {"before", "after"}:
                 return False
             # Keep the next rule separate after "the build passes" and
             # "the tests pass". Treat a longer ambiguous phrase cautiously.
-            return len(subject) == 2 or not any(token.endswith("s") for token in subject[-2:])
+            return len(subject) == 2 or not any(token.endswith(("s", "ed")) for token in subject[-2:])
         if word[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(word):
             return False
     return False
 
 
-def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
+def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str, bool]]:
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
     parts: list[str] = []
+    breaks: list[int] = []
 
     def needs_action() -> bool:
         # "Do" can be the action in "You must not / do this". A lead has at
         # most three words, so never rebuild a long paragraph at every break.
         return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
 
-    def assembled() -> tuple[int, str, str]:
-        evidence = " ".join(line.strip() for line in lines[start:start + len(parts)])
-        return start, " ".join(parts), evidence
+    def readings() -> Iterator[tuple[int, str, str, bool]]:
+        # A lowercase modal may also start a separate instruction. Preserve
+        # disjoint secondary spans, never the truncated lead-in. Total work
+        # is linear even when a paragraph has many ambiguous line breaks.
+        evidence = [line.strip() for line in lines[start:start + len(parts)]]
+        yield start, " ".join(parts), " ".join(evidence), False
+        for n, left in enumerate(breaks):
+            right = breaks[n + 1] if n + 1 < len(breaks) else len(parts)
+            yield start + left, " ".join(parts[left:right]), " ".join(evidence[left:right]), True
 
     for i, body in _instruction_lines(lines, markdown):
         raw = lines[i].strip()
         if not markdown:
             if body is not None:
-                yield i, body, raw
+                yield i, body, raw, False
             continue
 
         following = lines[i + 1] if i + 1 < len(lines) else ""
@@ -709,7 +717,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             or (begins and not needs_action() and not _continues_clause(parts, body or raw, following))
         ):
             if not needs_action():
-                yield assembled()
+                yield from readings()
             parts.clear()
         if body is None:
             # Do not report a prefix of a heading or an unsupported inline example.
@@ -717,17 +725,23 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         elif parts or begins or body.lower() == "you":
             if not parts:
                 start = i
+                breaks.clear()
+            elif begins and not needs_action():
+                last = breaks[-1] if breaks else 0
+                if len(parts) - last > 3 or not _INCOMPLETE.fullmatch(" ".join(parts[last:])):
+                    breaks.append(len(parts))
             parts.append(body)
     if parts and not needs_action():
-        yield assembled()
+        yield from readings()
 
 
 def _extract_directives(
     lines: list[str], first_line: int, source_key: str, source_path: str,
+    *, alternatives: list[_Directive] | None = None,
 ) -> list[_Directive]:
     directives: list[_Directive] = []
     markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
-    for index, stripped, text in _directive_text(lines, markdown):
+    for index, stripped, text, alternate in _directive_text(lines, markdown):
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
         positive = False
         if match is None:
@@ -737,10 +751,9 @@ def _extract_directives(
             continue
 
         action = " ".join(match.group("action").split()).rstrip(".!?")
-        if action:
-            directives.append(
-                _Directive(source_key, source_path, first_line + index, action, positive, text)
-            )
+        target = alternatives if alternate else directives
+        if action and target is not None and not _INCOMPLETE.fullmatch(stripped):
+            target.append(_Directive(source_key, source_path, first_line + index, action, positive, text, alternate))
     return directives
 
 
@@ -754,6 +767,7 @@ def detect_cross_file_conflicts(
     Neither check infers semantic equivalence or compares within a single file.
     """
     canonical: dict[str, str] = {}
+    alternatives: list[_Directive] = []
     directives: list[_Directive] = []
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
@@ -783,8 +797,13 @@ def detect_cross_file_conflicts(
         except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
-        directives.extend(_extract_directives(text.splitlines()[offset:], offset + 1, key, source_path))
+        directives.extend(_extract_directives(
+            text.splitlines()[offset:], offset + 1, key, source_path, alternatives=alternatives,
+        ))
 
+    # An ambiguous tail cannot corroborate another ambiguous tail. Require
+    # an independently recognized counterpart and prefer it within a file.
+    directives.extend(alternatives)
     findings = _conflicts(directives) if conflicts else []
     if repetitions:
         findings.extend(_repetitions(directives, results, canonical))
@@ -824,7 +843,8 @@ def _repetitions(
         while marker := _MARKER.match(directive.text, start):
             start = marker.end()
         text = directive.text[start:]
-        groups.setdefault(text, {}).setdefault(canonical[directive.source_key], directive)
+        if not directive.alternative or text in groups:
+            groups.setdefault(text, {}).setdefault(canonical[directive.source_key], directive)
 
     findings: list[tuple[str, Finding]] = []
     for text, sources in sorted(groups.items()):
@@ -858,6 +878,8 @@ def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
         identity = (directive.source_path, directive.action, directive.positive)
         if identity in seen_directives:
             continue
+        if directive.alternative and directive.action not in grouped:
+            continue
         seen_directives.add(identity)
         grouped.setdefault(directive.action, {True: [], False: []})[directive.positive].append(directive)
 
@@ -865,8 +887,9 @@ def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
     for action in sorted(grouped):
         positive = grouped[action][True]
         negative = grouped[action][False]
+        primary_negative = [d for d in negative if not d.alternative]
         for affirmative in positive:
-            for prohibition in negative:
+            for prohibition in primary_negative if affirmative.alternative else negative:
                 if affirmative.source_path == prohibition.source_path:
                     continue
                 first, second = sorted(
