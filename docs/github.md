@@ -87,6 +87,32 @@ Counts cover only inspected content. Findings leave the job green.
 Invalid inputs and scan failures fail the job. No Code Scanning upload
 or pull request comment is required.
 
+## Read the Action summary
+
+The [source Action](../action.yml) shows a review on the workflow run’s
+**Summary** page when a terminal scan has findings. Released v0.10.0
+predates this feature. For example, a skill that says “Retry until success”
+can leave the job green in advisory mode while the summary shows **FAIL**.
+
+| Rule | Severity | Findings |
+| --- | --- | ---: |
+| H2 · Missing constraints | critical | 1 |
+
+[Try a public H2 example](https://lintlang.ai/playground?example=rule-h2#workbench)
+and compare the fix. Open the scan log for the actual finding. The example
+illustrates the rule family and may differ from your case.
+
+The summary uses the same filtered, baseline-adjusted scan. It includes
+verdict totals, rule counts and at most one public example. The URL selects
+a synthetic example by rule ID. No paths, source text or counts go into the
+URL. The Action makes no request to the playground. Anyone who can see the
+summary can see the counts. Share the example link alone if the counts are
+sensitive or the recipient cannot open the run.
+
+Set `job-summary: "false"` under `with` to omit the summary. Scans with
+`sarif-file` skip it, so workflows that already summarize SARIF keep their
+own results. This setting leaves the log and the exit status unchanged.
+
 ## Share a review without the source
 
 From a current source checkout with the development package installed,
