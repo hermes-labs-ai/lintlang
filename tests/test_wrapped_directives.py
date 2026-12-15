@@ -135,3 +135,23 @@ def test_split_do_not_after_to_is_an_independent_prohibition():
     assert _rules("Always record who you spoke to\ndo\nnot share logs.") == [
         (1, "record who you spoke to", True), (2, "share logs", False),
     ]
+
+
+@pytest.mark.parametrize("prefix", ["always run tests before merging", "always run migrations once"])
+@pytest.mark.parametrize("next_rule", ["do not", "must not", "don't", "you must not"])
+def test_complete_adverbial_does_not_swallow_a_prohibition(prefix, next_rule):
+    assert _rules(f"{prefix}\n{next_rule} share logs") == [
+        (1, prefix[7:], True), (2, "share logs", False),
+    ]
+
+
+@pytest.mark.parametrize("adverb", ["always", "never"])
+def test_frequency_after_an_auxiliary_is_part_of_the_action(adverb):
+    assert _rules(f"Always delete files that are\n{adverb} referenced.") == [
+        (1, f"delete files that are {adverb} referenced", True),
+    ]
+
+
+@pytest.mark.parametrize("block", ["## Reporting", "> Reporting", "- Reporting"])
+def test_comment_inside_a_new_block_does_not_invalidate_the_preceding_rule(block):
+    assert _rules(f"Always send email\n{block} <!-- omit in toc -->") == [(1, "send email", True)]

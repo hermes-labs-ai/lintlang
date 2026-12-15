@@ -526,7 +526,7 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
         if had_comment:
-            if markdown and not line.lstrip().startswith("<!--"):
+            if markdown and not line.lstrip().startswith("<!--") and not _HEADING.match(line):
                 yield index, None
             # An inline comment can leave an ordinary paragraph open.
             paragraph = (
@@ -609,13 +609,16 @@ _CLAUSE_OPENERS = {
 }
 
 
-def _clause_pending(pending: bool, text: str) -> bool:
+def _clause_pending(pending: str, text: str) -> str:
     """Carry a clause opener across its subject without rescanning earlier lines."""
     for token in text.lower().split():
         if token in _CLAUSE_OPENERS:
-            pending = True
+            pending = token
         elif token[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(token):
-            pending = False
+            pending = ""
+        elif pending in {"before", "after", "while", "when"} and token.endswith("ing"):
+            # A gerund can complete "before merging" without an auxiliary.
+            pending = ""
     return pending
 
 
@@ -624,9 +627,14 @@ def _continues_clause(previous: str, current: str, following: str, pending: bool
     if not current[0].islower():
         return False
     lead = current.split(maxsplit=2)
+    last = previous.rsplit(maxsplit=1)[-1].lower()
     if lead[0] in {"always", "never"}:
+        # "files that are / never referenced" contains a frequency adverb.
+        return last in {"am", "is", "are", "was", "were", "be", "been", "will", "can", "must", "should"}
+    if last == "once":
+        # In "run migrations once", once modifies a complete action.
         return False
-    if previous.rsplit(maxsplit=1)[-1].lower() == "to" and lead[0] == "do":
+    if last == "to" and lead[0] == "do":
         # "what to / do next" is an infinitive. Keep "do / not" independent.
         next_word = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         return next_word.lower() != "not"
@@ -637,7 +645,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
     parts: list[str] = []
-    pending = False
+    pending = ""
 
     def needs_action() -> bool:
         # "Do" can be the action in "You must not / do this". A lead has at
@@ -669,7 +677,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             or _table_header(lines, i)
             or _ends_instruction(parts[-1])
             or lines[i - 1].endswith("  ")
-            or (begins and not needs_action() and not _continues_clause(parts[-1], body or raw, following, pending))
+            or (begins and not needs_action() and not _continues_clause(parts[-1], body or raw, following, bool(pending)))
         ):
             if not needs_action():
                 yield assembled()
@@ -680,7 +688,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         elif parts or begins or body.lower() == "you":
             if not parts:
                 start = i
-                pending = False
+                pending = ""
             pending = _clause_pending(pending, body)
             parts.append(body)
     if parts and not needs_action():
