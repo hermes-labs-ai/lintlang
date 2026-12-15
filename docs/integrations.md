@@ -310,18 +310,25 @@ The linked guides own their installation commands, payload boundaries,
 verification, and removal; scanning a host's Markdown instruction file requires
 none of these plugins.
 
-- Install the VS Code extension from the Marketplace or run
-  `code --install-extension hermes-labs-ai.lintlang`. Use extension 0.9.4 for editor protocol 1. Install the CLI
-  in a CPython 3.10+ environment and set `lintlang.pythonPath` in User Settings.
+- Install LintLang from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang)
+  or [Open VSX](https://open-vsx.org/extension/hermes-labs-ai/lintlang).
+  In VS Code you can also run `code --install-extension hermes-labs-ai.lintlang`.
+  CLI 0.10.0 requires extension 0.9.4 or later for editor protocol 1.
+  [Install the CLI in a CPython 3.10+ environment](../integrations/vscode/README.md#setup)
+  and set `lintlang.pythonPath` in User Settings.
   In a trusted local workspace, run **LintLang: Scan Active Instruction File**.
-  [Marketplace listing](https://marketplace.visualstudio.com/items?itemName=hermes-labs-ai.lintlang) · [VS Code setup](../integrations/vscode/README.md#setup)
+  To check unsaved edits to a Claude Code project subagent in `.claude/agents/`,
+  use extension 0.9.5 or later with CLI 0.10.0. If your store or installed
+  extension is still on an older version, save the file and run
+  `lintlang scan .claude/agents/reviewer.md` from the project root with CLI 0.10.0.
+  Substitute your subagent's filename.
 - Use **Copy** on the Grok Build Directory listing. For the Grok Build
   Terminal UI, save the complete skill, including its license, to
   `~/.grok/skills/lintlang-audit/SKILL.md`. Use LintLang 0.9.0 on PATH or the
   skill's pinned `uvx` fallback with Python 3.10+ to audit a file you name.
   [Grok Build Directory listing](https://grok-build.directory/plugins/lintlang)
 
-From a current source checkout, `lintlang scan --discover` also selects
+With CLI 0.10.0, `lintlang scan --discover` also selects
 [project Claude Code subagents](https://code.claude.com/docs/en/sub-agents)
 in `.claude/agents/`, including nested `.md` definitions. Discovery requires
 YAML front matter at the start of the file with a subagent name and a nonempty
