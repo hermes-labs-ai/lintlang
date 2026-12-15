@@ -759,25 +759,39 @@ def test_action_orchestration_scanner_error_fails_the_step(tmp_path, output_form
     assert not (tmp_path / "report.sarif").exists()
 
 
-def test_github_guide_orchestration_example_blocks_a_cross_file_contradiction(tmp_path):
+def test_github_guide_preview_matches_the_hosted_consumer_step(tmp_path):
     guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
     section = guide.split("### Check instructions across files", 1)[1]
     (step,) = yaml.safe_load(re.search(r"```yaml\n(.*?)\n```", section, flags=re.DOTALL).group(1))
-    assert step["uses"] == "hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe"
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["action-smoke"]["steps"]
+    preview = next(s for s in steps if s.get("id") == "pinned-preview")
+    assert step["uses"] == preview["uses"] == "hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+    assert step["with"] == preview["with"]
     assert set(step["with"]) <= set(ACTION["inputs"])
     assert "not in any released tag" in section
-    _write_pair(tmp_path)
-    env = _multi_env(
-        tmp_path,
-        step["with"]["paths"],
-        LINTLANG_ORCHESTRATION=step["with"]["orchestration"],
-        LINTLANG_FAIL_ON=step["with"]["fail-on"],
-    )
 
-    completed = _run_action("terminal", tmp_path, env)
+    # The hosted smoke runs the actual pin. Here isolate O1 and O4 with
+    # the same inputs and confirm a corrected set clears the review gate.
+    rules = tmp_path / "instructions"
+    _write_pair(rules)
+    tools = rules / "TOOLS.md"
+    tools.write_text(step["with"]["required-directives"], encoding="utf-8")
+    env = _multi_env(tmp_path, step["with"]["paths"])
+    for name, value in step["with"].items():
+        env["LINTLANG_" + name.upper().replace("-", "_")] = value
 
-    assert completed.returncode == 1, completed.stdout + completed.stderr
-    assert "O1" in completed.stdout
+    def check(expected):
+        completed = _run_action("sarif", tmp_path, env)
+        assert completed.returncode == int(bool(expected)), completed.stdout + completed.stderr
+        report = json.loads((tmp_path / step["with"]["sarif-file"]).read_text(encoding="utf-8"))
+        assert [r["ruleId"] for r in report["runs"][0]["results"]] == expected
+
+    check(["O1"])
+    _write_pair(rules, second="Always check the ticket number.")
+    check([])
+    tools.write_text("Always escalate billing disputes to support.\n", encoding="utf-8")
+    check(["O4"])
 
 
 @pytest.mark.parametrize("output_format", ["terminal", "sarif"])
