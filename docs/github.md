@@ -36,6 +36,28 @@ on line 12. The revision gives the agent a retry limit and a way to report
 failure. To make the first result fail CI, [run the blocking command](../examples/real-world/retry-bounds/#check-your-own-skill)
 with your own file path.
 
+## Share a review without the source
+
+From a current source checkout with the development package installed,
+run this example before sharing results from your project. The PyPI
+0.10.0 release predates the review format.
+
+```bash
+lintlang scan examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md --format review
+```
+
+The note shows one critical H2 finding. A reviewer can
+[try the public H2 example](https://lintlang.ai/playground?example=rule-h2#workbench)
+and compare the fix without installing the CLI. The example illustrates
+the rule using synthetic data. Rerun the scan on your own file after editing it.
+
+For a pull request, run `lintlang scan AGENTS.md --format review > review.md`
+with your path. Inspect the note before pasting it into your review.
+It includes counts and rule names. Keep standard error separate because it
+can contain paths and diagnostics. Use `--no-suggestions` to omit the example.
+The command only writes the note locally. It preserves your existing
+`--fail-on` behavior.
+
 ## Try one advisory check
 
 Enter a tracked instruction file path in the [advisory workflow builder](https://lintlang.ai/playground#advisory-check).
