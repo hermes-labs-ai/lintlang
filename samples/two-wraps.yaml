@@ -1,0 +1,12 @@
+system_prompt: |
+  Always maintain consistency
+  with the previous
+  session.
+
+  Loop through the
+  task list
+  forever.
+
+  If the tests
+  fail, fix the draft
+  and rerun the tests until they pass.

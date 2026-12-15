@@ -313,21 +313,40 @@ _TRAVERSAL_CONTINUATION = re.compile(
 )
 
 
-_TRAVERSAL_TAIL = re.compile(r"[ \t]*(?:[.,!?;\r\n]|\Z|(?:until|while)[ \t])")
+_TRAVERSAL_TAIL = re.compile(r"[ \t]*(?:[.,!?;\r\n]|\Z|(?:until|while)(?:[ \t]|\r?\n[ \t]*[a-z]))")
 # A separate imperative can itself end in "ing" ("continuously ping").
 _TRAVERSAL_PARTICIPLE = re.compile(r"[ \t]+(?:polling|processing|checking|fetching|reading|watching|monitoring)\b")
 
 
 def _immediate_signal(text: str, start: int, *, traversal: bool) -> re.Match[str] | None:
-    """Look for a qualifier in the same clause, preserving its original offset.
-
-    A single newline can interrupt an object or the qualifier itself. Keep
-    separate commands ("run the scheduler forever") outside the clause.
-    """
-    signal = _UNBOUNDED_CONTINUATION_SIGNALS if traversal else _CROSS_CONTEXT_PERSISTENCE_SIGNALS
-    # Read one extra character so the search limit cannot create a word
-    # boundary in the middle of an identifier such as "session_id".
+    """Allow two wraps only when each independently preserves the same qualifier."""
+    # One extra character keeps the limit from creating a word boundary.
     window = text[start : start + 81]
+    found = _single_wrap_signal(text, start, window, traversal=traversal)
+    if found or window.count("\n") < 2:
+        return found
+
+    first = window.index("\n")
+    second = window.index("\n", first + 1)
+    if not window[first + 1:second].strip():
+        return None
+
+    # Joining just one gap must still leave a valid continuation across the
+    # other. Replace CRLF with two spaces to preserve offsets and the limit.
+    def joined(at: int) -> str:
+        left = at - 1 if at and window[at - 1] == "\r" else at
+        return window[:left] + " " * (at + 1 - left) + window[at + 1:]
+
+    left = _single_wrap_signal(text, start, joined(first), traversal=traversal)
+    if left is None:
+        return None
+    right = _single_wrap_signal(text, start, joined(second), traversal=traversal)
+    return left if right and left.span() == right.span() else None
+
+
+def _single_wrap_signal(text: str, start: int, window: str, *, traversal: bool) -> re.Match[str] | None:
+    """Keep independent commands outside a qualifier's clause."""
+    signal = _UNBOUNDED_CONTINUATION_SIGNALS if traversal else _CROSS_CONTEXT_PERSISTENCE_SIGNALS
     boundary = _CLAUSE_BOUNDARY.search(window)
     prefix = window[: boundary.start()] if boundary else window
     found = signal.search(prefix)
@@ -592,12 +611,16 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
     """Require a direct imperative, not a description or a wrapped alternative."""
     start = text.rfind("\n", 0, match.start()) + 1
     # A nested step can inherit a prohibition or retry limit from its parent.
-    # Require a top-level lead. Include the preceding line only if it forms
-    # the complete "If tests fail," prefix together with this one.
-    if start:
-        previous_start = text.rfind("\n", 0, start - 1) + 1
-        if _RERUN_LEAD.fullmatch(text, previous_start, match.start()):
-            start = previous_start
+    # Include up to two preceding lines only when they form the complete
+    # "If tests fail," lead with this line. Do not skip unrelated text.
+    candidate = start
+    for _ in range(2):
+        if not candidate:
+            break
+        candidate = text.rfind("\n", 0, candidate - 1) + 1
+        if _RERUN_LEAD.fullmatch(text, candidate, match.start()):
+            start = candidate
+            break
     lead = text[start:match.start()]
     if not _RERUN_LEAD.fullmatch(lead):
         return False
