@@ -273,10 +273,10 @@ The Action's `path` input takes one literal path, including any spaces.
 
 ### Generate a workflow for several paths
 
-Use the initializer from a **current source checkout**. Check
-`lintlang init --help` for `--cross-file-preview` first. Older CLIs can
-silently keep only the last `--path`. Run one of the following commands
-in the repository you want to check, adjusting the file names.
+Use the CLI installed from a **current source checkout**. Older CLIs can
+silently keep only the last `--path`. Choose one of the following commands
+and run it in the repository you want to check, adjusting the file names.
+Quote paths with spaces in the shell, for example `--path "docs/My Rules.md"`.
 
 To scan multiple files with the released v0.10.0 Action, repeat `--path`.
 
@@ -304,8 +304,15 @@ The preview uses `review`, so any MEDIUM or higher finding can block CI.
 Add `--advisory` to either command for a pull-request workflow without
 a verdict threshold or SARIF upload. Input errors still fail the step.
 
+Before committing, open `.github/workflows/lintlang.yml` or, for advisory
+mode, `.github/workflows/lintlang-advisory.yml`. Check the scan step under
+`with`. Both examples should contain `paths: "AGENTS.md\nCLAUDE.md"`.
+The YAML escape separates two literal paths. Spaces inside a path stay
+intact. If you see only `path: "CLAUDE.md"`, the first file is missing.
+Regenerate with a CLI that lists repeatable paths in `lintlang init --help`.
+
 The initializer resolves all paths from the repository root before writing
-either workflow. It keeps the first occurrence of each resolved path.
+the workflow. It keeps the first occurrence of each resolved path.
 One distinct target uses `path`. Several use `paths` in the same scan.
 Each path and rule must be a nonblank single line without GitHub expression
 openers. Repeating the same command leaves identical output untouched.
