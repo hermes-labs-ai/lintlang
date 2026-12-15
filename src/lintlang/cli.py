@@ -145,13 +145,22 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     scan_parser.add_argument(
+        "--independent-roots",
+        action="store_true",
+        help=(
+            "Treat each positional directory as a separate discovery root. "
+            "Run selected cross-file checks independently within each root and emit one report. "
+            "Roots must be distinct and non-overlapping. Cannot combine with --discover, stdin or --fix."
+        ),
+    )
+    scan_parser.add_argument(
         "--also-discover",
         action="append",
         type=_discovery_name,
         default=[],
         metavar="NAME",
         help=(
-            "With --discover, also select this exact, case-sensitive filename at any depth. "
+            "With --discover or --independent-roots, also select this exact, case-sensitive filename at any depth. "
             "Repeat for each .md, .markdown, .mdc, .txt, .prompt or .windsurfrules name. "
             "Paths and globs are not accepted. Unmatched names are optional."
         ),
@@ -342,6 +351,38 @@ def _cmd_patterns() -> int:
     return 0
 
 
+def _overlapping_roots(names: list[str]) -> bool:
+    """Reject both lexical aliases and nested roots, including through links."""
+    roots: set[tuple[int, int]] = set()
+    ancestors: set[tuple[int, int]] = set()
+    identities: dict[Path, tuple[int, int]] = {}
+
+    def identity(path: Path) -> tuple[int, int]:
+        if path not in identities:
+            info = path.stat()
+            identities[path] = (info.st_dev, info.st_ino)
+        return identities[path]
+
+    for name in names:
+        if _UNENCODABLE_PATH.search(name):
+            continue
+        try:
+            path = Path(name).resolve(strict=True)
+            key = identity(path)
+            if key in roots or key in ancestors:
+                return True
+            roots.add(key)
+            for parent in path.parents:
+                parent_key = identity(parent)
+                if parent_key in roots:
+                    return True
+                ancestors.add(parent_key)
+        except (OSError, RuntimeError):
+            # Missing or unreadable roots are reported as input errors by discovery.
+            continue
+    return False
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
     """Scan files with H1-H7 structural detectors."""
     import json as json_mod
@@ -349,8 +390,18 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     t_start = time.monotonic()
 
-    if args.also_discover and args.discover is None:
-        print("Error: --also-discover requires --discover [ROOT].", file=sys.stderr)
+    if args.independent_roots:
+        if args.discover is not None or args.fix or not args.files or any(name in {"", "-"} for name in args.files):
+            print(
+                "Error: --independent-roots requires directory arguments without --discover, stdin or --fix.",
+                file=sys.stderr,
+            )
+            return 2
+        if _overlapping_roots(args.files):
+            print("Error: --independent-roots requires distinct, non-overlapping roots.", file=sys.stderr)
+            return 2
+    elif args.also_discover and args.discover is None:
+        print("Error: --also-discover requires --discover [ROOT] or --independent-roots.", file=sys.stderr)
         return 2
     if args.dry_run and not args.fix:
         print("Error: --dry-run requires --fix.", file=sys.stderr)
@@ -520,13 +571,28 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         except (OSError, RuntimeError) as error:
             return _empty_scan_failure(args, args.stdin_filename, f"Cannot resolve input identities: {error}")
 
-    inputs = list(args.files)
+    inputs = [] if args.independent_roots else list(args.files)
+    explicit_paths = {os.path.abspath(name) for name in inputs} if args.discover is not None else set()
+    roots = args.files if args.independent_roots else ([] if args.discover is None else [args.discover])
+    # Record membership during traversal. Path prefixes alone are ambiguous
+    # after normalization, especially for multiple relative roots.
+    members: dict[str, list[str]] = {}
     selection_paths: dict[Path, Path] = {}
     discovery_keys: set[str] = set()
-    if args.discover is not None:
+    for name in roots:
         from .instructions import discover_instruction_files
 
-        discovery_root = Path(args.discover)
+        discovery_root = Path(name)
+        root_key = str(discovery_root)
+        keys = [root_key]  # Include input errors attributed to the root itself.
+        if args.independent_roots:
+            members[root_key] = keys
+        if args.independent_roots and not _UNENCODABLE_PATH.search(name):
+            try:
+                discovery_root.lstat()
+            except OSError as error:
+                results[root_key] = input_error_result(discovery_root, f"Cannot inspect discovery root: {error}")
+                continue
         # A requested root stays fatal even if it is actually a file
         # that an overlapping directory scan can read successfully.
         try:
@@ -535,10 +601,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             requested_files.add(discovery_root.absolute())
         if _UNENCODABLE_PATH.search(str(discovery_root)):
             results[str(discovery_root)] = input_error_result(discovery_root, _PATH_ERROR)
+        elif args.independent_roots and discovery_root.is_symlink():
+            results[root_key] = input_error_result(discovery_root, "A discovery root cannot be a symlink.")
         elif discovery_root.is_dir():
-            # A symlink can select a different parser from its target. Only
-            # skip the same spelling, including relative vs absolute inputs.
-            explicit_paths = {os.path.abspath(name) for name in args.files}
+            links: list[Path] = []
             # Discovery does not follow symlinks, for the same reason a
             # directory scan does not: a link can leave the tree or name the
             # same document twice. A recognized instruction file skipped for
@@ -555,12 +621,13 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             else:
                 discovered_files = discover_instruction_files(
                     discovery_root, additional_names=frozenset(args.also_discover),
-                    skipped_symlinks=skipped_symlinks,
+                    skipped_symlinks=links,
                     is_excluded=is_filtered, is_excluded_dir=is_filtered.excludes_directory,
                     onerror=traversal_errors.append,
                 )
             for error in sorted(traversal_errors, key=lambda item: str(item.filename or discovery_root)):
                 failed = Path(error.filename) if error.filename else discovery_root
+                keys.append(str(failed))
                 results[str(failed)] = input_error_result(failed, f"Failed to traverse: {error}")
                 try:
                     resolved_failed = failed.resolve()
@@ -575,6 +642,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     resolved = discovered
                 if resolved in requested_files and os.path.abspath(discovered) in explicit_paths:
                     continue
+                keys.append(str(discovered))
                 inputs.append(str(discovered))
                 discovery_keys.add(str(discovered))
                 swept.add(str(discovered))
@@ -583,15 +651,19 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     layout = Path(os.path.abspath(discovered))
                     if layout.parent.parts[-2:] == (".claude", "agents"):
                         selection_paths[discovered] = layout
-            for link in skipped_symlinks:
+            skipped_symlinks.extend(links)
+            mode = "--independent-roots" if args.independent_roots else "--discover"
+            for link in links:
                 display = repr(str(link)) if _UNENCODABLE_PATH.search(str(link)) else str(link)
                 print(
-                    f"Warning: --discover skipped {display}: it is a symlink, and discovery "
+                    f"Warning: {mode} skipped {display}: it is a symlink, and discovery "
                     "does not follow symlinks. Pass its target as an explicit file to scan it.",
                     file=sys.stderr,
                 )
         elif not discovery_root.exists():
             results[str(discovery_root)] = input_error_result(discovery_root, "Discovery root not found")
+        elif args.independent_roots:
+            results[root_key] = input_error_result(discovery_root, "Discovery root is not a directory.")
         else:
             results[str(discovery_root)] = input_error_result(
                 discovery_root,
@@ -717,22 +789,43 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return _baseline_failure(args, str(error))
         results = unique_results
 
-    if cross_file:
+    # Keep input failures and absence evidence local. A valid sibling can
+    # neither supply the missing rule nor make an empty workspace look clean.
+    groups = (
+        ((root, {key: results[key] for key in keys if key in results}) for root, keys in members.items())
+        if args.independent_roots else [(None, results)]
+    )
+    for root, group in groups:
+        if root is not None:
+            if not group and (not args.allow_empty or args.write_baseline or args.require_directive):
+                results[root] = input_error_result(root, "No files were inspected in this discovery root.")
+                continue
+            if (
+                group and (not args.allow_uninspected or args.write_baseline)
+                and all(r.skipped is not None and r.input_error is None for r in group.values())
+            ):
+                results[root] = input_error_result(root, "Nothing was inspected in this discovery root.")
+                continue
+        if not cross_file:
+            continue
         from .orchestration import detect_cross_file_conflicts, is_instruction_document
 
         if (
             args.require_directive
-            and not any(is_instruction_document(r) for r in results.values())
-            and not any(r.input_error is not None for r in results.values())
+            and not any(is_instruction_document(r) for r in group.values())
+            and not any(r.input_error is not None for r in group.values())
         ):
-            return _empty_scan_failure(
-                args, " ".join(inputs) if inputs else str(args.discover),
+            message = (
                 "--require-directive needs at least one inspected instruction document. "
-                "Pass an on-disk Markdown or prompt file.",
+                "Pass an on-disk Markdown or prompt file."
             )
+            if root is None:
+                return _empty_scan_failure(args, " ".join(inputs) if inputs else str(args.discover), message)
+            results[root] = input_error_result(root, message)
+            continue
 
         orchestration_findings, orchestration_errors = detect_cross_file_conflicts(
-            results, baseline_root=baseline_root, conflicts=args.orchestration,
+            group, baseline_root=baseline_root, conflicts=args.orchestration,
             repetitions=args.repeated_directives, priorities=args.priority_claims,
             required=args.require_directive,
         )
@@ -1050,7 +1143,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             )
             return 1
         # Required text cannot be checked across an incomplete set.
-        if args.fail_on or args.require_directive:
+        if args.fail_on or args.require_directive or args.independent_roots:
             return 1
         if all(
             result.input_error is not None or result.skipped is not None for result in results.values()

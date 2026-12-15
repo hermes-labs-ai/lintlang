@@ -233,9 +233,39 @@ directory pruning, symlink warnings, `.lintlangignore` and `--exclude` rules.
 A name can match zero files. Pass a file explicitly if its absence should
 fail the scan. The usual empty-scan check still applies.
 
-Run one scan per independent workspace. A single scan compares all
-selected files together, so a required rule in one workspace could hide
-its absence in another.
+### Check independent workspaces in one report
+
+Use `--independent-roots` when agents read separate sets of instructions.
+For example, a parcel agent asks for delivery confirmation and a letter
+agent never does. Only the parcel workspace tells the agent to report
+delivery errors. Run this from a current source checkout.
+
+```bash
+uvx --isolated --from . lintlang scan --independent-roots \
+  samples/fixtures/independent-roots/parcels samples/fixtures/independent-roots/letters \
+  --also-discover SOUL.md --also-discover TOOLS.md --orchestration \
+  --require-directive 'Always report delivery errors to support.' --fail-on review
+```
+
+Expect one missing rule (O4) in `letters` and exit 1. The opposite
+confirmation rules apply to different agents, so there is no conflict (O1).
+With `--discover samples/fixtures/independent-roots` in place of
+`--independent-roots` and its two paths, the pooled scan reports O1 and
+misses O4. Use pooled discovery for files that load together.
+
+List the directories together before any multi-value options such as
+`--exclude`. Each root has its own discovery walk, `.lintlangignore` and
+relative exclusion patterns. Choose the checks you need. O1 through O4
+run separately within each root when enabled. The report and exit status
+cover all roots. Keep diagnostics separate when sharing `--format review`.
+
+An input error in any root fails the scan. A root with no matching files
+also fails unless you use `--allow-empty`. Checking required rules still
+needs inspected instruction text in every root, and writing a baseline
+requires coverage in each root. Duplicate or nested roots, standard input,
+`--discover` and `--fix` are usage errors with `--independent-roots`.
+For LintLang 0.10.0, run a separate scan per workspace and name custom
+files explicitly.
 
 ## Verdicts and exit behavior
 
