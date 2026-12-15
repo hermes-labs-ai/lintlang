@@ -59,7 +59,7 @@ python -m build
 - `--orchestration` reports direct opposites across files as `O1` (MEDIUM)
 - `--repeated-directives` reports the same directive in three or more distinct files as one `O2` (INFO). Check which files each agent reads before consolidating copies.
 - `--priority-claims` reports competing explicit highest-priority claims by two or more files for the same topic or with no topic (`O3`, MEDIUM). Verify which files load together.
-- `--require-directive TEXT` reports O4 (MEDIUM) once if no inspected instruction document contains that standalone wording. Repeat for each rule. All four cross-file flags work independently or together.
+- `--require-directive TEXT` checks inspected .md, .markdown, .mdc, .prompt, .txt and .windsurfrules files. It excludes skipped files and YAML/JSON configs. Repeat for each rule. O4 (MEDIUM) reports each distinct missing rule once on the first sorted eligible path. No eligible document or an input error gives ERROR and exit 1 without O4. Stdin and `--fix` give exit 2. The four cross-file flags work independently or together.
 - In Markdown, O1 and O2 compare instructions across prose soft wraps and point to the first line. Keep separate directives and block boundaries intact.
 - JSON output for CI via `--format json`
 - conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`; `--dry-run` previews and `--backup` saves the original bytes

@@ -165,3 +165,12 @@ def test_pasted_list_marker_matches_and_deduplicates(capsys, marker):
     rows = _scan(capsys, str(SAMPLE), FLAG, marker + RULE, FLAG, marker + OTHER, FLAG, OTHER)
     [(_, finding)] = _gaps(rows)
     assert finding["evidence"] == OTHER
+
+
+def test_overlapping_inputs_count_missing_text_once(capsys):
+    soul = str(SAMPLE / "SOUL.md")
+    rows = _scan(capsys, soul, str(SAMPLE), soul, FLAG, RULE, FLAG, OTHER)
+    [(source, finding)] = _gaps(rows)
+    assert source == soul
+    assert finding["evidence"] == OTHER
+    assert ".windsurfrules" in finding["description"]

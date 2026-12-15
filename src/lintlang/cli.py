@@ -210,7 +210,7 @@ def _main(argv: list[str] | None = None) -> int:
         metavar="TEXT",
         default=[],
         help=(
-            "Require this standalone text in at least one scanned instruction document "
+            "Require standalone text in an inspected .md, .markdown, .mdc, .prompt, .txt or .windsurfrules file "
             "(O4, medium). Repeat for each rule. Case and punctuation matter. Whitespace is normalized. "
             "A leading list marker is optional"
         ),
@@ -310,7 +310,7 @@ def _cmd_patterns() -> int:
     print("  Enable with 'lintlang scan --discover . --repeated-directives'.")
     print("  O3: Competing claims to highest priority across files")
     print("  Enable with 'lintlang scan --discover . --priority-claims'.")
-    print("  O4: Required directive missing from all scanned instruction documents")
+    print("  O4: Required directive missing from eligible instruction documents")
     print("  Use --require-directive TEXT once per required rule.")
     print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")

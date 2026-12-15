@@ -848,8 +848,11 @@ def detect_cross_file_conflicts(
                 pattern_id="O4",
                 pattern_name="Required Directive Missing",
                 severity=Severity.MEDIUM,
-                location="Scanned instruction documents",
-                description=f'No scanned instruction document contains the required directive "{text}".',
+                location="Inspected instruction documents",
+                description=(
+                    f'Required directive "{text}" missing from eligible inspected documents '
+                    "(.md, .markdown, .mdc, .prompt, .txt or .windsurfrules)."
+                ),
                 suggestion="Check the selected files and spelling, then add the rule where the agent will read it.",
                 evidence=text,
             )))

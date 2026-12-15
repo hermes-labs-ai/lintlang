@@ -187,22 +187,27 @@ and CLAUDE.md, use `--discover .` with your own rules. For example, add
 `--require-directive 'Never email customers without approval.'` to check a
 second rule. Use only text suitable for command history and scan reports.
 
+O4 searches inspected instruction or prompt text in `.md`, `.markdown`,
+`.mdc`, `.prompt`, `.txt` and `.windsurfrules` files. It excludes skipped
+files, YAML and JSON configs, and Python source. Name a loose text file
+explicitly if a directory scan skips it.
+
 O4 compares each required line with standalone instructions. Case and
 punctuation matter. Whitespace runs collapse to one space. A leading list
-marker such as `- ` or `1. ` is optional in the argument. Markdown soft wraps
-can continue a statement. Headings,
-fenced examples, quoted blocks and lines containing backticks do not count.
+marker is optional in the argument. Markdown soft wraps can continue a
+statement. Headings, fenced examples, quoted blocks and lines containing
+backticks do not count.
 A paraphrase still needs review. This checks for wording only. It cannot tell
 whether an agent loads a file or follows the rule.
 
 Each distinct missing rule produces one MEDIUM finding on the first eligible
 path in sorted order. The path anchors the report. No source line is assigned
-to an absent rule. If no on-disk instruction document was inspected, the
+to an absent rule. If no eligible instruction document was inspected, the
 scan reports ERROR and exits 1 even with `--allow-empty` or
 `--allow-uninspected`. Any input error makes this check exit 1, including
 during discovery. Standard input and `--fix` are usage errors that exit 2.
-GitLab Code Quality omits findings without a line and exits
-1. Use JSON or SARIF to keep the file-level finding.
+GitLab Code Quality omits findings without a line and exits 1.
+Use JSON or SARIF to keep the file-level finding.
 
 ## Verdicts and exit behavior
 
