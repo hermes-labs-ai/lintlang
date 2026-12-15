@@ -306,8 +306,9 @@ lintlang init --github --path AGENTS.md
 
 Run this from your repository root to create
 `.github/workflows/lintlang.yml`. Review the generated file before committing it.
-The initializer writes configuration; it does not run a scan, commit a change,
-enable Code Scanning, or upload a report itself.
+Initialization writes configuration. Scanning, committing the change and
+uploading the report are separate steps. To review the YAML first,
+[preview the workflow without writing it](#preview-or-check-a-workflow).
 
 ## Prerequisites
 
@@ -543,9 +544,9 @@ Both cross-file examples use the same Action revision. Earlier previews
 could count text inside a fenced example and miss a rule after it when
 the opening fence contained an HTML comment marker. To update a hand-written
 workflow, copy the matching `uses` line and keep your own paths and rules.
-For a generated preview, save any edits first. Rerun your original
-`lintlang init` command from the updated source with `--force` only if you
-want to replace the workflow file. Review the diff before committing.
+For a generated preview, add [`--stdout`](#preview-or-check-a-workflow)
+to your original `lintlang init` command using the updated source.
+Compare the proposal with your workflow before deciding what to keep.
 
 For terminal scans, the newer Action adds a job summary by default.
 To keep results in the log only, set `job-summary: "false"` under `with`.
@@ -710,6 +711,42 @@ Each nonblank line is one CLI glob. Patterns apply relative to each directory
 in `path` or `paths` alongside that directory's `.lintlangignore` rules.
 A file named explicitly still runs even when a pattern matches it. If the
 entire scan inspects no files, it fails even in advisory mode.
+
+### Preview or check a workflow
+
+Use the CLI installed from the current source checkout. The published
+0.10.0 CLI lacks these two options. Both validate the scan targets without
+running a scan or writing a workflow.
+
+**Review a proposal locally.** Add `--stdout` to the command you would
+use to generate the workflow. It prints only the proposed YAML and ignores
+the existing workflow. The YAML includes your paths and any required rules.
+Keep sensitive wording out of the arguments.
+
+```bash
+lintlang init --github --path AGENTS.md --stdout
+```
+
+If your workflow has custom triggers, permissions or a required job name,
+copy only the changes you want. Avoid redirecting output into an existing
+workflow. The shell can truncate it before LintLang starts.
+
+**Check a generated file in CI.** Repeat the original arguments with
+`--check`. For example, after generating the standard workflow above,
+run this from the same checkout.
+
+```bash
+lintlang init --github --path AGENTS.md --check
+```
+
+Expect exit 0 when the UTF-8 text matches, ignoring line-ending differences.
+A missing, different or unreadable workflow returns 1. The comparison
+reports the workflow path and status without printing either YAML document.
+Custom changes, even comments, count as differences.
+
+Use `--advisory` to select `lintlang-advisory.yml` instead of `lintlang.yml`.
+Both modes support the same explicit paths and cross-file preview options
+as generation. Choose only one of `--stdout`, `--check` and `--force`.
 
 ### Idempotence and existing workflows
 

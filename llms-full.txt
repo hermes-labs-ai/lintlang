@@ -988,8 +988,11 @@ lintlang init --github --path AGENTS.md
 ```
 
 An identical generated workflow is unchanged. A different existing workflow is
-left alone; review it before replacing it with `--force`. See
-[GitHub CI](docs/github.md) for the generated file and verification steps.
+left alone. With the current source CLI, add `--stdout` to inspect proposed
+YAML locally or `--check` to compare without printing YAML. Neither writes a
+workflow. A missing or different file returns 1 with `--check`. The published
+0.10.0 CLI lacks both options. See [GitHub CI](docs/github.md#preview-or-check-a-workflow)
+before using `--force` to replace a file with local edits.
 
 ### Windows PowerShell
 
