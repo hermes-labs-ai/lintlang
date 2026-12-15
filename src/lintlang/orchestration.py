@@ -603,32 +603,41 @@ def _ends_instruction(text: str) -> bool:
     return text.endswith((".", "!", "?", ":", ";", "\\"))
 
 
-def _continues_clause(parts: list[str], current: str) -> bool:
-    """A lowercase modal can belong to an unfinished clause, e.g. 'files that / must stay'."""
+_CLAUSE_OPENERS = {
+    "that", "which", "who", "where", "whether", "when", "whenever", "while",
+    "until", "unless", "if", "before", "after", "because", "once", "how",
+}
+
+
+def _clause_pending(pending: bool, text: str) -> bool:
+    """Carry a clause opener across its subject without rescanning earlier lines."""
+    for token in text.lower().split():
+        if token in _CLAUSE_OPENERS:
+            pending = True
+        elif token[-1] in ",.!?:;" or _DIRECTIVE_START.fullmatch(token):
+            pending = False
+    return pending
+
+
+def _continues_clause(previous: str, current: str, following: str, pending: bool) -> bool:
+    """Distinguish a soft-wrapped auxiliary from a new imperative."""
     if not current[0].islower():
         return False
-    # Inspect at most the preceding two words, even across a second wrap.
-    words = parts[-1].rsplit(maxsplit=2)
-    last = words[-1].lower()
-    if last == "to":
-        # "what to / do next" is an infinitive. Keep "do not" independent.
-        lead = current.split(maxsplit=2)
-        return lead[0] == "do" and (len(lead) == 1 or lead[1].lower() != "not")
-    if last in {"you", "they", "we", "it", "i", "he", "she"}:
-        if len(words) > 1:
-            last = words[-2].lower()
-        elif len(parts) > 1:
-            last = parts[-2].rsplit(maxsplit=1)[-1].lower()
-    return last in {
-        "that", "which", "who", "where", "whether", "when", "whenever", "while",
-        "until", "unless", "if", "before", "after", "because", "once", "how",
-    }
+    lead = current.split(maxsplit=2)
+    if lead[0] in {"always", "never"}:
+        return False
+    if previous.rsplit(maxsplit=1)[-1].lower() == "to" and lead[0] == "do":
+        # "what to / do next" is an infinitive. Keep "do / not" independent.
+        next_word = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
+        return next_word.lower() != "not"
+    return pending
 
 
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str]]:
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
     parts: list[str] = []
+    pending = False
 
     def needs_action() -> bool:
         # "Do" can be the action in "You must not / do this". A lead has at
@@ -646,11 +655,12 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
                 yield i, body, raw
             continue
 
+        following = lines[i + 1] if i + 1 < len(lines) else ""
         begins = _DIRECTIVE_START.match(body or raw)
         # "You / must check" starts a directive, but "before / you / send"
         # belongs to the action already in progress.
-        if body and body.lower() == "you" and i + 1 < len(lines):
-            begins = _DIRECTIVE_START.match(lines[i + 1].strip())
+        if body and body.lower() == "you":
+            begins = _DIRECTIVE_START.match(following.strip())
         if parts and (
             i != start + len(parts)
             or _LIST_ITEM.match(raw)
@@ -659,7 +669,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             or _table_header(lines, i)
             or _ends_instruction(parts[-1])
             or lines[i - 1].endswith("  ")
-            or (begins and not needs_action() and not _continues_clause(parts, body or raw))
+            or (begins and not needs_action() and not _continues_clause(parts[-1], body or raw, following, pending))
         ):
             if not needs_action():
                 yield assembled()
@@ -667,10 +677,11 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         if body is None:
             # Do not report a prefix of a heading or an unsupported inline example.
             parts.clear()
-        elif parts:
-            parts.append(body)
-        elif begins or body.lower() == "you":
-            start = i
+        elif parts or begins or body.lower() == "you":
+            if not parts:
+                start = i
+                pending = False
+            pending = _clause_pending(pending, body)
             parts.append(body)
     if parts and not needs_action():
         yield assembled()

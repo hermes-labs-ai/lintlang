@@ -117,3 +117,21 @@ def test_opposite_prefixes_with_different_modal_conditions(tmp_path, capsys):
 
 def test_pronoun_object_does_not_merge_lowercase_directives():
     assert _rules("always check it\nnever share it") == [(1, "check it", True), (2, "share it", False)]
+
+
+@pytest.mark.parametrize("lead", ["always do that", "always run migrations once", "always ask before"])
+def test_lowercase_never_still_starts_an_independent_prohibition(lead):
+    assert _rules(lead + "\nnever skip review") == [(1, lead[7:], True), (2, "skip review", False)]
+
+
+@pytest.mark.parametrize("subject", ["the team", "the\nteam", "the full review\nteam"])
+def test_modal_after_a_wrapped_subject_is_not_a_directive(subject):
+    for modal, verb, word, polarity in [("must", "retain", "Never", False), ("should", "purge", "Always", True)]:
+        text = f"{word} delete files that {subject}\n{modal} {verb}."
+        assert _rules(text) == [(1, text.split(" ", 1)[1][:-1].replace("\n", " "), polarity)]
+
+
+def test_split_do_not_after_to_is_an_independent_prohibition():
+    assert _rules("Always record who you spoke to\ndo\nnot share logs.") == [
+        (1, "record who you spoke to", True), (2, "share logs", False),
+    ]
