@@ -57,7 +57,8 @@ python -m build
 - `SKIPPED` means LintLang inspected no content in that file. Check the reported reason. If all matched files are skipped, the scan returns `ERROR` by default.
 - structural findings by pattern `H1` through `H7`, plus Python pipeline findings `P1` and `P2`
 - `--orchestration` reports direct opposites across files as `O1` (MEDIUM)
-- `--repeated-directives` reports the same directive in three or more distinct files as one `O2` (INFO). Check which files each agent reads before consolidating copies. Both flags work independently or together.
+- `--repeated-directives` reports the same directive in three or more distinct files as one `O2` (INFO). Check which files each agent reads before consolidating copies. The three cross-file flags work independently or together.
+- `--priority-claims` reports competing explicit highest-priority claims by two or more files for the same topic or with no topic (`O3`, MEDIUM). Verify which files load together.
 - In Markdown, O1 and O2 compare instructions across prose soft wraps and point to the first line. Keep separate directives and block boundaries intact.
 - JSON output for CI via `--format json`
 - conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`; `--dry-run` previews and `--backup` saves the original bytes

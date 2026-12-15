@@ -768,14 +768,15 @@ def _extract_directives(
 
 def detect_cross_file_conflicts(
     results: Mapping[str, ScanResult], *, baseline_root: Path | None = None,
-    conflicts: bool = True, repetitions: bool = False,
+    conflicts: bool = True, repetitions: bool = False, priorities: bool = False,
 ) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
-    """Check explicit opposites by default, with optional exact repetitions.
+    """Check explicit opposites by default, with optional repetitions and priority claims.
 
     Read each eligible instruction document once across the selected checks.
-    Neither check infers semantic equivalence or compares within a single file.
+    No check infers semantic equivalence or compares within a single file.
     """
     canonical: dict[str, str] = {}
+    claims: list[_Claim] = []
     alternatives: list[_Directive] = []
     directives: list[_Directive] = []
     errors: list[tuple[str, str]] = []
@@ -806,9 +807,13 @@ def detect_cross_file_conflicts(
         except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
-        directives.extend(_extract_directives(
-            text.splitlines()[offset:], offset + 1, key, source_path, alternatives=alternatives,
-        ))
+        lines = text.splitlines()[offset:]
+        if conflicts or repetitions:
+            directives.extend(_extract_directives(
+                lines, offset + 1, key, source_path, alternatives=alternatives,
+            ))
+        if priorities:
+            claims.extend(_extract_claims(lines, offset + 1, key, source_path))
 
     # An ambiguous tail cannot corroborate another ambiguous tail. Require
     # an independently recognized counterpart and prefer it within a file.
@@ -816,6 +821,8 @@ def detect_cross_file_conflicts(
     findings = _conflicts(directives, results, canonical) if conflicts else []
     if repetitions:
         findings.extend(_repetitions(directives, results, canonical))
+    if priorities:
+        findings.extend(_priority_findings(claims, results, canonical))
     return findings, errors
 
 
@@ -826,7 +833,7 @@ _MARKER = re.compile(r"(?:[-*+]|\d+[.)])\s+")
 
 
 @dataclass(kw_only=True)
-class _RepeatedDirective(Finding):
+class _GroupFinding(Finding):
     peers: tuple[tuple[str, int], ...]
 
     @property
@@ -834,13 +841,104 @@ class _RepeatedDirective(Finding):
         return self.peers
 
 
-def _reference(directive: _Directive) -> str:
+def _reference(directive: _Directive | _Claim) -> str:
     # A comma may be part of a filename. Keep the displayed locations
     # unambiguous because the baseline fingerprints this string as well.
     path = directive.source_path
     if not path.isprintable() or any(char in path for char in (',', '"', '\\')):
         path = json.dumps(path, ensure_ascii=False)
     return f"{path}:{directive.line}"
+
+
+# Only compare explicit self-claims. A high-priority task or a reference to a
+# different document says nothing about the priority of the current file.
+_PRIORITY = re.compile(
+    rf"{_LIST_PREFIX}this (?:file|document) "
+    r"(?:has (?:the )?highest priority|takes precedence over all other instructions)"
+    r"(?: for (?P<topic>\w[\w /-]*))?[.!]?",
+    re.IGNORECASE,
+)
+_QUALIFIER = re.compile(r"\b(?:if|unless|when|whenever|except|until|while|provided)\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class _Claim:
+    source_key: str
+    source_path: str
+    line: int
+    text: str
+    topic: str
+
+
+def _claim_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str]]:
+    """Keep soft-wrapped topics and qualifiers attached to their claim."""
+    parts: list[str] = []
+    start = 0
+    for index, body in _instruction_lines(lines, markdown):
+        if parts and (
+            not markdown or index != start + len(parts)
+            or _MARKER.match(lines[index].lstrip())
+            or lines[index - 1].endswith("  ")
+            # A colon can introduce a condition or an example on the next line.
+            or (not parts[-1].endswith(":") and _ends_instruction(parts[-1], body or lines[index].strip()))
+        ):
+            yield start, " ".join(parts)
+            parts.clear()
+        if body is None:
+            parts.clear()
+        else:
+            if not parts:
+                start = index
+            parts.append(body)
+    if parts:
+        yield start, " ".join(parts)
+
+
+def _extract_claims(lines: list[str], first_line: int, source_key: str, source_path: str) -> Iterator[_Claim]:
+    markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
+    for index, text in _claim_lines(lines, markdown):
+        normalized = " ".join(text.split())
+        if normalized.endswith((" .", " !")):
+            normalized = normalized[:-2] + normalized[-1]
+        match = _PRIORITY.fullmatch(normalized)
+        if match is None:
+            continue
+        topic = match["topic"] or ""
+        if not _QUALIFIER.search(topic):
+            yield _Claim(source_key, source_path, first_line + index, normalized, topic)
+
+
+def _priority_findings(
+    claims: list[_Claim], results: Mapping[str, ScanResult], canonical: Mapping[str, str],
+) -> list[tuple[str, Finding]]:
+    groups: dict[str, dict[str, _Claim]] = {}
+    for claim in claims:
+        groups.setdefault(claim.topic, {}).setdefault(canonical[claim.source_key], claim)
+
+    findings: list[tuple[str, Finding]] = []
+    for topic, sources in sorted(groups.items()):
+        if len(sources) < 2:
+            continue
+        first, *peers = (sources[path] for path in sorted(sources))
+        scope = f"for {topic!r}" if topic else "without naming a topic"
+        findings.append((
+            first.source_key,
+            _GroupFinding(
+                pattern_id="O3",
+                pattern_name="Competing Priority Claims",
+                severity=Severity.MEDIUM,
+                location=", ".join(_reference(d) for d in (first, *peers)),
+                description=f"{len(sources)} files each claim highest priority {scope}.",
+                suggestion=(
+                    "Check which files the host loads together. If the claims apply together, "
+                    "specify which file controls this scope."
+                ),
+                evidence=" | ".join(d.text for d in (first, *peers)),
+                source_region=SourceRegion(first.line, first.line),
+                peers=tuple((Path(results[d.source_key].file).as_posix(), d.line) for d in peers),
+            ),
+        ))
+    return findings
 
 
 def _repetitions(
@@ -862,7 +960,7 @@ def _repetitions(
         first, *peers = (sources[path] for path in sorted(sources))
         findings.append((
             first.source_key,
-            _RepeatedDirective(
+            _GroupFinding(
                 pattern_id="O2",
                 pattern_name="Repeated Directive",
                 severity=Severity.INFO,
