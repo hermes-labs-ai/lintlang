@@ -9,7 +9,7 @@ import yaml
 
 from lintlang.cli import main
 
-ACTION = "hermes-labs-ai/lintlang@afc0c583be2e8c4eb980a549b9c1d284e9f12693"
+ACTION = "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
 WORKFLOW = Path(".github/workflows/lintlang.yml")
 MODE = ("--cross-file-preview", "--independent-roots")
 RULE = "Always report delivery errors to support."
@@ -48,7 +48,7 @@ def test_workspace_inputs_and_review_policy_are_idempotent(repository, advisory,
     path = WORKFLOW.with_name("lintlang-advisory.yml") if advisory else WORKFLOW
     original = path.read_bytes()
     inputs = _scan_step(path, advisory)["with"]
-    policy = {} if advisory else {"fail-on": "review", "sarif-file": "lintlang.sarif"}
+    policy = {"job-summary": "false"} if advisory else {"fail-on": "review", "sarif-file": "lintlang.sarif"}
     assert inputs == {
         **CHECKS, **policy, "workspace-roots": "alpha\nbeta", "also-discover": "SOUL.md\nTOOLS.md",
         "required-directives": RULE,

@@ -7,6 +7,7 @@ import io
 import math
 import os
 import sys
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -50,7 +51,8 @@ def _quality_threshold(value: str) -> float:
     return threshold
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, review_sink: Callable[[str], None] | None = None) -> int:
+    """Optionally send a counts-only review of terminal findings to a host."""
     # Windows pipes can default to an ANSI code page even when the console
     # supports Unicode. Keep CLI output lossless without changing a caller's
     # replacement streams, interactive terminal, or subsequent writes.
@@ -62,10 +64,10 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 restore.callback(stream.reconfigure, encoding=stream.encoding, errors=stream.errors)
                 stream.reconfigure(encoding="utf-8", errors=stream.errors)
-        return _main(argv)
+        return _main(argv, review_sink)
 
 
-def _main(argv: list[str] | None = None) -> int:
+def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> int:
     parser = argparse.ArgumentParser(
         prog="lintlang",
         description="Linguistic linter for AI agent systems. H1-H7 structural analysis with PASS/REVIEW/FAIL verdicts.",
@@ -91,7 +93,8 @@ def _main(argv: list[str] | None = None) -> int:
             "Auto-fix supports only a direct standalone 'Don't be verbose' "
             "instruction (also with a curly apostrophe) as the first body line "
             "after a file-leading top-level '# Instructions' heading and blanks. "
-            "Other headings, preambles, and malformed scope fail closed. H1/H2 "
+            "Without a final period, the line must end the file or precede a blank line. "
+            "Underlined Markdown headings and preambles are skipped. Malformed scope is an error. H1/H2 "
             "inference, security negatives, and priority rules remain manual. "
             "Cross-file conflicts remain manual unless --orchestration is selected; "
             "that opt-in check only flags exact opposite directives for the same action. "
@@ -130,6 +133,14 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     scan_parser.add_argument(
+        "--git-index",
+        action="store_true",
+        help=(
+            "From the repository root, discover instructions in the Git index, including unchanged files. "
+            "Ignore unstaged edits and untracked files. Use without other inputs, --fix or baselines."
+        ),
+    )
+    scan_parser.add_argument(
         "--independent-roots",
         action="store_true",
         help=(
@@ -145,7 +156,7 @@ def _main(argv: list[str] | None = None) -> int:
         default=[],
         metavar="NAME",
         help=(
-            "With --discover or --independent-roots, also select this exact, case-sensitive filename at any depth. "
+            "With --discover, --git-index or --independent-roots, also select this exact, case-sensitive filename at any depth. "
             "Repeat for each .md, .markdown, .mdc, .txt, .prompt or .windsurfrules name. "
             "Paths and globs are not accepted. Unmatched names are optional."
         ),
@@ -206,7 +217,7 @@ def _main(argv: list[str] | None = None) -> int:
         "-f",
         choices=["terminal", "markdown", "json", "sarif", "gitlab", "review"],
         default="terminal",
-        help="Output format (default: terminal). Use review for Markdown counts without paths or source text.",
+        help="Output format (default: terminal). Use review for Markdown counts including low-confidence PASS inputs, without paths or source text.",
     )
     scan_parser.add_argument(
         "--no-suggestions",
@@ -300,7 +311,22 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "patterns":
         return _cmd_patterns()
     elif args.command == "scan":
-        return _cmd_scan(args)
+        if args.git_index:
+            from .git_index import IndexScanError, index_workspace
+
+            if (
+                args.files or args.discover is not None or args.independent_roots or args.fix
+                or args.baseline or args.write_baseline or args.stdin_filename is not None
+            ):
+                print("Error: --git-index cannot be combined with other inputs, --fix or baselines.", file=sys.stderr)
+                return 2
+            args.discover = "."
+            try:
+                with index_workspace(args.also_discover):
+                    return _cmd_scan(args, review_sink)
+            except IndexScanError as error:
+                return _empty_scan_failure(args, "--git-index", str(error))
+        return _cmd_scan(args, review_sink)
     elif args.command == "preflight":
         return run_preflight(args)
     elif args.command == "init":
@@ -336,7 +362,7 @@ def _cmd_patterns() -> int:
     return 0
 
 
-def _cmd_scan(args: argparse.Namespace) -> int:
+def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | None) -> int:
     """Scan files with H1-H7 structural detectors."""
     import json as json_mod
     import time
@@ -863,6 +889,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             "Pass an explicit file, widen --discover, or use --allow-empty.",
         )
 
+    def review_note() -> str:
+        from .review import format_review
+
+        return format_review(
+            results.values(),
+            show_example=not args.no_suggestions,
+            filtered=bool(args.patterns) or args.min_severity != "info",
+            suppressed=sum(baseline_counts.values()) if args.baseline else None,
+            skipped_links=len(skipped_symlinks),
+        )
+
     # Output
     if args.format == "terminal":
         use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -886,16 +923,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             for result in skipped_files:
                 print(f"    - {result.file}: {result.skipped}")
             print()
+        if review_sink is not None and any(r.structural_findings for r in results.values()):
+            review_sink(review_note())
     elif args.format == "review":
-        from .review import format_review
-
-        print(format_review(
-            results.values(),
-            show_example=not args.no_suggestions,
-            filtered=bool(args.patterns) or args.min_severity != "info",
-            suppressed=sum(baseline_counts.values()) if args.baseline else None,
-            skipped_links=len(skipped_symlinks),
-        ))
+        print(review_note())
     elif args.format == "markdown":
         for key, result in results.items():
             if result.input_error:

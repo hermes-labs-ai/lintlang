@@ -29,19 +29,22 @@ jobs:
         samples/fixtures/repeated-directives/review.md
         samples/fixtures/priority-claims/first.md
         samples/fixtures/priority-claims/second.md
-        samples/fixtures/required-directives/TOOLS.md
-      required-directives: |
-        Always escalate billing disputes to support.
-        Never email customers without approval.
+        samples/fixtures/required-directives/SOUL.md
+      # The only occurrence is in a fenced example.
+      required-directives: Always escalate billing disputes to support.
   covered:
     uses: ./.github/workflows/instruction-advisory.yml
     with:
       paths: |
         samples/fixtures/required-directives/SOUL.md
         samples/fixtures/required-directives/TOOLS.md
-      required-directives: Always escalate billing disputes to support.
+      # SOUL.md contains a fenced example of the first rule, followed by
+      # the live second rule. TOOLS.md supplies the live first rule.
+      required-directives: |
+        Always escalate billing disputes to support.
+        Use plain language when replying to customers.
   pinned:
-    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@88df96d50e1d3b7121f919341cc2c1c3378873ca
+    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@17e1305937f6150f401274f45138f95af804c946
     with:
       paths: |
         samples/fixtures/wrapped-directives/first.md

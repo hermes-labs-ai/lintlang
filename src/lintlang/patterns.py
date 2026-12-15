@@ -12,7 +12,7 @@ import re
 import subprocess
 from bisect import bisect_left
 from collections.abc import Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -529,6 +529,11 @@ _RETRY_TIMEOUT_HEADING = re.compile(
     r"(times?[ \t]+out):?[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?\Z",
     re.IGNORECASE | re.MULTILINE,
 )
+_RETRY_TIMEOUT_INLINE = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+)?(?:if|when|error:)[ \t]+(?:[\w-]+[ \t]+)+"
+    r"(times?[ \t]+out)[ \t]*(?:,|→|->)[ \t]*\Z",
+    re.IGNORECASE | re.MULTILINE,
+)
 _LOOP_AS_NOUN = re.compile(
     r"(?:\b(?:a|an|the|this|that|its|their|your|each|every|agent|agentic|run|event|main|outer|inner|"
     r"feedback|control|tool|game|while|for|revise|retry|review)\s+|[-=]>\s*\w+\s+|\w-)$",
@@ -546,9 +551,11 @@ def _sentence_around(text: str, start: int, end: int) -> str:
         cap = _RETRY_STOP_AFTER.match(text, right)
         if cap:
             right = cap.end()
-        # "## If the service times out" names the trigger for the next retry.
+        # A timeout in a heading or an inline condition can trigger the retry.
         # Ignore only that verb, keeping any actual limits on either side.
         trigger = _RETRY_TIMEOUT_HEADING.search(text, left + 1, start)
+        if not trigger:
+            trigger = _RETRY_TIMEOUT_INLINE.search(text, left + 1, start)
         if trigger:
             return text[left + 1 : trigger.start(1)] + text[trigger.end(1) : right]
     return text[left + 1 : right]
@@ -1308,6 +1315,26 @@ _EXTENSION_FAMILIES = {
 _TRACKED_TREES: dict[str, tuple[frozenset[str], frozenset[str]] | None] = {}
 
 
+def _tracked_names(files: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
+    directories: set[str] = set()
+    for entry in files:
+        parts = entry.split("/")
+        for cut in range(1, len(parts)):
+            directories.add("/".join(parts[:cut]))
+    return files, frozenset(directories)
+
+
+@contextmanager
+def indexed_references(root: Path, files: frozenset[str]) -> Iterator[None]:
+    """Resolve H4.5 against the same snapshot as the projected instructions."""
+    key = str(root.resolve())
+    _TRACKED_TREES[key] = _tracked_names(files)
+    try:
+        yield
+    finally:
+        del _TRACKED_TREES[key]
+
+
 def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
     """The repository's tracked (files, directories), or None when git cannot say.
 
@@ -1330,12 +1357,7 @@ def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
             files = frozenset(
                 entry for entry in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if entry
             )
-            directories: set[str] = set()
-            for entry in files:
-                parts = entry.split("/")
-                for cut in range(1, len(parts)):
-                    directories.add("/".join(parts[:cut]))
-            result = (files, frozenset(directories))
+            result = _tracked_names(files)
     except (OSError, subprocess.SubprocessError):
         result = None
     _TRACKED_TREES[key] = result

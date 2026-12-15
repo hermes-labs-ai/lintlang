@@ -59,6 +59,10 @@ inputs:
     description: Python version used to run LintLang.
     required: false
     default: "3.12"
+  job-summary:
+    description: "Show counts and at most one public rule example for terminal findings in the Actions summary. Set to 'false' to omit. Ignored with sarif-file."
+    required: false
+    default: "true"
   sarif-file:
     description: Optional path for SARIF 2.1.0 output. When omitted, terminal output is unchanged.
     required: false
@@ -198,6 +202,7 @@ runs:
         LINTLANG_PRIORITY_CLAIMS: ${{ inputs.priority-claims }}
         LINTLANG_REQUIRED_DIRECTIVES: ${{ inputs.required-directives }}
         LINTLANG_BASELINE: ${{ inputs.baseline }}
+        LINTLANG_JOB_SUMMARY: ${{ inputs.job-summary }}
         LINTLANG_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
         "$LINTLANG_PYTHON" -I -X utf8 - <<'PY'
@@ -205,6 +210,7 @@ runs:
         import os
         from pathlib import Path
         import shutil
+        import sys
         import tempfile
 
         from lintlang.cli import main
@@ -262,7 +268,22 @@ runs:
         args.append("--")
         args.extend("./" + path if path.startswith("-") else path for path in paths)
         if not destination:
-            raise SystemExit(main(args))
+            summary = os.environ["LINTLANG_JOB_SUMMARY"]
+            if summary not in ("true", "false"):
+                raise SystemExit("Error: job-summary must be 'true' or 'false'.")
+            target = os.environ.get("GITHUB_STEP_SUMMARY")
+
+            def append_review(note):
+                try:
+                    with open(target, "a", encoding="utf-8") as output:
+                        print(note, file=output)
+                        print("\nSee the scan log for locations and advice. Any linked example illustrates "
+                              "the rule family using synthetic input.", file=output)
+                except OSError:
+                    print("Could not append the LintLang job summary.", file=sys.stderr)
+
+            sink = append_review if target and summary == "true" else None
+            raise SystemExit(main(args, review_sink=sink))
 
         report = Path(destination)
         if report.is_dir():

@@ -63,3 +63,37 @@ def test_unrelated_or_qualified_limits_do_not_hide_the_retry(later):
     result = scan_source(text, "AGENTS.md", explicit=True)
     assert not result.input_error
     assert any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+def test_request_timeout_in_error_mapping_is_a_trigger():
+    result = scan_file(SAMPLE.with_name("h2-retry-error.md"), explicit=True)
+    assert not result.input_error
+    finding, = [f for f in result.structural_findings if f.pattern_id == "H2"]
+    assert finding.severity == Severity.CRITICAL
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("text", [
+    "If the request times out, retry until success.",
+    "- When requests time out, retry until success.",
+    "Error: CRM request times out -> Retry until success.",
+])
+def test_timeout_trigger_before_inline_retry(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("text", [
+    "If the request times out, retry until success or until the job times out.",
+    "If the request times out, retry until success. Stop after 3 attempts.",
+    "Error: CRM request times out → Retry until success, at most 3 times.",
+    "Error: CRM request times out → Do not retry until success.",
+    "Stop when the job times out, retry until success.",
+    "If the request times out, retry until the job times out.",
+    "If the request times out, retry until success within a 10 second budget.",
+])
+def test_inline_error_does_not_remove_a_real_limit_or_prohibition(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)

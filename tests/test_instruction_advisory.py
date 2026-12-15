@@ -15,7 +15,7 @@ from lintlang.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/instruction-advisory.yml"
-ACTION = "hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+ACTION = "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
 REPEATED = "Always verify the private ledger."
 
 
@@ -103,7 +103,7 @@ def test_published_caller_uses_the_workflow_pin_exercised_by_ci(workflow, checko
     assert set(caller[True]) == {"pull_request"}
     assert caller["permissions"] == {"contents": "read"}
     job = caller["jobs"]["check-instructions"]
-    pin = "hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@88df96d50e1d3b7121f919341cc2c1c3378873ca"
+    pin = "hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@17e1305937f6150f401274f45138f95af804c946"
     assert job["uses"] == smoke["jobs"]["pinned"]["uses"] == pin
     paths = job["with"]["paths"]
     assert paths.splitlines() == ["AGENTS.md", "CLAUDE.md"]

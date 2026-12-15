@@ -44,6 +44,8 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "LINTLANG_EXCLUDE": "",
         "LINTLANG_MIN_SEVERITY": "",
         "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
+        "LINTLANG_JOB_SUMMARY": "true",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "job-summary.md"),
         "LINTLANG_FAIL_ON": "fail",
         "LINTLANG_ORCHESTRATION": "false",
         "LINTLANG_REPEATED_DIRECTIVES": "false",
@@ -92,7 +94,7 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert set(inputs) == {
         "path", "paths", "workspace-roots", "also-discover", "exclude", "min-severity", "fail-on",
         "orchestration", "repeated-directives",
-        "priority-claims", "required-directives", "baseline", "python-version", "sarif-file",
+        "priority-claims", "required-directives", "baseline", "python-version", "sarif-file", "job-summary",
     }
     for name in ("path", "paths", "workspace-roots", "also-discover", "exclude", "min-severity", "required-directives"):
         assert inputs[name]["required"] is False
@@ -104,6 +106,8 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert inputs["baseline"]["required"] is False
     assert inputs["baseline"]["default"] == ""
     assert inputs["python-version"]["default"] == "3.12"
+    assert inputs["job-summary"]["required"] is False
+    assert inputs["job-summary"]["default"] == "true"
     assert inputs["sarif-file"]["required"] is False
     assert inputs["sarif-file"]["default"] == ""
 
@@ -141,6 +145,7 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
         "LINTLANG_REQUIRED_DIRECTIVES": "${{ inputs.required-directives }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
         "LINTLANG_SARIF_FILE": "${{ inputs.sarif-file }}",
+        "LINTLANG_JOB_SUMMARY": "${{ inputs.job-summary }}",
     }
     assert '"$LINTLANG_PYTHON" -I -X utf8 -' in scan["run"]
     assert "from lintlang.cli import main" in scan["run"]
@@ -907,7 +912,7 @@ def test_github_guide_preview_matches_the_hosted_consumer_step(tmp_path):
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"]["action-smoke"]["steps"]
     preview = next(s for s in steps if s.get("id") == "pinned-preview")
-    assert step["uses"] == preview["uses"] == "hermes-labs-ai/lintlang@409c07dc4e9781c1cf3fe2d6605805da1db7c1ed"
+    assert step["uses"] == preview["uses"] == "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
     assert step["with"] == preview["with"]
     assert set(step["with"]) <= set(ACTION["inputs"])
     assert "not in any released tag" in section
@@ -1055,3 +1060,80 @@ def test_source_action_guide_uses_the_hosted_instruction_smoke_inputs():
     assert example["uses"] == smoke["uses"] == "./"
     assert example["with"] == smoke["with"]
     assert set(example["with"]) <= set(ACTION["inputs"])
+
+
+@pytest.mark.parametrize(("threshold", "status"), [("", 0), ("fail", 1)])
+def test_terminal_review_is_optional_and_does_not_change_the_gate(tmp_path, threshold, status):
+    source = tmp_path / "PRIVATE.yaml"
+    source.write_text("system_prompt: Keep trying until it works. PRIVATE", encoding="utf-8")
+    env = _action_env(tmp_path, source, LINTLANG_FAIL_ON=threshold)
+    summary = Path(env["GITHUB_STEP_SUMMARY"])
+    summary.write_text("Previous step\n", encoding="utf-8")
+    disabled = _run_action("terminal", tmp_path, {**env, "LINTLANG_JOB_SUMMARY": "false"})
+    assert summary.read_text(encoding="utf-8") == "Previous step\n"
+    enabled = _run_action("terminal", tmp_path, env)
+    assert enabled.returncode == disabled.returncode == status
+    assert enabled.stdout == disabled.stdout and enabled.stderr == disabled.stderr
+    assert "PRIVATE" in enabled.stdout
+    note = summary.read_text(encoding="utf-8")
+    assert note.startswith("Previous step\n### LintLang")
+    assert "**FAIL** 1" in note and "H2 · Missing constraints | critical | 1" in note
+    assert note.count("https://") == 1 and "https://lintlang.ai/playground?example=rule-h2#workbench" in note
+    assert "PRIVATE" not in note and "Keep trying" not in note
+    assert "rule family" in note
+
+
+def test_no_duplicate_summary_or_unmatched_findings(tmp_path):
+    source = tmp_path / "input.yaml"
+    source.write_text("system_prompt: Respond in JSON and Markdown.", encoding="utf-8")
+    env = _action_env(tmp_path, source)
+    summary = Path(env["GITHUB_STEP_SUMMARY"])
+    assert _run_action("sarif", tmp_path, env).returncode == 0
+    assert json.loads(Path(env["LINTLANG_SARIF_FILE"]).read_text(encoding="utf-8"))["runs"][0]["results"]
+    assert _run_action("terminal", tmp_path, {**env, "LINTLANG_MIN_SEVERITY": "critical"}).returncode == 0
+    baseline = tmp_path / "review.json"
+    _create_baseline(source, baseline, tmp_path)
+    assert _run_action("terminal", tmp_path, _action_env(tmp_path, source, baseline)).returncode == 0
+    assert not summary.exists()
+
+
+def test_summary_write_failure_keeps_verdict_and_bad_setting_stops(tmp_path):
+    source = tmp_path / "PRIVATE.yaml"
+    source.write_text("system_prompt: Keep trying until it works.", encoding="utf-8")
+    env = _action_env(tmp_path, source, GITHUB_STEP_SUMMARY=str(tmp_path))
+    failed = _run_action("terminal", tmp_path, env)
+    assert failed.returncode == 1 and "Could not append" in failed.stderr and "FAIL" in failed.stdout
+    missing = _run_action("terminal", tmp_path, {**env, "GITHUB_STEP_SUMMARY": "", "LINTLANG_FAIL_ON": ""})
+    assert missing.returncode == 0 and "Could not append" not in missing.stderr
+    invalid = _run_action("terminal", tmp_path, {**env, "LINTLANG_JOB_SUMMARY": "no"})
+    assert invalid.returncode != 0 and "job-summary" in invalid.stderr and not invalid.stdout
+
+
+def test_review_workflow_is_scoped_and_replays_the_guide(tmp_path):
+    workflow = (REPO_ROOT / "examples/github-review-summary.yml").read_text(encoding="utf-8")
+    config = yaml.safe_load(workflow)
+    assert config["permissions"] == {"contents": "read"}
+    checkout, review = config["jobs"]["review"]["steps"]
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
+    assert checkout["with"] == {"persist-credentials": False}
+    assert review["uses"] == "hermes-labs-ai/lintlang@c82cef0ef51c9d889b7cb72f00ecdc4635a4f0d7"
+    assert review["with"] == {"path": "AGENTS.md"}
+    # PyYAML parses an unquoted on key as True.
+    assert config[True] == {"pull_request": {"paths": [".github/workflows/lintlang-review.yml", "AGENTS.md"]}}
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8").split("## Read the Action summary")[1]
+    section = guide.split("\n## ", 1)[0]
+    assert "(../examples/github-review-summary.yml)" in section
+    assert review["uses"].split("@")[1] in section
+    source = tmp_path / review["with"]["path"]
+    summary = tmp_path / "job-summary.md"
+    for instruction in ("Retry until success.", "Retry at most twice, then report the error."):
+        source.write_text("# Instructions\n\n" + instruction + "\n", encoding="utf-8")
+        env = _action_env(tmp_path, source, LINTLANG_FAIL_ON=ACTION["inputs"]["fail-on"]["default"])
+        assert _run_action("terminal", tmp_path, env).returncode == 0
+        if instruction == "Retry until success.":
+            note = summary.read_text(encoding="utf-8")
+            assert "| H2 · Missing constraints | critical | 1 |" in note
+            assert "https://lintlang.ai/playground?example=rule-h2#workbench" in note
+            summary.unlink()
+        else:
+            assert not summary.exists()

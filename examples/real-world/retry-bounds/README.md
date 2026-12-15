@@ -4,7 +4,7 @@
 
 ## Compare two skills in your browser
 
-Open the [unbounded retry](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md) or the [bounded retry](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md). Choose **Load file**, then **Run scan**. These links read the current examples on `main`. **Load file** downloads the example from GitHub. The scan runs in your browser without installing or running the skill.
+Open the [unbounded retry](https://lintlang.ai/playground?mode=skill#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md) or the [bounded retry](https://lintlang.ai/playground?mode=skill#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md). Choose **Load file**, then **Run scan**. These links read the current examples on `main`. **Load file** downloads the example from GitHub. The scan runs in your browser without installing or running the skill.
 
 | Instruction on line 12 | LintLang 0.10.0 | With `--fail-on fail` |
 | --- | --- | --- |
@@ -34,6 +34,8 @@ uv run --no-project --with lintlang==0.10.0 python -I examples/real-world/retry-
 ```
 
 Expect H2 on line 12 for “Retry until success” and “Continue indefinitely until the task is complete.” Both the bounded retry above and “Do not retry until success” stay clear.
+
+**Compare another reviewer.** [Review the same 12 instructions without labels](https://huggingface.co/datasets/hermes-labs-ai/agent-skills-retry-limits?sql_console=true&sql=SELECT%20case_id%2C%20instruction%20FROM%20test%20ORDER%20BY%20case_id) in Hugging Face Data Studio. Record the IDs you would flag before checking the answers. The [dataset and local scorer](https://huggingface.co/datasets/hermes-labs-ai/agent-skills-retry-limits) let you share a replay of the predictions using just the public case IDs. A search for “retry” misses one unbounded instruction and raises two false alarms.
 
 ## What happened upstream
 
