@@ -1107,3 +1107,33 @@ def test_summary_write_failure_keeps_verdict_and_bad_setting_stops(tmp_path):
     assert missing.returncode == 0 and "Could not append" not in missing.stderr
     invalid = _run_action("terminal", tmp_path, {**env, "LINTLANG_JOB_SUMMARY": "no"})
     assert invalid.returncode != 0 and "job-summary" in invalid.stderr and not invalid.stdout
+
+
+def test_review_workflow_is_scoped_and_replays_the_guide(tmp_path):
+    workflow = (REPO_ROOT / "examples/github-review-summary.yml").read_text(encoding="utf-8")
+    config = yaml.safe_load(workflow)
+    assert config["permissions"] == {"contents": "read"}
+    checkout, review = config["jobs"]["review"]["steps"]
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
+    assert checkout["with"] == {"persist-credentials": False}
+    assert review["uses"] == "hermes-labs-ai/lintlang@c82cef0ef51c9d889b7cb72f00ecdc4635a4f0d7"
+    assert review["with"] == {"path": "AGENTS.md"}
+    # PyYAML parses an unquoted on key as True.
+    assert config[True] == {"pull_request": {"paths": [".github/workflows/lintlang-review.yml", "AGENTS.md"]}}
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8").split("## Read the Action summary")[1]
+    section = guide.split("\n## ", 1)[0]
+    assert "(../examples/github-review-summary.yml)" in section
+    assert review["uses"].split("@")[1] in section
+    source = tmp_path / review["with"]["path"]
+    summary = tmp_path / "job-summary.md"
+    for instruction in ("Retry until success.", "Retry at most twice, then report the error."):
+        source.write_text("# Instructions\n\n" + instruction + "\n", encoding="utf-8")
+        env = _action_env(tmp_path, source, LINTLANG_FAIL_ON=ACTION["inputs"]["fail-on"]["default"])
+        assert _run_action("terminal", tmp_path, env).returncode == 0
+        if instruction == "Retry until success.":
+            note = summary.read_text(encoding="utf-8")
+            assert "| H2 · Missing constraints | critical | 1 |" in note
+            assert "https://lintlang.ai/playground?example=rule-h2#workbench" in note
+            summary.unlink()
+        else:
+            assert not summary.exists()
