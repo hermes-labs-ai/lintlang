@@ -786,7 +786,7 @@ def detect_cross_file_conflicts(
     Read each eligible instruction document once across the selected checks.
     No check infers semantic equivalence or compares within a single file.
     """
-    canonical: dict[str, str] = {}
+    document_paths: dict[str, str] = {}
     claims: list[_Claim] = []
     alternatives: list[_Directive] = []
     directives: list[_Directive] = []
@@ -804,7 +804,6 @@ def detect_cross_file_conflicts(
             if resolved in seen_sources:
                 continue
             seen_sources.add(resolved)
-            canonical[key] = resolved.as_posix()
             text = read_file_text(path)
             offset = parse_text(text, source_file=str(path)).prompt_line_offset
             source_path = (
@@ -815,6 +814,9 @@ def detect_cross_file_conflicts(
         except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
+        # Every successfully read document contributes its result key in
+        # sorted order, including prose with no O1/O2 directives.
+        document_paths[key] = resolved.as_posix()
         lines = text.splitlines()[offset:]
         if conflicts or repetitions:
             directives.extend(_extract_directives(
@@ -834,15 +836,15 @@ def detect_cross_file_conflicts(
     # An ambiguous tail cannot corroborate another ambiguous tail. Require
     # an independently recognized counterpart and prefer it within a file.
     directives.extend(alternatives)
-    findings = _conflicts(directives, results, canonical) if conflicts else []
+    findings = _conflicts(directives, results, document_paths) if conflicts else []
     if repetitions:
-        findings.extend(_repetitions(directives, results, canonical))
+        findings.extend(_repetitions(directives, results, document_paths))
     if priorities:
-        findings.extend(_priority_findings(claims, results, canonical))
+        findings.extend(_priority_findings(claims, results, document_paths))
     # Absence needs a complete scan. Report it once at file level without
     # inventing a source line or claiming the first file should own the rule.
-    if missing and canonical and not errors and all(r.input_error is None for r in results.values()):
-        anchor = next(iter(canonical))
+    if missing and document_paths and not errors and all(r.input_error is None for r in results.values()):
+        anchor = next(iter(document_paths))
         for text in missing:
             findings.append((anchor, Finding(
                 pattern_id="O4",
