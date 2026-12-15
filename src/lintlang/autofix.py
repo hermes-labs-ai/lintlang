@@ -11,33 +11,57 @@ import sys
 import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 
 from .preflight.scope import analyze_scope
 
-_VERBOSITY_NEGATIVE = re.compile(r"Don't be verbose(?P<period>\.)?|Don’t be verbose(?P<curly_period>\.)?")
+_VERBOSITY_NEGATIVE = re.compile(r"Don['’]t be verbose(?P<period>\.)?")
 _SUPPORTED_SUFFIXES = {".md", ".txt", ".prompt"}
 _INSTRUCTION_HEADER = re.compile(r"# Instructions(?:[ \t]+#+)?[ \t]*\r?\n(?:[ \t]*\r?\n)*")
+_SETEXT_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+# Clear paragraph breaks: quotes, ATX headings, fences and list items.
+_BLOCK_START = re.compile(r" {0,3}(?:>|#{1,6}(?:[ \t]|$)|~~~|`{3,}[^`]*$|(?:[-+*]|1[.)])[ \t]+[^ \t])")
 
 
-def _html_comment_ranges(text: str) -> list[tuple[int, int]]:
-    """Return comment spans, treating an unclosed comment as lasting to EOF."""
-    ranges: list[tuple[int, int]] = []
-    cursor = 0
-    while (start := text.find("<!--", cursor)) >= 0:
-        close = text.find("-->", start + 4)
-        end = len(text) if close < 0 else close + 3
-        ranges.append((start, end))
-        cursor = end
-        if close < 0:
-            break
-    return ranges
-
-
-def _has_explicit_instruction_context(text: str, line_start: int) -> bool:
-    """Require a literal top-level header and no preceding body content."""
+def _standalone_instruction(text: str, *, markdown: bool) -> tuple[int, int] | None:
+    """Select only a complete instruction immediately after the file-leading heading."""
     header = _INSTRUCTION_HEADER.match(text)
-    return header is not None and header.end() == line_start
+    if not header:
+        return None
+    # Keep Unicode separators inside the physical line for exact matching.
+    body = StringIO(text[header.end():], newline="")
+    first = body.readline().rstrip("\r\n")
+    match = _VERBOSITY_NEGATIVE.fullmatch(first)
+    if not match:
+        return None
+    for line in body:
+        content = line.rstrip("\r\n")
+        if not content.strip(" \t"):
+            break
+        if not match["period"]:
+            # The next line could complete the sentence.
+            return None
+        if not markdown or _BLOCK_START.match(content):
+            break
+        # A Setext underline turns the entire preceding paragraph into a heading.
+        if _SETEXT_UNDERLINE.fullmatch(content):
+            return None
+    return header.end(), header.end() + len(first)
+
+
+def _preview(original: str, updated: str, source: Path) -> str:
+    # Unified diff records are LF-delimited, even for unterminated input.
+    records = difflib.unified_diff(
+        StringIO(original).readlines(),
+        StringIO(updated).readlines(),
+        fromfile=str(source),
+        tofile=f"{source} (fixed)",
+    )
+    return "".join(
+        record if record.endswith("\n") else record + "\n\\ No newline at end of file\n"
+        for record in records
+    )
 
 
 class AutoFixError(ValueError):
@@ -86,44 +110,20 @@ def prepare_fix(path: str | Path, *, backup: bool = False) -> PreparedFix:
     if scope.unavailable_reason is not None:
         raise AutoFixError(f"Cannot establish instruction scope: {scope.unavailable_reason}.")
 
-    lines = text.splitlines(keepends=True)
-    comments = _html_comment_ranges(text)
-    offset = 0
-    changed = False
-    rewrite_count = 0
-    updated_lines: list[str] = []
-    for line in lines:
-        content = line.rstrip("\r\n")
-        newline = line[len(content) :]
-        match = _VERBOSITY_NEGATIVE.fullmatch(content)
-        in_comment = any(start <= offset < end for start, end in comments)
-        if (
-            match is not None
-            and not in_comment
-            and _has_explicit_instruction_context(text, offset)
-            and scope.is_direct(offset, offset + len(content))
-        ):
-            period = "." if match.group("period") or match.group("curly_period") else ""
-            updated_lines.append(f"Be concise{period}{newline}")
-            changed = True
-            rewrite_count += 1
-        else:
-            updated_lines.append(line)
-        offset += len(line)
+    span = _standalone_instruction(text, markdown=source.suffix.lower() == ".md")
+    updated = original
+    diff = ""
+    if span is not None and scope.is_direct(*span):
+        start, end = span
+        replacement = "Be concise." if text[start:end].endswith(".") else "Be concise"
+        fixed = text[:start] + replacement + text[end:]
+        updated = fixed.encode("utf-8")
+        diff = _preview(text, fixed, source)
 
-    updated = "".join(updated_lines).encode("utf-8") if changed else original
     backup_path = source.with_name(f"{source.name}.lintlang.bak")
-    if changed and backup and backup_path.exists():
+    if diff and backup and backup_path.exists():
         raise AutoFixError(f"Backup already exists; refusing to overwrite {backup_path}.")
 
-    diff = "".join(
-        difflib.unified_diff(
-            text.splitlines(keepends=True),
-            updated.decode("utf-8").splitlines(keepends=True),
-            fromfile=str(source),
-            tofile=f"{source} (fixed)",
-        )
-    )
     return PreparedFix(
         source,
         original,
@@ -133,7 +133,7 @@ def prepare_fix(path: str | Path, *, backup: bool = False) -> PreparedFix:
         stat.S_IMODE(metadata.st_mode),
         metadata.st_dev,
         metadata.st_ino,
-        rewrite_count,
+        1 if diff else 0,
     )
 
 
