@@ -109,8 +109,8 @@ one `-`, a `-` without `--stdin-filename`, `--stdin-filename` without a `-`
 input, and `-` combined with `--discover` are all rejected with the usage-error
 exit (2). One invocation takes one unambiguous source of files.
 
-`--allow-empty` exits 0 when the scan inspected zero files; without it, that
-case is an input/coverage error (see below).
+`--allow-empty` accepts a scan that matches no eligible files. If files match
+but all are skipped, the relevant option is `--allow-uninspected`.
 
 Scan arguments are files or directories, resolved from the invocation directory.
 `--patterns`/`-p` selects H1-H7 families, not individual sub-codes such as H1.6.
@@ -162,7 +162,7 @@ location/output errors are also nonzero. Invalid CLI arguments use argparse's
 nonzero usage-error exit (2). A positive `--fail-under` threshold can independently
 produce exit 1 when the HERM score is below it; baselines do not change that score.
 
-A scan that inspects zero files is an input/coverage error: it exits 1, with a
+A scan that matches no eligible files exits 1 by default, with a
 matching `ERROR` result on every output channel. JSON output is a one-entry
 array with `"verdict": "ERROR"`; SARIF carries the corresponding error tool
 result, and `executionSuccessful: false` to match the exit status.
