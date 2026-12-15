@@ -13,6 +13,7 @@ import subprocess
 from bisect import bisect_left
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
 
 from .detectors.h1 import _ALIAS_NOTICE as _ALIAS_NOTICE
@@ -1312,10 +1313,42 @@ _EXTENSION_FAMILIES = {
     "java": "java",
 }
 
-_TRACKED_TREES: dict[str, tuple[frozenset[str], frozenset[str]] | None] = {}
+_TrackedTree = tuple[frozenset[str], frozenset[str]]
+_INDEXED: ContextVar[tuple[dict[str, _TrackedTree], ...]] = ContextVar("indexed_references", default=())
 
 
-def _tracked_names(files: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
+class _ReferenceBatch:
+    def __init__(self) -> None:
+        self.trees: dict[str, _TrackedTree | None] | None = {}
+
+
+_LISTINGS: ContextVar[_ReferenceBatch | None] = ContextVar("git_listings", default=None)
+
+
+def _active_listings() -> dict[str, _TrackedTree | None] | None:
+    batch = _LISTINGS.get()
+    return batch.trees if batch is not None else None
+
+
+@contextmanager
+def _reference_batch(*, enabled: bool = True) -> Iterator[None]:
+    """Share a Git listing within one scan, excluding calls back into the host."""
+    if enabled and _active_listings() is not None:
+        yield
+        return
+    batch = _ReferenceBatch() if enabled else None
+    token = _LISTINGS.set(batch)
+    try:
+        yield
+    finally:
+        # A task spawned during the scan can retain a copy of this context.
+        # Invalidate the shared handle before restoring the caller's binding.
+        if batch is not None:
+            batch.trees = None
+        _LISTINGS.reset(token)
+
+
+def _tracked_names(files: frozenset[str]) -> _TrackedTree:
     directories: set[str] = set()
     for entry in files:
         parts = entry.split("/")
@@ -1328,14 +1361,17 @@ def _tracked_names(files: frozenset[str]) -> tuple[frozenset[str], frozenset[str
 def indexed_references(root: Path, files: frozenset[str]) -> Iterator[None]:
     """Resolve H4.5 against the same snapshot as the projected instructions."""
     key = str(root.resolve())
-    _TRACKED_TREES[key] = _tracked_names(files)
+    snapshot = {key: _tracked_names(files)}
+    token = _INDEXED.set((snapshot, *_INDEXED.get()))
     try:
         yield
     finally:
-        del _TRACKED_TREES[key]
+        # Copied contexts fall back to any outer snapshot still in scope.
+        snapshot.clear()
+        _INDEXED.reset(token)
 
 
-def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
+def _tracked_tree(repo: Path) -> _TrackedTree | None:
     """The repository's tracked (files, directories), or None when git cannot say.
 
     Any failure - no git binary, not a work tree, an empty `.git` - returns
@@ -1343,9 +1379,14 @@ def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
     before this check existed.
     """
     key = str(repo)
-    if key in _TRACKED_TREES:
-        return _TRACKED_TREES[key]
-    result: tuple[frozenset[str], frozenset[str]] | None = None
+    for snapshot in _INDEXED.get():
+        tree = snapshot.get(key)
+        if tree is not None:
+            return tree
+    listings = _active_listings()
+    if listings is not None and key in listings:
+        return listings[key]
+    result: _TrackedTree | None = None
     try:
         proc = subprocess.run(
             ["git", "-C", key, "ls-files", "-z"],
@@ -1360,7 +1401,8 @@ def _tracked_tree(repo: Path) -> tuple[frozenset[str], frozenset[str]] | None:
             result = _tracked_names(files)
     except (OSError, subprocess.SubprocessError):
         result = None
-    _TRACKED_TREES[key] = result
+    if listings is not None:
+        listings[key] = result
     return result
 
 

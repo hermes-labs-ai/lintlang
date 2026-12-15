@@ -16,6 +16,7 @@ from .github_init import configure_init_parser, run_init
 from .herm import confidence_breakdown
 from .parsers import decode_file_bytes
 from .patterns import PATTERNS as _PATTERNS
+from .patterns import _reference_batch
 from .preflight_cli import configure_preflight_parser, run_preflight
 from .report import compute_verdict, format_markdown, format_summary_table, format_terminal, strip_ansi
 from .scanner import (
@@ -362,6 +363,7 @@ def _cmd_patterns() -> int:
     return 0
 
 
+@_reference_batch()
 def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | None) -> int:
     """Scan files with H1-H7 structural detectors."""
     import json as json_mod
@@ -924,7 +926,8 @@ def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | Non
                 print(f"    - {result.file}: {result.skipped}")
             print()
         if review_sink is not None and any(r.structural_findings for r in results.values()):
-            review_sink(review_note())
+            with _reference_batch(enabled=False):
+                review_sink(review_note())
     elif args.format == "review":
         print(review_note())
     elif args.format == "markdown":

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from lintlang import compute_verdict, scan_file
+from lintlang.patterns import _reference_batch
 
 _EXACT_NAMES = {
     ".cursorrules",
@@ -41,6 +42,7 @@ def _is_instruction_surface(path: Path) -> bool:
     return bool(lowered_parts & _PATH_MARKERS) or any(marker in path.stem.lower() for marker in _STEM_MARKERS)
 
 
+@_reference_batch()
 def _blocking_summary(paths: Iterable[str]) -> list[str]:
     """Scan existing eligible files and return concise FAIL/ERROR summaries."""
     blocked: list[str] = []
