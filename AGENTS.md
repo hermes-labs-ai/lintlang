@@ -53,7 +53,8 @@ python -m build
 
 ## Output shape
 
-- repository scan outcomes: `ERROR`, `PASS`, `REVIEW`, or `FAIL`
+- repository scan outcomes: `ERROR`, `SKIPPED`, `PASS`, `REVIEW`, or `FAIL`
+- `SKIPPED` means the file had no recognized content to inspect. If the entire scan inspects nothing, expect `ERROR` by default. Check coverage before accepting a result.
 - structural findings by pattern `H1` through `H7`, plus Python pipeline findings `P1` and `P2`; opt-in cross-file checks use `O1`
 - JSON output for CI via `--format json`
 - conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`; `--dry-run` previews and `--backup` saves the original bytes
