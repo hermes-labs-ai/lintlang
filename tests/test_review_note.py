@@ -101,3 +101,18 @@ def test_skipped_link_is_visible_without_its_name(tmp_path, capsys):
         pytest.skip("symlinks unavailable")
     note, _ = run(capsys, "--discover", tmp_path)
     assert "Incomplete coverage" in note and "AGENTS.md" not in note
+
+
+def test_installed_skill_example_matches_the_retry_fixture(capsys):
+    import json
+
+    skill = (ROOT / "skills/lintlang/SKILL.md").read_text(encoding="utf-8")
+    intro, body = skill.split("## Resolve a runner", 1)
+    assert LINK in intro
+    note = body.split("## A review note for someone else", 1)[1].split("## ", 1)[0]
+    assert main(["scan", "--format", "json", "--", str(RETRY)]) == 0
+    [report] = json.loads(capsys.readouterr().out)
+    [finding] = report["structural_findings"]
+    assert not report["not_inspected"]
+    assert f"1 {report['verdict']} · {finding['code']} {finding['severity']} × 1" in note
+    assert LINK in note and LINK in run(capsys, RETRY)[0]
