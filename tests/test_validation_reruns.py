@@ -1,5 +1,6 @@
 """H2 should distinguish an instruction to keep rerunning a check from a warning."""
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,14 @@ import pytest
 from lintlang.models import AgentConfig, Severity
 from lintlang.patterns import detect_h2
 from lintlang.scanner import scan_source
+from tests.prose import prose_forms
 
 SAMPLE = Path(__file__).resolve().parents[1] / "samples/h2_validation_rerun.yaml"
+
+
+def _variants(line: str) -> Iterable[str]:
+    # Preserve the literal block structure of headings, lists and examples.
+    return prose_forms(line) if "\n" not in line and line[0].isalpha() else (line,)
 
 
 def test_rerun_location_in_skill():
@@ -60,9 +67,10 @@ def test_rerun_sample():
     ],
 )
 def test_direct_rerun(line):
-    findings = detect_h2(AgentConfig(system_prompt=line))
-    assert len(findings) == 1
-    assert line[findings[0].offset:].lower().startswith(("rerun ", "re-run ", "retry "))
+    for text in _variants(line):
+        findings = detect_h2(AgentConfig(system_prompt=text))
+        assert len(findings) == 1, text
+        assert text[findings[0].offset:].lower().split()[0] in {"rerun", "re-run", "retry"}
 
 
 @pytest.mark.parametrize(
@@ -116,6 +124,9 @@ def test_direct_rerun(line):
         "- Only try twice.\n- Rerun the check until it passes.",
         "Do not\nrerun the check until it passes.",
         "Some agents\nrerun the check until it passes.",
+        "Some agents\nif tests fail,\nrerun the tests until they pass.",
+        "## Examples\nIf tests fail,\nrerun the tests until they pass.",
+        "If tests fail, fix the\n\ndraft and rerun the tests until they pass.",
         "Broken `markup.\n```text\nRerun the check until it passes.\n```",
         "Make corrections and rerun the check until it passes or an error occurs.",
         "'Rerun the check until it passes.'",
@@ -127,7 +138,8 @@ def test_direct_rerun(line):
     ],
 )
 def test_not_an_open_ended_command(line):
-    assert detect_h2(AgentConfig(system_prompt=line)) == []
+    for text in _variants(line):
+        assert detect_h2(AgentConfig(system_prompt=text)) == [], text
 
 
 def test_rerun_after_prohibited_section():
