@@ -493,6 +493,14 @@ If an agent still fails after the static checks, see [how Hermes Labs diagnoses 
 - [Integrations](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md)
 - [Changelog](https://github.com/hermes-labs-ai/lintlang/blob/main/CHANGELOG.md)
 
+## Infrastructure support
+
+[Transglot](https://transglot.ai/oss) granted LintLang an open-source plan for documentation. The badge counts configured languages. Our existing Russian and Simplified Chinese guides predate the grant.
+
+[![LintLang documentation target languages on Transglot](https://api.transglot.ai/badge/lintlang/lintlang-documentation.svg)](https://transglot.ai/oss)
+
+[Harper](https://www.harper.fast/maintainer) offered a maintainer sponsorship for hosting, and [Latchkey](https://latchkey.dev/open-source) approved a CI subscription waiver. Neither offer has been activated.
+
 ## Contributing
 
 Bug reports, disputed findings, reproducible false positives, documentation corrections, and focused contributions are welcome.
