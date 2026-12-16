@@ -107,7 +107,7 @@ lintlang scan . \
   --fail-on review
 ```
 
-更多细节见英文文档：[GitHub CI and Code Scanning](../github.md)、[baseline adoption](../baselines.md)、[GitLab CI guide](../gitlab.md)。
+使用本地钩子时，可[对比 uv 项目升级 LintLang 前后的提交检查结果](../../examples/uv-pre-commit/README.md#中文说明)。更多 CI 细节见英文文档：[GitHub CI and Code Scanning](../github.md)、[baseline adoption](../baselines.md)、[GitLab CI guide](../gitlab.md)。
 
 ## 使用边界
 
