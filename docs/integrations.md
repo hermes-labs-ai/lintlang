@@ -619,8 +619,11 @@ hermes plugins list
 
 Approve the Python dependency prompt and start a fresh Hermes session. Check
 that `lintlang` appears as enabled. The plugin asks Hermes to install the released
-0.9.1 scanner into its managed environment. To find the package's exact version
+0.10.0 scanner into its managed environment. To find the package's exact version
 pin, see the [plugin manifest](../integrations/hermes-agent/plugin.yaml).
+The shorter catalog install selects a separately pinned revision. See the
+[output description example](../integrations/hermes-agent/README.md#try-an-output-description)
+for a check that requires the 0.10.0 scanner.
 
 If you supply Hermes Agent's Python environment yourself, declare LintLang in
 that environment and enable `lintlang` in the profile's plugin settings.
@@ -636,7 +639,7 @@ file requests one continuation with a reproduction command. Later attempts do
 not repeatedly hold the turn open.
 
 To reproduce a finding separately with the same released scanner, run
-`uvx --from lintlang==0.9.1 lintlang scan <path> --fail-on fail` on the named input.
+`uvx --from lintlang==0.10.0 lintlang scan <path> --fail-on fail` on the named input.
 Use `hermes plugins disable lintlang` to turn off the hook. The implementation boundary is recorded in
 [the adapter](../src/lintlang/integrations/hermes_agent.py) and
 [its tests](../tests/test_hermes_agent_integration.py).
