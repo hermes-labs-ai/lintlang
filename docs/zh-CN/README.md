@@ -109,6 +109,8 @@ lintlang scan . \
 
 更多细节见英文文档：[GitHub CI and Code Scanning](../github.md)、[baseline adoption](../baselines.md)、[GitLab CI guide](../gitlab.md)。
 
+如果本地 pre-commit 钩子用 `uv run` 调用 LintLang，可以[在临时仓库中对比升级前后的结果](../../examples/uv-pre-commit/README.md#中文说明)，看看工具参数名不一致时，哪一个版本会阻止提交。
+
 ## 使用边界
 
 - 这是静态检查：只检查仓库里可以在运行前审阅的、承载语言的文件。

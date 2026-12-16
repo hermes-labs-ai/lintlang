@@ -116,6 +116,10 @@ a stricter gate.
 
 ## pre-commit
 
+Already using a local `uv run` hook? [Compare two locked releases on one tool](../examples/uv-pre-commit/README.md)
+before upgrading. A local hook follows your project dependency. The remote hook
+below uses its own revision.
+
 Add this entry to the `repos` list in `.pre-commit-config.yaml`, preserving any
 other hooks:
 
@@ -651,7 +655,7 @@ selection, runtime installation, failure behavior and an isolated native trial.
 
 ## Public ecosystem references
 
-These are observations of public artifacts, checked on 18 September 2026. Usage,
+These public artifacts were checked on 18 September 2026 unless dated below. Usage,
 packaging, and catalog entries are different kinds of evidence. None is an
 endorsement, an accuracy measurement, or a claim of broad production adoption.
 Historical third-party pins are evidence of those artifacts, not installation
@@ -659,6 +663,7 @@ recommendations for the current package.
 
 | Public source | Observed evidence | Boundary |
 | --- | --- | --- |
+| Agent Platform [local hook](https://github.com/developmentmachine/agent-platform/blob/6db76a90c9d70dbec7a866a80f4deef507969cb9/.pre-commit-config.yaml) and [lockfile](https://github.com/developmentmachine/agent-platform/blob/6db76a90c9d70dbec7a866a80f4deef507969cb9/uv.lock) | Checked 16 December 2026. The hook runs `uv run lintlang scan --fail-on fail` and the lockfile selects 0.2.2. | Shows configuration only. Execution and upgrade status are unknown. |
 | Character.AI Larch [CI requirements](https://github.com/character-ai/larch/blob/ef7ee4b7f946f29fa51981f5422a1a93e83c79a7/.github/workflows/requirements-agent-linters.txt) and [linting reference](https://github.com/character-ai/larch/blob/210d08a8f6c1b0dd14c27b709c66471bd31a5636/docs/linting.md) | Pins `lintlang==0.3.1`; documents recurring agent-instruction CI with a HIGH/CRITICAL gate | Public repository usage, not an organization-wide deployment claim |
 | MegaLinter [plugin catalog](https://github.com/oxsecurity/megalinter/blob/baf2c7a3432b670096a293dc7512848b5e5db349/docs/plugins.md) | Lists the LintLang external plugin as `AI_LINTLANG` | Catalog inclusion, not a built-in default or endorsement |
 | [Awesome Gemini CLI](https://github.com/Piebald-AI/awesome-gemini-cli/blob/19ee73879458321ea19803d5349bc1341a972eff/README.md) | Lists LintLang and its Gemini CLI extension | Discovery listing, not additional host verification |
