@@ -157,3 +157,31 @@ def test_report_directory_cannot_be_created_beneath_skill_alias(monkeypatch, tmp
     assert error.value.code == 2
     assert "Choose a new report directory outside the skill." in capsys.readouterr().err
     assert not output.parent.exists()
+
+
+def test_advisory_write_failure_preserves_native_exit_and_leaves_no_report(monkeypatch, tmp_path):
+    skill = tmp_path / "sample-skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
+    output = tmp_path / "reports"
+    monkeypatch.setattr(sys, "argv", [str(CHECK), str(skill), "--output", str(output), "--lintlang"])
+    monkeypatch.setattr(shutil, "which", lambda name: f"/local/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0))
+    advisory = {"status": "clean", "version": "0.10.0", "verdict": "PASS", "findings": []}
+    monkeypatch.setitem(main.__globals__, "lint_skill", lambda *args: advisory)
+
+    def fail_to_commit(pending, destination):
+        assert destination == output / "lintlang-advisory.json"
+        assert json.loads(pending.read_text(encoding="utf-8")) == advisory
+        raise OSError("quota exceeded")
+
+    monkeypatch.setattr(Path, "replace", fail_to_commit)
+    terminal_output = tmp_path / "stderr.txt"
+    with terminal_output.open("w", encoding="ascii") as stderr:
+        monkeypatch.setattr(sys, "stderr", stderr)
+        assert main() == 0
+    assert not list(output.iterdir())
+    notice = terminal_output.read_text(encoding="ascii")
+    assert "LintLang 0.10.0 static advisory: unavailable" in notice
+    assert "Could not write lintlang-advisory.json" in notice
+    assert "PASS" not in notice

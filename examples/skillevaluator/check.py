@@ -8,6 +8,7 @@ import subprocess
 import sys
 from contextlib import suppress
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TextIO
 
 
@@ -96,6 +97,32 @@ def show_advisory(report: dict, display: TextIO) -> None:
             )
 
 
+def display_advisory(report: dict, terminal: TextIO | None) -> None:
+    if terminal is None:
+        return
+    # Keep pending output off the terminal's standard buffer if a write fails.
+    with (
+        suppress(OSError, UnicodeError),
+        open(terminal.fileno(), "w", encoding=terminal.encoding, errors="backslashreplace", closefd=False) as display,
+    ):
+        show_advisory(report, display)
+
+
+def write_advisory(destination: Path, report: dict) -> None:
+    pending = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent, prefix=".lintlang-advisory-", delete=False
+        ) as temporary:
+            pending = Path(temporary.name)
+            temporary.write(json.dumps(report, indent=2) + "\n")
+        pending.replace(destination)
+    finally:
+        if pending is not None:
+            with suppress(OSError):
+                pending.unlink(missing_ok=True)
+
+
 def inside_skill(output: Path, skill: Path) -> bool:
     skill_stat = skill.stat()
     for ancestor in (output, *output.parents):
@@ -150,16 +177,19 @@ def main() -> int:
         check=False,
     )
     advisory = lint_skill(skill, args.lintlang)
-    (output / "lintlang-advisory.json").write_text(json.dumps(advisory, indent=2) + "\n", encoding="utf-8")
-    if sys.stdout is not None:
-        # Give the advisory its own buffer so a failed write cannot leave pending data on stdout at shutdown.
-        with (
-            suppress(OSError, UnicodeError),
-            open(
-                sys.stdout.fileno(), "w", encoding=sys.stdout.encoding, errors="backslashreplace", closefd=False
-            ) as display,
-        ):
-            show_advisory(advisory, display)
+    try:
+        write_advisory(output / "lintlang-advisory.json", advisory)
+    except OSError:
+        unavailable = {
+            "status": "unavailable",
+            "version": advisory["version"],
+            "verdict": None,
+            "findings": [],
+            "reason": "Could not write lintlang-advisory.json to the report directory.",
+        }
+        display_advisory(unavailable, sys.stderr)
+    else:
+        display_advisory(advisory, sys.stdout)
     return native.returncode if native.returncode >= 0 else 128 - native.returncode
 
 
