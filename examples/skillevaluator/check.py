@@ -2,9 +2,13 @@
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
+import sys
+from contextlib import suppress
 from pathlib import Path
+from typing import TextIO
 
 
 def lint_skill(skill: Path, enabled: bool) -> dict:
@@ -73,22 +77,35 @@ def diagnostic(finding: dict) -> dict:
     return {"file": "SKILL.md", "line": line, **fields}
 
 
-def show_advisory(report: dict) -> None:
+def show_advisory(report: dict, display: TextIO) -> None:
     version = f" {report['version']}" if report["version"] else ""
     verdict = f" ({report['verdict']})" if report["verdict"] else ""
-    print(f"LintLang{version} static advisory: {report['status']}{verdict}")
+    print(f"LintLang{version} static advisory: {report['status']}{verdict}", file=display)
     if report.get("reason"):
-        print(f"  {report['reason']}")
+        print(f"  {report['reason']}", file=display)
     for finding in report["findings"]:
         location = finding["file"]
         if finding["line"] is not None:
             location += f":{finding['line']}"
         message = f"  {location} [{finding['code']} {finding['severity']}] {finding['description']}"
-        print("".join(character if character.isprintable() else " " for character in message))
+        print("".join(character if character.isprintable() else " " for character in message), file=display)
         if finding["suggestion"]:
             print(
-                "    " + "".join(character if character.isprintable() else " " for character in finding["suggestion"])
+                "    " + "".join(character if character.isprintable() else " " for character in finding["suggestion"]),
+                file=display,
             )
+
+
+def inside_skill(output: Path, skill: Path) -> bool:
+    skill_stat = skill.stat()
+    for ancestor in (output, *output.parents):
+        try:
+            ancestor_stat = ancestor.stat()
+        except FileNotFoundError:
+            continue
+        if os.path.samestat(ancestor_stat, skill_stat):
+            return True
+    return False
 
 
 def main() -> int:
@@ -105,9 +122,12 @@ def main() -> int:
     skill = args.skill.resolve()
     if not skill.is_dir() or not (skill / "SKILL.md").is_file():
         parser.error("Provide a skill directory containing SKILL.md.")
-    output = args.output.resolve()
-    if output.is_relative_to(skill):
-        parser.error("Choose a new report directory outside the skill.")
+    try:
+        output = args.output.resolve()
+        if inside_skill(output, skill):
+            parser.error("Choose a new report directory outside the skill.")
+    except (OSError, RuntimeError) as error:
+        parser.exit(2, f"Cannot verify report directory location: {error}\n")
     try:
         output.mkdir(parents=True, exist_ok=False)
     except OSError as error:
@@ -130,8 +150,15 @@ def main() -> int:
         check=False,
     )
     advisory = lint_skill(skill, args.lintlang)
-    show_advisory(advisory)
     (output / "lintlang-advisory.json").write_text(json.dumps(advisory, indent=2) + "\n", encoding="utf-8")
+    # Give the advisory its own buffer so a failed write cannot leave pending data on stdout at shutdown.
+    with (
+        suppress(OSError, UnicodeError),
+        open(
+            sys.stdout.fileno(), "w", encoding=sys.stdout.encoding, errors="backslashreplace", closefd=False
+        ) as display,
+    ):
+        show_advisory(advisory, display)
     return native.returncode if native.returncode >= 0 else 128 - native.returncode
 
 

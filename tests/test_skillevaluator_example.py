@@ -1,12 +1,18 @@
 import json
+import os
 import runpy
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 CHECK = Path(__file__).resolve().parents[1] / "examples" / "skillevaluator" / "check.py"
-lint_skill = runpy.run_path(str(CHECK))["lint_skill"]
+runner = runpy.run_path(str(CHECK))
+lint_skill = runner["lint_skill"]
+main = runner["main"]
 
 
 def test_lintlang_disabled_and_missing_are_distinct(monkeypatch, tmp_path):
@@ -76,3 +82,75 @@ def test_lintlang_advisory_requires_confirmed_instruction_coverage(monkeypatch, 
     if status == "findings":
         assert report["verdict"] == "PASS"
         assert report["findings"] == [{"file": "SKILL.md", **row["structural_findings"][0]}]
+
+
+@pytest.mark.parametrize("terminal", ["ascii", "closed_pipe"])
+def test_advisory_display_preserves_json_and_native_exit(monkeypatch, tmp_path, terminal):
+    skill = tmp_path / "sample-skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
+    output = tmp_path / "reports"
+    advisory = {
+        "status": "findings",
+        "version": "0.10.0",
+        "verdict": "REVIEW",
+        "findings": [
+            {
+                "file": "SKILL.md",
+                "line": 2,
+                "code": "H6",
+                "severity": "medium",
+                "description": "JSON — XML",
+                "suggestion": "Choose one.",
+            }
+        ],
+    }
+    monkeypatch.setattr(sys, "argv", [str(CHECK), str(skill), "--output", str(output), "--lintlang"])
+    monkeypatch.setattr(shutil, "which", lambda name: f"/local/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=7))
+    monkeypatch.setitem(main.__globals__, "lint_skill", lambda *args: advisory)
+
+    terminal_output = tmp_path / "terminal.txt"
+    if terminal == "ascii":
+        stream = terminal_output.open("w", encoding="ascii", errors="strict")
+    else:
+        reader, writer = os.pipe()
+        os.close(reader)
+        stream = os.fdopen(writer, "w", encoding="utf-8")
+    with stream:
+        monkeypatch.setattr(sys, "stdout", stream)
+        assert main() == 7
+    assert json.loads((output / "lintlang-advisory.json").read_text(encoding="utf-8")) == advisory
+    if terminal == "ascii":
+        assert r"JSON \u2014 XML" in terminal_output.read_text(encoding="ascii")
+
+
+@pytest.mark.parametrize("alias", ["direct", "case", "symlink"])
+def test_report_directory_cannot_be_created_beneath_skill_alias(monkeypatch, tmp_path, capsys, alias):
+    skill = tmp_path / "sample-skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
+    (skill / "assets").mkdir()
+    target = skill
+    if alias == "case":
+        target = skill.with_name("SAMPLE-SKILL")
+        if not target.exists():
+            pytest.skip("A case-insensitive filesystem is required for this alias")
+        assert target.samefile(skill)
+    elif alias == "symlink":
+        target = skill.with_name("linked-skill")
+        try:
+            target.symlink_to(skill, target_is_directory=True)
+        except OSError:
+            if os.name == "nt":
+                pytest.skip("Directory symlinks are unavailable")
+            raise
+    output = target / "assets" / "new" / "reports"
+    monkeypatch.setattr(sys, "argv", [str(CHECK), str(skill), "--output", str(output)])
+    monkeypatch.setattr(shutil, "which", lambda name: f"/local/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: pytest.fail("Unexpected native evaluation"))
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert "Choose a new report directory outside the skill." in capsys.readouterr().err
+    assert not output.parent.exists()
