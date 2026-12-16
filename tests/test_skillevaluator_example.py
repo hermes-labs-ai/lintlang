@@ -176,12 +176,14 @@ def test_advisory_write_failure_preserves_native_exit_and_leaves_no_report(monke
         raise OSError("quota exceeded")
 
     monkeypatch.setattr(Path, "replace", fail_to_commit)
-    terminal_output = tmp_path / "stderr.txt"
-    with terminal_output.open("w", encoding="ascii") as stderr:
+    stdout_path = tmp_path / "stdout.txt"
+    stderr_path = tmp_path / "stderr.txt"
+    with stdout_path.open("w", encoding="ascii") as stdout, stderr_path.open("w", encoding="ascii") as stderr:
+        monkeypatch.setattr(sys, "stdout", stdout)
         monkeypatch.setattr(sys, "stderr", stderr)
         assert main() == 0
     assert not list(output.iterdir())
-    notice = terminal_output.read_text(encoding="ascii")
-    assert "LintLang 0.10.0 static advisory: unavailable" in notice
-    assert "Could not write lintlang-advisory.json" in notice
-    assert "PASS" not in notice
+    assert stdout_path.read_text(encoding="ascii") == "LintLang 0.10.0 static advisory: clean (PASS)\n"
+    assert (
+        stderr_path.read_text(encoding="ascii") == "Could not write lintlang-advisory.json to the report directory.\n"
+    )

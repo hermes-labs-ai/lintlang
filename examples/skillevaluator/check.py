@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -97,7 +98,7 @@ def show_advisory(report: dict, display: TextIO) -> None:
             )
 
 
-def display_advisory(report: dict, terminal: TextIO | None) -> None:
+def write_to_terminal(terminal: TextIO | None, write: Callable[[TextIO], None]) -> None:
     if terminal is None:
         return
     # Keep pending output off the terminal's standard buffer if a write fails.
@@ -105,7 +106,7 @@ def display_advisory(report: dict, terminal: TextIO | None) -> None:
         suppress(OSError, UnicodeError),
         open(terminal.fileno(), "w", encoding=terminal.encoding, errors="backslashreplace", closefd=False) as display,
     ):
-        show_advisory(report, display)
+        write(display)
 
 
 def write_advisory(destination: Path, report: dict) -> None:
@@ -180,16 +181,11 @@ def main() -> int:
     try:
         write_advisory(output / "lintlang-advisory.json", advisory)
     except OSError:
-        unavailable = {
-            "status": "unavailable",
-            "version": advisory["version"],
-            "verdict": None,
-            "findings": [],
-            "reason": "Could not write lintlang-advisory.json to the report directory.",
-        }
-        display_advisory(unavailable, sys.stderr)
-    else:
-        display_advisory(advisory, sys.stdout)
+        write_to_terminal(
+            sys.stderr,
+            lambda display: print("Could not write lintlang-advisory.json to the report directory.", file=display),
+        )
+    write_to_terminal(sys.stdout, lambda display: show_advisory(advisory, display))
     return native.returncode if native.returncode >= 0 else 128 - native.returncode
 
 
