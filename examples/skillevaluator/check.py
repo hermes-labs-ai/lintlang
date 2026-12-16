@@ -151,14 +151,15 @@ def main() -> int:
     )
     advisory = lint_skill(skill, args.lintlang)
     (output / "lintlang-advisory.json").write_text(json.dumps(advisory, indent=2) + "\n", encoding="utf-8")
-    # Give the advisory its own buffer so a failed write cannot leave pending data on stdout at shutdown.
-    with (
-        suppress(OSError, UnicodeError),
-        open(
-            sys.stdout.fileno(), "w", encoding=sys.stdout.encoding, errors="backslashreplace", closefd=False
-        ) as display,
-    ):
-        show_advisory(advisory, display)
+    if sys.stdout is not None:
+        # Give the advisory its own buffer so a failed write cannot leave pending data on stdout at shutdown.
+        with (
+            suppress(OSError, UnicodeError),
+            open(
+                sys.stdout.fileno(), "w", encoding=sys.stdout.encoding, errors="backslashreplace", closefd=False
+            ) as display,
+        ):
+            show_advisory(advisory, display)
     return native.returncode if native.returncode >= 0 else 128 - native.returncode
 
 

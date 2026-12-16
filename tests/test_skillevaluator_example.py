@@ -4,6 +4,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -84,7 +85,7 @@ def test_lintlang_advisory_requires_confirmed_instruction_coverage(monkeypatch, 
         assert report["findings"] == [{"file": "SKILL.md", **row["structural_findings"][0]}]
 
 
-@pytest.mark.parametrize("terminal", ["ascii", "closed_pipe"])
+@pytest.mark.parametrize("terminal", ["ascii", "closed_pipe", "absent"])
 def test_advisory_display_preserves_json_and_native_exit(monkeypatch, tmp_path, terminal):
     skill = tmp_path / "sample-skill"
     skill.mkdir()
@@ -113,12 +114,14 @@ def test_advisory_display_preserves_json_and_native_exit(monkeypatch, tmp_path, 
     terminal_output = tmp_path / "terminal.txt"
     if terminal == "ascii":
         stream = terminal_output.open("w", encoding="ascii", errors="strict")
-    else:
+    elif terminal == "closed_pipe":
         reader, writer = os.pipe()
         os.close(reader)
         stream = os.fdopen(writer, "w", encoding="utf-8")
-    with stream:
-        monkeypatch.setattr(sys, "stdout", stream)
+    else:
+        stream = nullcontext()
+    with stream as stdout:
+        monkeypatch.setattr(sys, "stdout", stdout)
         assert main() == 7
     assert json.loads((output / "lintlang-advisory.json").read_text(encoding="utf-8")) == advisory
     if terminal == "ascii":
