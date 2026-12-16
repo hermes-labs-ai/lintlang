@@ -48,7 +48,10 @@ uv add 'lintlang==0.2.2'
 pre-commit run lintlang --files tool.json --verbose
 ```
 
-The first run passes. Change the project dependency and run the same hook.
+The first run passes. The 0.2.2 package still prints `v0.2.1` in its scan
+banner. Check the `lintlang` entry in `uv.lock` for the resolved version.
+
+Change the project dependency and run the same hook.
 Expect exit code 1 and a message that `orderId` is missing from `properties`.
 
 ```sh
