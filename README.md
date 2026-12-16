@@ -30,7 +30,9 @@ or [try one instruction without a project](https://github.com/hermes-labs-ai/lin
 
 [![CI](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml/badge.svg)](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/lintlang)](https://pypi.org/project/lintlang/)
-[![Downloads](https://img.shields.io/pypi/dm/lintlang?label=downloads%2Fmonth)](https://pypistats.org/packages/lintlang)
+[![Monthly LintLang PyPI downloads](https://img.shields.io/pypi/dm/lintlang)](https://pypistats.org/packages/lintlang)
+[![Weekly LintLang PyPI downloads](https://img.shields.io/pypi/dw/lintlang)](https://pypistats.org/packages/lintlang)
+[![Total LintLang PyPI downloads](https://static.pepy.tech/badge/lintlang)](https://pepy.tech/projects/lintlang)
 [![Python](https://img.shields.io/pypi/pyversions/lintlang)](https://pypi.org/project/lintlang/)
 [![License](https://img.shields.io/pypi/l/lintlang)](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/hermes-labs-ai/lintlang/badge)](https://scorecard.dev/viewer/?uri=github.com/hermes-labs-ai/lintlang)
