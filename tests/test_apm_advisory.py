@@ -20,7 +20,10 @@ def scan(tmp_path, monkeypatch, capsys, request):
     monkeypatch.chdir(tmp_path)
     # Test the actual repository output, even after the CLI moves beyond this recipe.
     assert report.__globals__["PINNED"] == "0.10.0"
-    monkeypatch.setitem(report.__globals__, "PINNED", getattr(request, "param", __version__))
+    if __version__ != "0.10.0":
+        monkeypatch.setitem(report.__globals__, "PINNED", __version__)
+    if hasattr(request, "param"):
+        monkeypatch.setitem(report.__globals__, "__version__", request.param)
 
     def invoke(args, *, stdout, check, timeout, env):
         assert set(env) <= {"SYSTEMROOT", "WINDIR"}
@@ -40,7 +43,7 @@ def scan(tmp_path, monkeypatch, capsys, request):
 @pytest.mark.parametrize("scan", ["0.9.0"], indirect=True)
 def test_reject_other_scanner_versions(scan):
     scan.write_bytes((EXAMPLE / "tool.yaml").read_bytes())
-    with pytest.raises(ValueError, match="Install lintlang==0.9.0"):
+    with pytest.raises(ValueError, match="Install lintlang=="):
         report(scan.name)
 
 
@@ -94,4 +97,13 @@ def test_reject_keyed_tool_when_only_prompt_was_inspected(scan):
 def test_check_declared_count_against_actual_inspection(scan):
     scan.write_text("tools: [{name: lookup}]\nfunctions: [{name: another}]", encoding="utf-8")
     with pytest.raises(ValueError, match="Tool count mismatch"):
+        report(scan.name)
+
+
+def test_same_count_but_wrong_tool_paths(scan):
+    scan.write_text(
+        'name: lookup\ndescription: Look up a city.\nparameters: {}\ntools: [{name: lookup, description: ""}]',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Tool paths or names"):
         report(scan.name)

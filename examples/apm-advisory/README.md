@@ -53,15 +53,16 @@ findings.
 ## What the result means
 
 [advisory.py](advisory.py) runs the installed LintLang module in isolated
-Python mode twice, with a 30-second timeout per scan. It accepts one regular file up to 1 MiB in the
+Python mode twice, with a 30-second timeout per CLI call. It accepts one regular file up to 1 MiB in the
 current directory. Use a simple name like `tool.yaml`, `tool.yml` or
 `tool.json`. Change the filename in both commands if you use your own file.
 
 Use a top-level `tools` list with one named entry per tool, as in the example.
 The first scan checks the JSON inspection count against the number of entries.
 A prompt alone can pass even when a name-keyed tool map goes unread, so this
-example rejects those maps. A matching count cannot prove that every nested
-field was understood. Review the input and any exclusions separately.
+example rejects those maps. It uses the pinned LintLang parser to match each inspected tool to its
+list position and name. An unrelated tool can produce the same count. Even
+matching paths cannot prove that every nested field was understood. Review the input and any exclusions separately.
 
 The second scan produces SARIF. The script changes only the fresh LintLang results to `note` and records the
 original SARIF level in each message. Importing the raw report instead would

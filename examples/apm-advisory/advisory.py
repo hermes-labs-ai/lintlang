@@ -9,6 +9,9 @@ from pathlib import Path
 
 import yaml
 
+from lintlang import __version__
+from lintlang.parsers import parse_source
+
 PINNED = "0.10.0"
 
 
@@ -24,6 +27,8 @@ def scan_file(name: str, fmt: str):
 
 
 def report(name: str) -> str:
+    if __version__ != PINNED:
+        raise ValueError(f"Install lintlang=={PINNED} for this example.")
     path = Path(name)
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(yaml|yml|json)", name) or path.is_symlink() or not path.is_file():
         raise ValueError("Use a local YAML or JSON filename without directories, spaces or symlinks.")
@@ -34,14 +39,20 @@ def report(name: str) -> str:
     [coverage] = scan_file(name, "json")
     if coverage["not_inspected"]:
         raise ValueError("Incomplete inspection. Check the LintLang JSON report before importing.")
-    config = json.loads(source) if name.endswith(".json") else yaml.safe_load(source)
-    tools = config.get("tools") if isinstance(config, dict) else None
+    # Use the pinned scanner's parser and compare the actual source paths.
+    # One unrelated tool elsewhere in the file can give the right count.
+    config = parse_source(source.decode("utf-8"), path)
+    tools = config.raw.get("tools")
     if not isinstance(tools, list) or not tools or not all(
         isinstance(tool, dict) and isinstance(tool.get("name"), str) and tool["name"].strip() for tool in tools
     ):
         raise ValueError("Expected a top-level tools list with a name on each entry.")
     if coverage["inspected"].get("tools") != len(tools):
         raise ValueError("Tool count mismatch. Check the LintLang JSON report before importing.")
+
+    expected = [(f"tools[{i}]", entry["name"]) for i, entry in enumerate(tools)]
+    if [(tool.source_path, tool.name) for tool in config.tools] != expected:
+        raise ValueError("Tool paths or names differ from the declared list.")
 
     data = scan_file(name, "sarif")
     if path.read_bytes() != source:
