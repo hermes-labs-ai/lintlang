@@ -154,3 +154,18 @@ def test_installed_example_with_isolated_python(tmp_path):
     )
     results = json.loads(run.stdout)["runs"][0]["results"]
     assert [(item["ruleId"], item["level"]) for item in results] == [("H1.1", "note"), ("H3", "note")]
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        ('&label tools:\n  - name: *label\n    description: ""', "anchors"),
+        ('tools: [{name: one, parameters: {properties: {"🚀": {}, "\\uD83D\\uDE80": {}}}}]', "Duplicate key"),
+        ('tools: [{name: one, description: !!str 1}]', "explicit tags"),
+        ('tools: [{name: one, <<: {description: test}}]', "string keys"),
+    ],
+)
+def test_plain_yaml_keys(scan, source, error):
+    scan.write_text(source, encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        report(scan.name)

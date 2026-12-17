@@ -30,23 +30,24 @@ def check_keys(text: str, path: Path) -> None:
         json.loads(text, object_pairs_hook=unique_mapping)
         return
 
-    # Walk the representation without constructing or expanding YAML merges.
+    # Match the pinned parser’s key normalization without constructing mappings.
     try:
+        for event in yaml.parse(text, Loader=yaml.SafeLoader):
+            if getattr(event, "anchor", None) is not None or getattr(event, "tag", None) is not None:
+                raise ValueError("Use plain YAML without anchors, aliases or explicit tags.")
         pending = [yaml.compose(text, Loader=yaml.SafeLoader)]
     except yaml.YAMLError as error:
         raise ValueError("Invalid YAML input.") from error
-    seen = set()
     while pending:
         node = pending.pop()
-        if id(node) in seen:
-            raise ValueError("Use plain YAML without aliases.")
-        seen.add(id(node))
         if isinstance(node, yaml.MappingNode):
             pairs = []
             for key, value in node.value:
                 if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
                     raise ValueError("Use string keys without YAML merges.")
-                pairs.append((key.value, value))
+                # Escaped UTF-16 pairs and literal characters can denote the same key.
+                normalized = key.value.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+                pairs.append((normalized, value))
             pending.extend(unique_mapping(pairs).values())
         elif isinstance(node, yaml.SequenceNode):
             pending.extend(node.value)

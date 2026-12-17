@@ -8,7 +8,7 @@ successful LintLang inspection of a named tool list.
 
 ## Try one file
 
-Use a disposable environment with Python 3.10+ and
+Use an activated Python 3.10+ virtual environment and
 [APM 0.42.0](https://github.com/microsoft/apm/releases/tag/v0.42.0).
 From this directory, install the pinned scanner and opt in to APM's experimental
 feature. The second command persists the setting in your APM configuration.
@@ -59,7 +59,8 @@ up to 1 MiB in the current directory. Use a simple name like `tool.yaml`,
 
 Use a file containing only a top-level `tools` list. Each entry must have
 a distinct name. It may also have a string description and a parameters object.
-Use unique string keys and plain data without YAML aliases or merge keys.
+Use unique string keys and plain data without YAML anchors, aliases, explicit
+tags or merge keys.
 For a mixed manifest, make a separate example file. Line numbers refer
 to that file.
 
