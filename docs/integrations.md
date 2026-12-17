@@ -100,6 +100,11 @@ Before distributing a ZIP or `.skill` file, use the
 [skill package check](../examples/skill-package-audit/README.md) to verify that
 the archive contains the reviewed `SKILL.md` and scan those bytes.
 
+When a packager changes the folder name, [compare three scans of the same
+bytes](../examples/skill-location/README.md). Only the copy in the mismatched
+folder triggers H1.9. The optional Knolo replay checks which result a saved
+receipt retrieves.
+
 ## GitHub CI and Code Scanning
 
 From the repository root, generate a pinned workflow for a known path:
