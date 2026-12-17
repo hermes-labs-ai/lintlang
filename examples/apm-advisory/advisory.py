@@ -54,6 +54,15 @@ def report(name: str) -> str:
     if [(tool.source_path, tool.name) for tool in config.tools] != expected:
         raise ValueError("Tool paths or names differ from the declared list.")
 
+    # A literal key such as "tools[0]" can collide with a flattened list path.
+    if set(config.raw) != {"tools"}:
+        raise ValueError("Use only the tools list at the document root.")
+    for tool in tools:
+        if set(tool) - {"name", "description", "parameters"}:
+            raise ValueError("Use plain tool entries with name, description and optional parameters.")
+        if not isinstance(tool.get("description", ""), str) or not isinstance(tool.get("parameters", {}), dict):
+            raise ValueError("Use a string description and a parameters object.")
+
     data = scan_file(name, "sarif")
     if path.read_bytes() != source:
         raise ValueError("The input changed during inspection.")

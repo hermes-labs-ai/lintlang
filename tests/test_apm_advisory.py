@@ -82,8 +82,7 @@ def test_reject_partial_coverage_even_when_scan_exits_zero(scan):
 
 
 @pytest.mark.parametrize("name", ["../tool.yaml", "*.yaml", "-a.yaml", "missing.yaml", "tool.txt"])
-def test_only_named_local_files(tmp_path, monkeypatch, name):
-    monkeypatch.chdir(tmp_path)
+def test_only_named_local_files(scan, name):
     with pytest.raises(ValueError, match="local YAML"):
         report(name)
 
@@ -107,3 +106,19 @@ def test_same_count_but_wrong_tool_paths(scan):
     )
     with pytest.raises(ValueError, match="Tool paths or names"):
         report(scan.name)
+
+
+def test_literal_key_cannot_stand_in_for_a_list_entry(scan):
+    scan.write_text(
+        'tools: [{name: lookup, description: "", functionDeclarations: []}]\n'
+        '"tools[0]": {name: lookup, description: Look up a city., parameters: {}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="only the tools list|Incomplete inspection|Tool count mismatch"):
+        report(scan.name)
+
+
+def test_two_plain_entries_are_accepted(scan):
+    scan.write_text('tools: [{name: one, description: ""}, {name: two, description: ""}]', encoding="utf-8")
+    items = json.loads(report(scan.name))["runs"][0]["results"]
+    assert len([item for item in items if item["ruleId"] == "H1.1"]) == 2
