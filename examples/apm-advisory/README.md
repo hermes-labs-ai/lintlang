@@ -1,0 +1,74 @@
+# Show LintLang findings as notes in Microsoft APM
+
+A tool can have an empty description even when APM's native audit passes.
+Use APM's [experimental SARIF import](https://microsoft.github.io/apm/integrations/external-scanners/)
+to put authoring feedback in the same report. Keep your existing native audit
+as a separate required step. The optional import below runs only after a
+successful LintLang inspection.
+
+## Try one file
+
+Use a disposable environment with Python 3.10+ and
+[APM 0.42.0](https://github.com/microsoft/apm/releases/tag/v0.42.0).
+From this directory, install the pinned scanner and opt in to APM's experimental
+feature. The second command persists the setting in your APM configuration.
+Skip it if the feature is already enabled.
+
+```sh
+python -m pip install 'lintlang==0.10.0'
+apm experimental enable external-scanners
+```
+
+Run the native check first.
+
+```sh
+apm audit --file tool.yaml --format json
+```
+
+Then run this optional step in a POSIX shell. The temporary report belongs
+to this invocation alone. Keep the input unchanged throughout both scans.
+
+```sh
+(
+  report=$(mktemp) || exit 1
+  trap 'rm -f "$report"' EXIT
+  python -I advisory.py tool.yaml > "$report" &&
+    apm audit --file tool.yaml --external sarif --external-sarif "$report" --format json
+)
+```
+
+On [tool.yaml](tool.yaml), the native audit returns no findings. The combined
+report exits 0 and adds two informational findings.
+
+| Line | APM category | Original SARIF level | What to change |
+| ---: | --- | --- | --- |
+| 2 | `sarif/H1.1` | error | Explain when to call `lookup`. |
+| 7 | `sarif/H3` | warning | Explain what `city` means. |
+
+Replace the empty description with `Look up the current temperature in a city.`
+Add `description: City name for the weather query.` under `city`, aligned
+with `type: string`. Repeat the two steps. Both reports should have zero
+findings.
+
+## What the result means
+
+[advisory.py](advisory.py) runs the installed LintLang module in isolated
+Python mode with a 30-second timeout. It accepts one regular file in the
+current directory. Use a simple name like `tool.yaml`, `tool.yml` or
+`tool.json`. Change the filename in both commands if you use your own file.
+
+The script changes only the fresh LintLang results to `note` and records the
+original SARIF level in each message. Importing the raw report instead would
+make APM treat `error` as critical and `warning` as a gating warning.
+APM computes its own findings and exit status. An exit of 0 can still contain
+writing suggestions.
+
+A missing scanner, parse error, unrecognized input or partial inspection stops
+the example before import. For details run
+`python -I -m lintlang scan --format json -- tool.yaml` and inspect the
+verdict and `not_inspected`. Keep the report private if it names internal
+tools or parameters.
+
+This example uses the released file import. It installs no APM plugin and
+changes no install policy. It checks the written definition only. It cannot
+predict which tool a model will choose.

@@ -469,6 +469,11 @@ above works without an editor integration or model call.
 
 ## Agent Package Manager
 
+To see missing tool and argument descriptions alongside a native audit,
+[import LintLang findings as APM notes](../examples/apm-advisory/README.md).
+The example keeps the original SARIF level in each message and stops the
+import if LintLang could not inspect the full input.
+
 Teams using Microsoft APM can share the LintLang skill across Codex and Claude
 Code. The [working manifest and lockfile](../examples/apm-team-skill/README.md)
 pin one reviewed skill and show how to restore it in a fresh checkout and run
