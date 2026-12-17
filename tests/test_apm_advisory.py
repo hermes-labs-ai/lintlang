@@ -18,6 +18,8 @@ report = runpy.run_path(str(EXAMPLE / "advisory.py"))["report"]
 
 @pytest.fixture
 def scan(tmp_path, monkeypatch, capsys, request):
+    # Make SARIF paths independent of any checkout surrounding pytest’s temporary directory.
+    (tmp_path / ".git").mkdir()
     monkeypatch.chdir(tmp_path)
     # Test the actual repository output, even after the CLI moves beyond this recipe.
     assert report.__globals__["PINNED"] == "0.10.0"
