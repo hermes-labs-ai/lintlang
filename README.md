@@ -26,7 +26,7 @@ or [try one instruction without a project](https://github.com/hermes-labs-ai/lin
 
 <div align="center">
 
-[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md)
+[Product page](https://lintlang.ai/) · [Playground](https://lintlang.ai/playground) · [PyPI](https://pypi.org/project/lintlang/) · [Docs](https://lintlang.ai/docs) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md) · [Português (Brasil)](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/pt-BR/README.md)
 
 [![CI](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml/badge.svg)](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/lintlang)](https://pypi.org/project/lintlang/)
