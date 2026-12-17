@@ -73,9 +73,9 @@ uvx --isolated lintlang scan agent.yaml
 
 ### 检查 MCP 工具描述
 
-把 MCP 客户端返回的 `tools/list` 响应保存为 JSON，即可在本地检查工具描述和参数定义。
+把 MCP 客户端收到的 `tools/list` 响应保存为 JSON，即可在本地检查工具描述和参数定义。
 也可以直接在[浏览器示例](https://lintlang.ai/playground?example=mcp-tools)中比较仓库自带的两份工具列表。
-要在命令行复现，请在仓库根目录分开运行以下两条命令：
+要在命令行复现，请在 LintLang 仓库根目录分开运行以下两条命令：
 
 ```bash
 uvx --isolated lintlang scan examples/mcp-inspector/ambiguous.json --fail-on review
