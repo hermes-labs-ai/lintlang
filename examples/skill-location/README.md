@@ -24,16 +24,18 @@ The first run may download LintLang. This part needs no Node.js or Knolo.
 work=$(mktemp -d) && (
   set -e
   mkdir "$work/ship-check" "$work/release-step"
-  for path in ship-check/SKILL.md release-step/SKILL.md note.md; do
-    cp fixture.md "$work/$path"
+  for file in ship-check/SKILL.md release-step/SKILL.md note.md; do
+    cp fixture.md "$work/$file"
   done
   cd "$work"
   uvx --isolated lintlang@0.10.0 scan ship-check/SKILL.md release-step/SKILL.md note.md --format json
 )
 ```
 
-Compare `file`, `verdict`, `inspected` and `structural_findings` against
-[the saved observations](evidence/scans.json). All three files have the same
+Match `file` and `verdict` to [the saved observations](evidence/scans.json).
+The example saves `structural_findings[].code` as `codes` and
+`inspected.skill_description` as `skillDescription`, using zero when the
+count is absent. All three files have the same
 SHA-256. For your own ZIP, use the [package check](../skill-package-audit/README.md)
 to compare a reviewed skill with its archived copy.
 
