@@ -3020,7 +3020,9 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     # just its opening fence. Keep a nonempty item for list recognition.
     direct = _without_indirect_list_items(re.sub(r"```.*?```", "#", prompt, flags=re.DOTALL))
     cleaned = re.sub(r"`[^`]+`", " ", direct)  # inline code
-    cleaned = re.sub(r"\w+\.(?:json|yaml|yml|xml|md|toml|csv)\b", " ", cleaned, flags=re.IGNORECASE)  # filenames
+    # A filename match always starts at the first word character of its stem.
+    # Skip suffixes of the same word when scanning long, unbroken text.
+    cleaned = re.sub(r"\b\w+\.(?:json|yaml|yml|xml|md|toml|csv)\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"--(?:json|format|output)(?:\s+\w+)?", " ", cleaned, flags=re.IGNORECASE)  # CLI flags
 
     # Mixed format instructions. A bare mention is not a contract: naming JSON and
