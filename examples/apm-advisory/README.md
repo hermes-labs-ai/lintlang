@@ -58,7 +58,8 @@ up to 1 MiB in the current directory. Use a simple name like `tool.yaml`,
 `tool.yml` or `tool.json`. Change the filename in both commands if needed.
 
 Use a file containing only a top-level `tools` list. Each entry must have
-a name. It may also have a string description and a parameters object.
+a distinct name. It may also have a string description and a parameters object.
+Use unique string keys and plain data without YAML aliases or merge keys.
 For a mixed manifest, make a separate example file. Line numbers refer
 to that file.
 

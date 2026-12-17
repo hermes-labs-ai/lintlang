@@ -3,6 +3,7 @@
 import json
 import runpy
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,10 +69,10 @@ def test_advisory_levels_locations_and_repair(scan):
     assert json.loads(report(scan.name))["runs"][0]["results"] == []
 
 
-@pytest.mark.parametrize("source", ["tools: [", "unrelated: true"])
-def test_no_import_for_failed_or_uninspected_input(scan, source):
+@pytest.mark.parametrize(("source", "error"), [("tools: [", ValueError), ("unrelated: true", subprocess.CalledProcessError)])
+def test_no_import_for_failed_or_uninspected_input(scan, source, error):
     scan.write_text(source, encoding="utf-8")
-    with pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(error):
         report(scan.name)
 
 
@@ -122,3 +123,34 @@ def test_two_plain_entries_are_accepted(scan):
     scan.write_text('tools: [{name: one, description: ""}, {name: two, description: ""}]', encoding="utf-8")
     items = json.loads(report(scan.name))["runs"][0]["results"]
     assert len([item for item in items if item["ruleId"] == "H1.1"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("tools.json", '{"tools":[{"name":"lost"}],"tools":[{"name":"lookup"}]}'),
+        ("tools.yaml", 'tools: [{name: lost}]\n"tools": [{name: lookup}]'),
+        ("tools.yaml", 'tools: [{name: lookup, description: "", description: "Look up a city."}]'),
+    ],
+)
+def test_duplicate_keys_stop_before_scan(scan, name, source):
+    path = scan.with_name(name)
+    path.write_text(source, encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate key"):
+        report(name)
+
+
+def test_installed_example_with_isolated_python(tmp_path):
+    probe = subprocess.run(
+        [sys.executable, "-I", "-c", "import lintlang; print(lintlang.__version__)"],
+        capture_output=True, text=True, timeout=30,
+    )
+    if probe.returncode or probe.stdout.strip() != "0.10.0":
+        pytest.skip("The isolated interpreter does not have the example's pinned version installed")
+    (tmp_path / "tool.yaml").write_bytes((EXAMPLE / "tool.yaml").read_bytes())
+    run = subprocess.run(
+        [sys.executable, "-I", str(EXAMPLE / "advisory.py"), "tool.yaml"],
+        cwd=tmp_path, capture_output=True, check=True, timeout=75,
+    )
+    results = json.loads(run.stdout)["runs"][0]["results"]
+    assert [(item["ruleId"], item["level"]) for item in results] == [("H1.1", "note"), ("H3", "note")]

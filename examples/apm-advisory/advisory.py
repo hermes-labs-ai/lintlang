@@ -15,6 +15,43 @@ from lintlang.parsers import parse_source
 PINNED = "0.10.0"
 
 
+def unique_mapping(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate key. Use each mapping key only once.")
+        result[key] = value
+    return result
+
+
+def check_keys(text: str, path: Path) -> None:
+    # Inspect authored pairs before the scanner can collapse duplicate keys.
+    if path.suffix == ".json":
+        json.loads(text, object_pairs_hook=unique_mapping)
+        return
+
+    # Walk the representation without constructing or expanding YAML merges.
+    try:
+        pending = [yaml.compose(text, Loader=yaml.SafeLoader)]
+    except yaml.YAMLError as error:
+        raise ValueError("Invalid YAML input.") from error
+    seen = set()
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:
+            raise ValueError("Use plain YAML without aliases.")
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            pairs = []
+            for key, value in node.value:
+                if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+                    raise ValueError("Use string keys without YAML merges.")
+                pairs.append((key.value, value))
+            pending.extend(unique_mapping(pairs).values())
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+
+
 def scan_file(name: str, fmt: str):
     scan = subprocess.run(
         [sys.executable, "-I", "-m", "lintlang", "scan", "--format", fmt, "--", name],
@@ -36,6 +73,7 @@ def report(name: str) -> str:
     if path.stat().st_size > 1024 * 1024:
         raise ValueError("Use an example of at most 1 MiB.")
     source = path.read_bytes()
+    check_keys(source.decode("utf-8"), path)
     [coverage] = scan_file(name, "json")
     if coverage["not_inspected"]:
         raise ValueError("Incomplete inspection. Check the LintLang JSON report before importing.")
@@ -51,6 +89,8 @@ def report(name: str) -> str:
         raise ValueError("Tool count mismatch. Check the LintLang JSON report before importing.")
 
     expected = [(f"tools[{i}]", entry["name"]) for i, entry in enumerate(tools)]
+    if len({name for _, name in expected}) != len(expected):
+        raise ValueError("Use distinct tool names.")
     if [(tool.source_path, tool.name) for tool in config.tools] != expected:
         raise ValueError("Tool paths or names differ from the declared list.")
 
@@ -87,5 +127,5 @@ if __name__ == "__main__":
         sys.exit("Usage: python -I advisory.py tool.yaml")
     try:
         print(report(sys.argv[1]))
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, yaml.YAMLError, subprocess.SubprocessError) as error:
         sys.exit(f"No advisory report produced. {error}")
