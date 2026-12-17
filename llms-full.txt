@@ -296,6 +296,38 @@ These continuation and heading checks and the preview marker are in the
 source checkout. The 0.10.0 release can rewrite a heading or part of a
 wrapped instruction. Inspect the preview before applying a change.
 
+### Startup guide coverage (from source)
+
+`lintlang coverage ROOT --harness codex|claude-code [--cwd DIR] [--require GUIDE MARKER] [--warn-bytes N] [--format json]`
+estimates direct guide source bytes for one launch. Supply the project boundary explicitly.
+DIR defaults to the root. Use root-relative paths with forward slashes. Regular guides and
+in-root symlinks are supported. Use the selected filename for GUIDE, including aliases.
+
+- Codex CLI 0.178.0, trusted single environment. Walk root to cwd. A nested .git requires a new root.
+  First regular AGENTS.override.md, AGENTS.md or repeated `--fallback NAME` wins per directory,
+  even if empty. Use literal text filenames. `--max-bytes N` defaults to 32768. Take raw prefixes
+  in order, counting CRLF and partial UTF-8 characters. Whitespace-only prefixes consume nothing.
+  Zero disables inclusion. Separators and global instructions are outside the budget.
+  Files above 4 MiB exceed this check's Codex input limit.
+  https://github.com/openai/codex/blob/1009efd55b938f3e7c7e04d2ca19e4e54b2d389d/codex-rs/core/src/agents_md.rs
+- Claude Code v2.1.277+ default project guide selection, limited to ROOT through DIR.
+  Select CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md. Only when all are absent
+  throughout the chain, use AGENTS.md and .claude/AGENTS.md. Count resolved aliases once.
+  Estimate raw source before processing, excluding files over 4 MiB. No aggregate cutoff assumed.
+  https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd
+- No settings or parent directories above ROOT, imports, conditional rules, hooks, skills,
+  subsequent reads, token accounting or conclusions about model behavior. Match the actual host
+  configuration manually. A selected line can be an example, superseded or ignored by the host.
+- Repeat `--require GUIDE MARKER` for a unique case-sensitive UTF-8 substring.
+  Check the complete LF or CRLF line excluding its terminator. A simple HTML comment check
+  flags hidden markers conservatively. Check IDs are one-based argument positions. Results
+  are covered, outside, missing, ambiguous, comment, oversize or not-selected.
+- Text and JSON omit source text and marker values. JSON includes ordered guides with raw bytes,
+  included_bytes and first_omitted_line (one-based where applicable), selected_bytes and
+  included_bytes totals, checks and result. REVIEW for no included text, any non-full guide,
+  an uncovered check or total selected bytes above `--warn-bytes`. Otherwise PASS.
+  Either exits 0. Input errors exit 1, parser errors and incompatible options exit 2.
+
 ## Verdicts and exit behavior
 
 | Verdict | Meaning after selected filters and any baseline |
