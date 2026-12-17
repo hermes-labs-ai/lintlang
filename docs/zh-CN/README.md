@@ -71,6 +71,24 @@ uvx --isolated lintlang scan agent.yaml
 - 默认情况下，发现项仅供参考；输入错误仍会使命令以非零状态退出。
 - 扫描干净只表示：所选的静态检查在被识别的内容中没有发现所覆盖的缺陷。
 
+### 检查 MCP 工具描述
+
+把 MCP 客户端返回的 `tools/list` 响应保存为 JSON，即可在本地检查工具描述和参数定义。
+也可以直接在[浏览器示例](https://lintlang.ai/playground?example=mcp-tools)中比较仓库自带的两份工具列表。
+要在命令行复现，请在仓库根目录分开运行以下两条命令：
+
+```bash
+uvx --isolated lintlang scan examples/mcp-inspector/ambiguous.json --fail-on review
+```
+
+```bash
+uvx --isolated lintlang scan examples/mcp-inspector/clear.json --fail-on review
+```
+
+第一份列表的两个工具都在描述用户信息，触发 `H1.6`，退出码为 1。
+第二份列表区分了目录查询和账单查询，退出码为 0。
+[完整回放](../../examples/mcp-inspector/README.md)还展示了这两份列表与一次已记录工具调用的关系。
+
 ## 在 CI 中作为门禁
 
 遇到 HIGH 或 CRITICAL 级别的发现时让命令失败：
