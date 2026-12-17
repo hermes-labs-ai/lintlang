@@ -3,7 +3,16 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  renameSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+  rmSync,
+} from "node:fs";
 import { resolve, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
@@ -77,7 +86,7 @@ function scan(home, env) {
   assert.equal(new Set(rows.map((r) => r.sha256)).size, 1);
   assert(matchesTarget(rows[0], cases[0][1], source));
   assert(!matchesTarget(rows[0], cases[1][1], source), "different folder");
-  assert(!matchesTarget(rows[2], cases[0][1], source), "generic Markdown pass");
+  assert(!matchesTarget(rows[2], cases[2][1], source), "generic Markdown pass");
   assert(!matchesTarget(rows[1], cases[1][1], source), "review is not a pass");
   assert(
     !matchesTarget(rows[0], cases[0][1], Buffer.concat([source, Buffer.from("x")])),
@@ -97,7 +106,7 @@ function note(row, index) {
   ].join("\n");
 }
 
-async function replay(home) {
+async function replay(home, building, dir) {
   const path = (...parts) => join(home, ...parts);
   const env = { HOME: home, PATH: process.env.PATH, TMPDIR: home };
   const bin = (name) =>
@@ -113,9 +122,6 @@ async function replay(home) {
       stdio: ["ignore", "pipe", "pipe"],
     });
   const rows = scan(home, env);
-  const building = process.argv[2] === "build";
-  if (process.argv.length !== (building ? 3 : 2)) throw Error("Expected build or no arguments");
-  const dir = building ? resolve("new-evidence") : resolve("evidence");
   const file = (name) => join(dir, name);
   const pack = file("skills.v5");
   const policy = file("policy.json");
@@ -150,7 +156,6 @@ async function replay(home) {
     );
     const { sha256, stateRoot } = mounted[0];
     assert.equal(digest(readFileSync(path("export", "skills.v5"))), sha256);
-    mkdirSync(dir);
     copyFileSync(path("export", "skills.v5"), pack);
     copyFileSync(join(box, "policy.json"), policy);
     put(file("pin.json"), { sha256, stateRoot });
@@ -233,12 +238,29 @@ async function replay(home) {
   }
   console.log("Four false transfers rejected. Pack:", pin.sha256, pin.stateRoot);
 }
+const building = process.argv[2] === "build";
+if (process.argv.length !== (building ? 3 : 2)) throw Error("Expected build or no arguments");
+const output = resolve("new-evidence");
+function requireFreshOutput() {
+  if (existsSync(output)) throw Error("new-evidence already exists");
+}
+let staging;
 const scratch = mkdtempSync(join(tmpdir(), "location-check-"));
 try {
-  await replay(scratch);
+  if (building) {
+    requireFreshOutput();
+    staging = mkdtempSync(resolve(".evidence-"));
+  }
+  await replay(scratch, building, staging ?? resolve("evidence"));
+  if (staging) {
+    requireFreshOutput();
+    renameSync(staging, output);
+    staging = undefined;
+  }
 } catch (error) {
   if (error.stderr) console.error(error.stderr.toString().slice(0, 300));
   throw error;
 } finally {
+  if (staging) rmSync(staging, { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
 }
