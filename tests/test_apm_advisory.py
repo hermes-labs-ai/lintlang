@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft4Validator
 
+from lintlang import __version__
 from lintlang.cli import main
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "apm-advisory"
@@ -17,21 +18,20 @@ report = runpy.run_path(str(EXAMPLE / "advisory.py"))["report"]
 @pytest.fixture
 def scan(tmp_path, monkeypatch, capsys, request):
     monkeypatch.chdir(tmp_path)
+    # Test the actual repository output, even after the CLI moves beyond this recipe.
+    assert report.__globals__["PINNED"] == "0.10.0"
+    monkeypatch.setitem(report.__globals__, "PINNED", getattr(request, "param", __version__))
 
     def invoke(args, *, stdout, check, timeout, env):
         assert set(env) <= {"SYSTEMROOT", "WINDIR"}
-        assert args[1:] == ["-I", "-m", "lintlang", "scan", "--format", "sarif", "--", "tool.yaml"]
+        assert args[6] in ("json", "sarif")
+        assert args[1:] == ["-I", "-m", "lintlang", "scan", "--format", args[6], "--", "tool.yaml"]
         assert stdout == subprocess.PIPE and check and timeout == 30
         status = main(args[4:])
         output = capsys.readouterr().out
         if status:
             raise subprocess.CalledProcessError(status, args)
-        data = json.loads(output)
-        # The example uses a fixed release even after the repository version advances.
-        driver = data["runs"][0]["tool"]["driver"]
-        assert driver["semanticVersion"]
-        driver["semanticVersion"] = getattr(request, "param", "0.10.0")
-        return subprocess.CompletedProcess(args, status, stdout=json.dumps(data).encode())
+        return subprocess.CompletedProcess(args, status, stdout=output.encode())
 
     monkeypatch.setattr(subprocess, "run", invoke)
     return tmp_path / "tool.yaml"
@@ -40,7 +40,7 @@ def scan(tmp_path, monkeypatch, capsys, request):
 @pytest.mark.parametrize("scan", ["0.9.0"], indirect=True)
 def test_reject_other_scanner_versions(scan):
     scan.write_bytes((EXAMPLE / "tool.yaml").read_bytes())
-    with pytest.raises(ValueError, match="Install lintlang==0.10.0"):
+    with pytest.raises(ValueError, match="Install lintlang==0.9.0"):
         report(scan.name)
 
 
@@ -83,3 +83,15 @@ def test_only_named_local_files(tmp_path, monkeypatch, name):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="local YAML"):
         report(name)
+
+
+def test_reject_keyed_tool_when_only_prompt_was_inspected(scan):
+    scan.write_text('{"system_prompt":"Return JSON.","tools":{"lookup":{"description":""}}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="top-level tools list|Incomplete inspection"):
+        report(scan.name)
+
+
+def test_check_declared_count_against_actual_inspection(scan):
+    scan.write_text("tools: [{name: lookup}]\nfunctions: [{name: another}]", encoding="utf-8")
+    with pytest.raises(ValueError, match="Tool count mismatch"):
+        report(scan.name)

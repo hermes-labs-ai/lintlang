@@ -472,7 +472,7 @@ above works without an editor integration or model call.
 To see missing tool and argument descriptions alongside a native audit,
 [import LintLang findings as APM notes](../examples/apm-advisory/README.md).
 The example keeps the original SARIF level in each message and stops the
-import if LintLang could not inspect the full input.
+import for reported gaps or a mismatch with the declared tool count.
 
 Teams using Microsoft APM can share the LintLang skill across Codex and Claude
 Code. The [working manifest and lockfile](../examples/apm-team-skill/README.md)

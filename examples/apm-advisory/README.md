@@ -4,7 +4,7 @@ A tool can have an empty description even when APM's native audit passes.
 Use APM's [experimental SARIF import](https://microsoft.github.io/apm/integrations/external-scanners/)
 to put authoring feedback in the same report. Keep your existing native audit
 as a separate required step. The optional import below runs only after a
-successful LintLang inspection.
+successful LintLang inspection of a named tool list.
 
 ## Try one file
 
@@ -53,17 +53,23 @@ findings.
 ## What the result means
 
 [advisory.py](advisory.py) runs the installed LintLang module in isolated
-Python mode with a 30-second timeout. It accepts one regular file in the
+Python mode twice, with a 30-second timeout per scan. It accepts one regular file up to 1 MiB in the
 current directory. Use a simple name like `tool.yaml`, `tool.yml` or
 `tool.json`. Change the filename in both commands if you use your own file.
 
-The script changes only the fresh LintLang results to `note` and records the
+Use a top-level `tools` list with one named entry per tool, as in the example.
+The first scan checks the JSON inspection count against the number of entries.
+A prompt alone can pass even when a name-keyed tool map goes unread, so this
+example rejects those maps. A matching count cannot prove that every nested
+field was understood. Review the input and any exclusions separately.
+
+The second scan produces SARIF. The script changes only the fresh LintLang results to `note` and records the
 original SARIF level in each message. Importing the raw report instead would
 make APM treat `error` as critical and `warning` as a gating warning.
 APM computes its own findings and exit status. An exit of 0 can still contain
 writing suggestions.
 
-A missing scanner, parse error, unrecognized input or partial inspection stops
+A missing scanner, parse error, unrecognized input or reported inspection gap stops
 the example before import. For details run
 `python -I -m lintlang scan --format json -- tool.yaml` and inspect the
 verdict and `not_inspected`. Keep the report private if it names internal

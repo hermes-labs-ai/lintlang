@@ -7,25 +7,50 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
+PINNED = "0.10.0"
+
+
+def scan_file(name: str, fmt: str):
+    scan = subprocess.run(
+        [sys.executable, "-I", "-m", "lintlang", "scan", "--format", fmt, "--", name],
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=30,
+        env={k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ},
+    )
+    return json.loads(scan.stdout)
+
 
 def report(name: str) -> str:
     path = Path(name)
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(yaml|yml|json)", name) or path.is_symlink() or not path.is_file():
         raise ValueError("Use a local YAML or JSON filename without directories, spaces or symlinks.")
 
-    scan = subprocess.run(
-        [sys.executable, "-I", "-m", "lintlang", "scan", "--format", "sarif", "--", name],
-        stdout=subprocess.PIPE,
-        check=True,
-        timeout=30,
-        env={k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ},
-    )
-    data = json.loads(scan.stdout)
+    if path.stat().st_size > 1024 * 1024:
+        raise ValueError("Use an example of at most 1 MiB.")
+    source = path.read_bytes()
+    [coverage] = scan_file(name, "json")
+    if coverage["not_inspected"]:
+        raise ValueError("Incomplete inspection. Check the LintLang JSON report before importing.")
+    config = json.loads(source) if name.endswith(".json") else yaml.safe_load(source)
+    tools = config.get("tools") if isinstance(config, dict) else None
+    if not isinstance(tools, list) or not tools or not all(
+        isinstance(tool, dict) and isinstance(tool.get("name"), str) and tool["name"].strip() for tool in tools
+    ):
+        raise ValueError("Expected a top-level tools list with a name on each entry.")
+    if coverage["inspected"].get("tools") != len(tools):
+        raise ValueError("Tool count mismatch. Check the LintLang JSON report before importing.")
+
+    data = scan_file(name, "sarif")
+    if path.read_bytes() != source:
+        raise ValueError("The input changed during inspection.")
     [run] = data["runs"]
     [invocation] = run["invocations"]
     driver = run["tool"]["driver"]
-    if driver["name"] != "LintLang" or driver["semanticVersion"] != "0.10.0":
-        raise ValueError("Install lintlang==0.10.0 for this example.")
+    if driver["name"] != "LintLang" or driver["semanticVersion"] != PINNED:
+        raise ValueError(f"Install lintlang=={PINNED} for this example.")
     if invocation.get("executionSuccessful") is not True or invocation.get("toolExecutionNotifications"):
         raise ValueError("Incomplete inspection. Check the LintLang JSON report before importing.")
 
@@ -42,5 +67,5 @@ if __name__ == "__main__":
         sys.exit("Usage: python -I advisory.py tool.yaml")
     try:
         print(report(sys.argv[1]))
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError, subprocess.SubprocessError) as error:
         sys.exit(f"No advisory report produced. {error}")
