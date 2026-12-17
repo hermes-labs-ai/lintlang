@@ -1,0 +1,7 @@
+{
+  "name": "lintlang-vscode-marketplace-publisher",
+  "private": true,
+  "dependencies": {
+    "@vscode/vsce": "4.1.1"
+  }
+}
