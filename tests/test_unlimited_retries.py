@@ -58,6 +58,7 @@ def test_unlimited_retry(step):
     "## Examples\nRetry forever.",
     "> Retry indefinitely.",
     "    Retry forever.",
+    "    Retry forever.\n    Retry indefinitely.",
     "    Rerun tests until they pass.",
     "\tRetry indefinitely.",
     "\n    - Loop until it works. There is no retry limit.",
@@ -85,3 +86,13 @@ def test_warning_section_ends_before_the_next_procedure(heading, step):
     result = findings(f"## {heading}\n- {step}\n## Procedure\n- {step}")
     finding, = result
     assert finding.source_region.start_line == 4
+
+
+@pytest.mark.parametrize("step", [
+    "Rerun the tests until they pass.",
+    "Retry forever.\nThe full export takes 2 hours.",
+    "Rerun tests until they pass.\nCI takes one hour.",
+])
+def test_expected_run_time_is_not_a_deadline(step):
+    finding, = findings(step)
+    assert finding.severity == Severity.CRITICAL

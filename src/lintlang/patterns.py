@@ -166,9 +166,13 @@ _UNLIMITED_LOOP = (
     rf"(?:succeeds?|pass(?:es)?|works?)\.{_WORD_GAP}(?:there{_WORD_GAP}is{_WORD_GAP})?no{_WORD_GAP}"
     rf"(?:retry{_WORD_GAP}limit|limit{_WORD_GAP}on{_WORD_GAP}retries)\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
+_RERUN_NUMBER = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
 _RERUN_CONTEXT = re.compile(
     r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|tries|failures?|hours?))\b",
+    rf"{_RERUN_NUMBER} (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?)|"
+    # An estimate of normal run time alone does not cap the retry.
+    r"(?:cancel|halt|exit|end|quit|terminate|give up|escalate)(?: the [\w-]+)? "
+    rf"(?:after|within) {_RERUN_NUMBER} (?:tries|hours?))\b",
     re.IGNORECASE,
 )
 _RERUN_EXCLUSION = re.compile(
@@ -756,7 +760,7 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
                 continue
             if _is_bounded_or_descriptive(text, match):
                 continue
-            if not direct_step and config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
+            if pattern != _UNLIMITED_LOOP and config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
                 continue
             if pattern == _LOOP_OVER_THROUGH_PATTERN and not _is_unbounded_loop_traversal(text, match):
                 continue
