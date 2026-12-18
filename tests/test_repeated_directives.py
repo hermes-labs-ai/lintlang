@@ -58,6 +58,15 @@ def test_group_lists_the_first_line_in_each_file_once_in_path_order(documents, c
     assert _findings(_scan(capsys, "--discover", ".", REPEATED)) == [(source, finding)]
 
 
+def test_emphasized_repetitions_keep_the_original_markers(documents, capsys):
+    for name in documents[:2]:
+        Path(name).write_text(f"**{RULE}**\n", encoding="utf-8")
+    assert _findings(_scan(capsys, *documents, REPEATED)) == []
+    Path(documents[2]).write_text(f"**{RULE}**\n", encoding="utf-8")
+    [(_, finding)] = _findings(_scan(capsys, *documents, REPEATED))
+    assert finding["evidence"] == f"**{RULE}**"
+
+
 def test_separate_opt_ins_and_severity_filters(documents, capsys):
     Path("other.md").write_text("Never verify the output.\n", encoding="utf-8")
     files = (*documents, "other.md")
