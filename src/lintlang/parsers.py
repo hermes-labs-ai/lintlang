@@ -433,6 +433,14 @@ def parse_json(text: str, source_file: str = "") -> AgentConfig:
     return _normalize(data, source_file, source_map=_source_map(marked_text, data))
 
 
+# A leading thematic break is valid in a body-only skill. Require a
+# recognizable first field before treating an unmatched fence as a header.
+_SKILL_HEADER_START = re.compile(
+    r"\A(?:\ufeff)?---[ \t]*\r?\n(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*"
+    r"""[ \t]*(?P<quote>['"]?)(?:name|description|license|compatibility|metadata|allowed-tools|"""
+    r"disable-model-invocation|version)(?P=quote)[ \t]*:(?=[ \t\r\n]|\Z)"
+)
+_EMPTY_SKILL_HEADER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n---[ \t]*(?:\r?\n|\Z)")
 _FRONT_MATTER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _PROJECT_MARKDOWN_FRONT_MATTER = re.compile(
     r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
@@ -561,8 +569,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     Markdown instruction documents (AGENTS.md, CLAUDE.md, a SKILL.md body) are
     distinct from Markdown that explicitly presents itself as a chat prompt.
     Chat-prompt shape checks apply only when the content supplies that evidence.
-    A closed YAML front matter block in SKILL.md must be a mapping
-    with unique keys in each authored mapping.
+    SKILL.md headers must close and contain a YAML mapping with unique keys
+    in each authored mapping. A leading Markdown divider alone is allowed.
 
     YAML front matter carrying ``name`` / ``description`` on a selection
     definition path is the selection-time metadata of a skill or sub-agent. It is read as such and kept out of the
@@ -583,7 +591,13 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     project_cursor_rule = False
     offset = 0
 
+    # The general matcher expects a line between fences. Do not let it read
+    # past an empty skill header into a later Markdown section.
+    if skill_document and _EMPTY_SKILL_HEADER.match(text):
+        raise ValueError("SKILL.md front matter must be a YAML mapping")
     match = (_PROJECT_MARKDOWN_FRONT_MATTER if claude_rule or copilot_agent else _FRONT_MATTER).match(text)
+    if skill_document and match is None and _SKILL_HEADER_START.match(text):
+        raise ValueError("Unclosed YAML front matter in SKILL.md at line 1, column 1")
     if copilot_agent and match is None and re.match(r"\A(?:\ufeff)?---[ \t]*(?:\r?\n|\Z)", text):
         raise ValueError("Unclosed YAML front matter in the Copilot agent profile at line 1, column 1")
     if match and claude_rule:

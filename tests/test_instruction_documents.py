@@ -257,6 +257,55 @@ def test_skill_front_matter_sequence_is_not_prose(tmp_path, monkeypatch, capsys,
         assert rows["AGENTS.md"]["verdict"] == "PASS"
 
 
+@pytest.mark.parametrize("args", [["SKILL.md"], ["--discover", ".", "--fail-on", "fail"]])
+def test_unclosed_skill_header_blocks_a_mixed_scan(tmp_path, monkeypatch, capsys, args):
+    sample = Path(__file__).parents[1] / "samples/fixtures/frontmatter-boundary/queue-review/unclosed.md.in"
+    monkeypatch.chdir(tmp_path)
+    Path("SKILL.md").write_bytes(sample.read_bytes())
+    Path("AGENTS.md").write_text(LONG_GUIDE, encoding="utf-8")
+    assert main(["scan", *args, "--format", "json"]) == 1
+    output = capsys.readouterr()
+    rows = {Path(item["file"]).name: item for item in json.loads(output.out)}
+    assert rows["SKILL.md"]["verdict"] == "ERROR"
+    assert rows["SKILL.md"]["input_error"] == (
+        "Failed to parse: Unclosed YAML front matter in SKILL.md at line 1, column 1"
+    )
+    assert "queue-review" not in output.out + output.err
+    if "." in args:
+        assert rows["AGENTS.md"]["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("header", [
+    "--- \t\nname: reviewer\n---x",
+    "\ufeff---\r\nname: x\r\n",
+    "---\n# generated\n\n'description': Use for reviews.\n",
+    '---\r\n\r\n"metadata":\r\n  version: 1',
+    "---\ndescription:",
+])
+def test_unclosed_skill_fence(header):
+    result = scan_source(header, "triage/SKILL.md")
+    assert result.input_error == "Failed to parse: Unclosed YAML front matter in SKILL.md at line 1, column 1"
+
+
+@pytest.mark.parametrize("text", ["---\n---", "---\t\r\n--- \r\n", "---\n---\nname: hidden\n---\nReview."])
+def test_empty_skill_header_stops_at_first_closing_fence(text):
+    result = scan_source(text, "triage/SKILL.md")
+    assert result.input_error == "Failed to parse: SKILL.md front matter must be a YAML mapping"
+
+
+@pytest.mark.parametrize("text", [
+    "# Guide\n---\nText", "----\nText", "--- plain text\nText", " ---\nText",
+    "---\n---more", "---\n# Guide\n\nReview this.\nname: internal", "---\nname:example",
+])
+def test_no_skill_opener_still_scans_the_body(text):
+    assert scan_source(text, "triage/SKILL.md").input_error is None
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", "skill.md", "notes.md", ".claude/rules/SKILL.md"])
+def test_unclosed_skill_rule_is_scoped_to_skill_documents(name):
+    assert scan_source("---\nname: draft\n", name).input_error is None
+
+
 @pytest.mark.parametrize("header", ["private-marker", "false", "42", "[]", "null"])
 def test_skill_front_matter_rejects_non_mapping_values(header):
     result = scan_source(f"---\n{header}\n---\nCollect queue assignments.\n", "triage/SKILL.md")
