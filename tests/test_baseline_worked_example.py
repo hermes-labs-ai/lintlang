@@ -14,8 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from lintlang import patterns
-from lintlang.cli import main as _cli_main
+from lintlang.cli import main
 
 GUIDE = Path(__file__).resolve().parent.parent / "docs" / "baselines.md"
 SECTION = "## Worked example: a refactor moves a referenced file"
@@ -40,13 +39,6 @@ def _section() -> str:
 
 def _fences(language: str) -> list[str]:
     return re.findall(rf"```{language}\n(.*?)\n```", _section(), re.DOTALL)
-
-
-def main(argv: list[str]) -> int:
-    # Each published command is a new process; drop the per-process tracked-tree
-    # cache so a scan after `git mv` sees the repository as a fresh CLI run would.
-    patterns._TRACKED_TREES.clear()
-    return _cli_main(argv)
 
 
 def _git(repo: Path, *args: str) -> None:

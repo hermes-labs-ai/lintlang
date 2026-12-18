@@ -561,8 +561,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     Markdown instruction documents (AGENTS.md, CLAUDE.md, a SKILL.md body) are
     distinct from Markdown that explicitly presents itself as a chat prompt.
     Chat-prompt shape checks apply only when the content supplies that evidence.
-    A closed YAML front matter block in SKILL.md must parse successfully
-    and have unique keys in each authored mapping.
+    A closed YAML front matter block in SKILL.md must be a mapping
+    with unique keys in each authored mapping.
 
     YAML front matter carrying ``name`` / ``description`` on a selection
     definition path is the selection-time metadata of a skill or sub-agent. It is read as such and kept out of the
@@ -572,6 +572,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     layout = path if selection_path is None else selection_path
     claude_rule = is_claude_rule_path(layout)
     copilot_agent = is_copilot_agent_path(layout)
+    # A host-specific rule or agent can also have the basename SKILL.md.
+    skill_document = path.name == "SKILL.md" and not (claude_rule or copilot_agent)
     suffix = path.suffix.lower()
     body = text
     skill = None
@@ -591,14 +593,14 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     elif match:
         if copilot_agent:
             loader = _CopilotAgentFrontMatterLoader
-        elif path.name == "SKILL.md":
+        elif skill_document:
             loader = _SkillFrontMatterLoader
         else:
             loader = _BoundedSafeLoader
         try:
             meta = yaml.load(match.group(1), Loader=loader)  # noqa: S506 - SafeLoader subclass
         except yaml.YAMLError as error:
-            if path.name == "SKILL.md" or copilot_agent:
+            if skill_document or copilot_agent:
                 subject = "the Copilot agent profile" if copilot_agent else "SKILL.md"
                 message = f"Invalid YAML front matter in {subject}"
                 mark = getattr(error, "problem_mark", None)
@@ -609,6 +611,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
             meta = None
         if copilot_agent and meta is not None and not isinstance(meta, dict):
             raise ValueError("Copilot agent profile front matter must be a YAML mapping")
+        if skill_document and not isinstance(meta, dict):
+            raise ValueError("SKILL.md front matter must be a YAML mapping")
         if isinstance(meta, dict) or (copilot_agent and meta is None):
             offset = text[: match.end()].count("\n")
             body = text[match.end() :]
@@ -638,9 +642,11 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 # selection prose, without project-rule H1 checks.
                 if project_cursor_rule or "description" in meta:
                     rule = _skill_meta(meta, match.group(1), source_file)
-            elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
+            elif skill_document or (
+                _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta)
+            ):
                 skill = _skill_meta(meta, match.group(1), source_file)
-                manual_skill_invocation = path.name == "SKILL.md" and _manual_skill(meta, match.group(1))
+                manual_skill_invocation = skill_document and _manual_skill(meta, match.group(1))
 
     if copilot_agent and skill is None:
         skill = _skill_meta({}, "", source_file)

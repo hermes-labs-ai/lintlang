@@ -140,6 +140,40 @@ CI only reads the committed baseline. It never creates or updates one. Review
 baseline edits as carefully as changes to the CI gate itself: anyone who can
 change the baseline can acknowledge findings.
 
+## Did the scanner change or did the skill change?
+
+A team has reviewed a skill named `invoice` in a directory named `receipt`.
+The mismatch is intentional for this example. The team upgrades LintLang
+while a separate change adds an unlimited retry. Which finding should
+block that change?
+
+Run the [upgrade replay](../examples/baseline_upgrade.py) from the repository
+root with Python 3.10+ and [uv](https://docs.astral.sh/uv/). It uses a
+temporary directory and may download Python 3.13, both scanner releases
+and PyYAML 6.0.3 on the first run.
+
+```sh
+python examples/baseline_upgrade.py
+```
+
+| Skill | Scanner | Baseline from reviewed skill | Visible findings | Exit with `--fail-on review` |
+| --- | --- | --- | --- | --- |
+| Reviewed | 0.8.3 | 0.8.3 | None | 0 |
+| Reviewed | 0.10.0 | 0.8.3 | H1.9 | 1 |
+| Reviewed | 0.10.0 | 0.10.0 | None | 0 |
+| Retry added | 0.10.0 | 0.8.3 | H1.9 and H2 | 1 |
+| Retry added | 0.10.0 | 0.10.0 | H2 | 1 |
+
+The diagnostic wording for H1.9 changed. The replay checks that the other
+fingerprint fields stayed the same. The new scanner therefore flags the
+same name mismatch again, even before the edit.
+
+For your own upgrade, compare the full reports on the **same reviewed
+revision** first. If the exception still makes sense, write a candidate
+baseline to a new path on that revision and review the diff. Apply it to
+the proposed change. Generating the baseline from the edited skill would
+also acknowledge H2 and hide the new retry.
+
 ## Exact, count-limited matching
 
 Each entry identifies a repository-relative POSIX path, a SHA-256 finding

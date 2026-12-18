@@ -237,6 +237,46 @@ def test_invalid_skill_yaml_does_not_change_other_markdown_parsing(name):
     assert compute_verdict(result) == "PASS"
 
 
+@pytest.mark.parametrize(
+    ("args", "expected_exit"),
+    [(["SKILL.md"], 1), (["--discover", ".", "--fail-on", "fail"], 1), (["--discover", "."], 0)],
+)
+def test_skill_front_matter_sequence_is_not_prose(tmp_path, monkeypatch, capsys, args, expected_exit):
+    sample = Path(__file__).parents[1] / "samples/fixtures/frontmatter-boundary/queue-review/SKILL.md.in"
+    monkeypatch.chdir(tmp_path)
+    Path("SKILL.md").write_bytes(sample.read_bytes())
+    Path("AGENTS.md").write_text(LONG_GUIDE, encoding="utf-8")
+    assert main(["scan", *args, "--format", "json"]) == expected_exit
+    output = capsys.readouterr()
+    rows = {Path(item["file"]).name: item for item in json.loads(output.out)}
+    assert rows["SKILL.md"]["verdict"] == "ERROR"
+    assert rows["SKILL.md"]["input_error"] == "Failed to parse: SKILL.md front matter must be a YAML mapping"
+    assert rows["SKILL.md"]["structural_findings"] == []
+    assert "queue-review" not in output.out + output.err
+    if "." in args:
+        assert rows["AGENTS.md"]["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("header", ["private-marker", "false", "42", "[]", "null"])
+def test_skill_front_matter_rejects_non_mapping_values(header):
+    result = scan_source(f"---\n{header}\n---\nCollect queue assignments.\n", "triage/SKILL.md")
+    assert result.input_error == "Failed to parse: SKILL.md front matter must be a YAML mapping"
+
+
+@pytest.mark.parametrize("header", ["{}", "version: 1", "metadata:\n  description: Nested only"])
+def test_skill_front_matter_checks_missing_top_level_description(header):
+    result = scan_source(f"---\n{header}\n---\nCollect queue assignments.\n", "triage/SKILL.md")
+    assert compute_verdict(result) == "FAIL"
+    assert ("H1.1", "frontmatter.description") in {(f.code, f.location) for f in result.structural_findings}
+
+
+@pytest.mark.parametrize("path", ["notes.md", "skill.md", ".claude/commands/report.md", ".claude/rules/SKILL.md"])
+@pytest.mark.parametrize("header", ["- name: triage", "version: 1"])
+def test_skill_header_shape_checks_stay_on_skill_files(path, header):
+    result = scan_source(f"---\n{header}\n---\nCollect queue assignments.\n", path)
+    assert compute_verdict(result) == "PASS"
+
+
 def test_skill_without_front_matter_keeps_leading_markdown_thematic_break():
     result = scan_source("---\n\n# Instructions\n\nCollect the requested log files.\n", "SKILL.md")
     assert result.input_error is None

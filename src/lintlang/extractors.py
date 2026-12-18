@@ -25,6 +25,7 @@ import ast
 import io
 import re
 import tokenize
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -118,14 +119,13 @@ class ExtractedTool:
 _TOOL_SCHEMA_KEYWORDS = ("inputSchema", "input_schema", "parameters", "parameters_json_schema", "args_schema")
 
 
-def _literal_tools(tree: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[ExtractedTool]:
+def _literal_tools(parents: dict[ast.AST, ast.AST]) -> list[ExtractedTool]:
     """Tools declared as `Tool(name=..., description=..., inputSchema=...)` calls
     or as dict literals with the same keys — how MCP servers written in Python
     declare them. Only literal names and descriptions are read; nothing runs."""
     found: list[ExtractedTool] = []
     groups: dict[ast.AST, int] = {}
-    for node in ast.walk(tree):
-        fields: dict[str, ast.AST] = {}
+    for node in parents:
         if isinstance(node, ast.Call):
             fields = {kw.arg: kw.value for kw in node.keywords if kw.arg}
         elif isinstance(node, ast.Dict):
@@ -133,6 +133,8 @@ def _literal_tools(tree: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[Extra
                 k.value: v for k, v in zip(node.keys, node.values, strict=False)
                 if isinstance(k, ast.Constant) and isinstance(k.value, str)
             }
+        else:
+            continue
         if "name" not in fields or not any(key in fields for key in _TOOL_SCHEMA_KEYWORDS):
             continue
         name_node = fields["name"]
@@ -275,18 +277,20 @@ _NOT_PROMPT_CALL = re.compile(
 )
 
 
-def _docstring_nodes(tree: ast.AST) -> set[ast.AST]:
-    """String nodes that are documentation for a human, not a prompt for a model."""
-    found: set[ast.AST] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            body = getattr(node, "body", [])
-            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                found.add(body[0].value)
-        # A bare string statement anywhere (attribute docstring, commented-out block)
-        if isinstance(node, ast.Expr) and isinstance(node.value, (ast.Constant, ast.JoinedStr)):
-            found.add(node.value)
-    return found
+def _index_parents(tree: ast.Module) -> dict[ast.AST, ast.AST]:
+    """Index child nodes in the same breadth-first order as ast.walk.
+
+    The module root is never a candidate. Operators and contexts can be
+    shared across expressions, but none of those nodes are candidates either.
+    """
+    parents: dict[ast.AST, ast.AST] = {}
+    pending: deque[ast.AST] = deque([tree])
+    while pending:
+        parent = pending.popleft()
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
+            pending.append(child)
+    return parents
 
 
 def _call_name(call: ast.Call) -> str:
@@ -371,18 +375,15 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
         result.parse_errors.append(f"SyntaxError at line {e.lineno}: {e.msg}")
         return result
 
-    parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
-        for child in ast.iter_child_nodes(parent):
-            parents[child] = parent
-    result.tools = _literal_tools(tree, parents)
-    docstrings = _docstring_nodes(tree)
+    parents = _index_parents(tree)
+    result.tools = _literal_tools(parents)
 
-    # Walk the AST
-    for node in ast.walk(tree):
+    for node in parents:
         # ── Extract prompts from string literals ──
         if isinstance(node, (ast.Constant, ast.JoinedStr)):
-            if node in docstrings or isinstance(parents.get(node), ast.JoinedStr):
+            # Docstrings and other bare string statements are Expr values.
+            # Parts of an f-string are handled by their enclosing JoinedStr.
+            if isinstance(parents[node], (ast.Expr, ast.JoinedStr)):
                 continue
             text = _get_string_value(node)
             if text is None:

@@ -317,7 +317,7 @@ jobs:
           PY
 
       - name: Released Action writes clean SARIF
-        uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
           path: samples/clean_config.yaml
           sarif-file: lintlang-clean.sarif
@@ -325,26 +325,28 @@ jobs:
       - name: Released Action writes failing SARIF
         id: released-failing-scan
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
           path: samples/bad_tool_descriptions.yaml
+          fail-on: fail
           sarif-file: lintlang-bad.sarif
 
       - name: Assert released Action version, findings, and exit code
         env:
           BAD_ACTION_OUTCOME: ${{ steps.released-failing-scan.outcome }}
+          EXPECTED_LINTLANG_VERSION: "0.10.0"
         run: |
           test "$BAD_ACTION_OUTCOME" = failure
           python - <<'PY'
           import json
-          from importlib.metadata import version
+          import os
           from pathlib import Path
 
           clean = json.loads(Path("lintlang-clean.sarif").read_text())
           bad = json.loads(Path("lintlang-bad.sarif").read_text())
           assert clean["version"] == bad["version"] == "2.1.0"
           for report in (clean, bad):
-              assert report["runs"][0]["tool"]["driver"]["semanticVersion"] == version("lintlang")
+              assert report["runs"][0]["tool"]["driver"]["semanticVersion"] == os.environ["EXPECTED_LINTLANG_VERSION"]
           assert not clean["runs"][0]["results"]
           assert {"H1.1", "H3"} <= {result["ruleId"] for result in bad["runs"][0]["results"]}
           PY

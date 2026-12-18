@@ -30,10 +30,15 @@ or [try one instruction without a project](https://github.com/hermes-labs-ai/lin
 
 [![CI](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml/badge.svg)](https://github.com/hermes-labs-ai/lintlang/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/lintlang)](https://pypi.org/project/lintlang/)
-[![Downloads](https://img.shields.io/pypi/dm/lintlang?label=downloads%2Fmonth)](https://pypistats.org/packages/lintlang)
+[![Monthly LintLang PyPI downloads](https://img.shields.io/pypi/dm/lintlang)](https://pypistats.org/packages/lintlang)
+[![Weekly LintLang PyPI downloads](https://img.shields.io/pypi/dw/lintlang)](https://pypistats.org/packages/lintlang)
+[![Total LintLang PyPI downloads](https://static.pepy.tech/badge/lintlang)](https://pepy.tech/projects/lintlang)
 [![Python](https://img.shields.io/pypi/pyversions/lintlang)](https://pypi.org/project/lintlang/)
 [![License](https://img.shields.io/pypi/l/lintlang)](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/hermes-labs-ai/lintlang/badge)](https://scorecard.dev/viewer/?uri=github.com/hermes-labs-ai/lintlang)
+<a href="https://latchkey.dev/open-source?utm_source=oss-badge">
+  <img src="https://raw.githubusercontent.com/latchkey-dev/badges/main/latchkey-open-source-badge.png" alt="Latchkey Open Source Program" height="28">
+</a>
 
 </div>
 
@@ -156,6 +161,10 @@ Run the original, load the example fix, then scan again to compare the findings.
 incorrect tool call](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector)
 with LintLang and Agentest. Both tools exist, but their original descriptions
 give the agent no reason to choose one over the other.
+
+**Can you promise a customer eight mugs?** [Test two stockroom tools](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-stock)
+that count the same inventory differently. See why the named calls and a
+description scan can all pass while both descriptions are wrong.
 
 **Did a client reject every tool?** [Find the malformed input schema](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#when-one-tool-breaks-discovery)
 in a two-tool catalog. The example uses a pinned source revision for a
@@ -497,6 +506,10 @@ If an agent still fails after the static checks, see [how Hermes Labs diagnoses 
 - [Research: relational tool-description analysis (H1.6)](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/research.md) — the [Tool Differentia technical note](https://doi.org/10.5281/zenodo.21817243) and its scope, and the [taxonomy of epistemic failure modes](https://doi.org/10.5281/zenodo.19042468) that motivates the tool
 - [Integrations](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md)
 - [Changelog](https://github.com/hermes-labs-ai/lintlang/blob/main/CHANGELOG.md)
+
+[Transglot](https://transglot.ai/oss) provides our documentation workspace. The badge counts target languages.
+
+[![LintLang documentation target languages on Transglot](https://api.transglot.ai/badge/lintlang/lintlang-documentation.svg)](https://transglot.ai/oss)
 
 ## Contributing
 

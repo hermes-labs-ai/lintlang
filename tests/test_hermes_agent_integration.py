@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from importlib.metadata import EntryPoint
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -44,6 +45,31 @@ def test_managed_plugin_declares_and_reuses_the_released_hook() -> None:
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.register is register
+
+
+def test_managed_plugin_output_example_and_replay_commands(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    plugin = root / "integrations" / "hermes-agent"
+    manifest = yaml.safe_load((plugin / "plugin.yaml").read_text(encoding="utf-8"))
+    guide = (plugin / "README.md").read_text(encoding="utf-8")
+    integrations = (root / "docs" / "integrations.md").read_text(encoding="utf-8")
+    section = integrations.split("## Hermes Agent\n", 1)[1].split("\n## ", 1)[0]
+    command = f"uvx --from {manifest['python_dependencies'][0]} lintlang scan "
+    assert command + "tools-list.json --fail-on fail" in guide
+    assert command + "path/to/AGENTS.md --fail-on fail" in guide
+    assert command + "<path> --fail-on fail" in section
+
+    example = json.loads(guide.split("```json\n", 1)[1].split("\n```", 1)[0])
+    path = tmp_path / "tools-list.json"
+    path.write_text(json.dumps(example), encoding="utf-8")
+    response = pre_verify(coding=True, attempt=0, changed_paths=[str(path)])
+    assert response is not None and response["action"] == "continue"
+    assert "H2" in response["message"]
+    assert pre_verify(coding=True, attempt=1, changed_paths=[str(path)]) is None
+
+    example["result"]["tools"][0]["outputSchema"]["description"] = "Retry once, then stop."
+    path.write_text(json.dumps(example), encoding="utf-8")
+    assert pre_verify(coding=True, attempt=0, changed_paths=[str(path)]) is None
 
 
 def test_instruction_surface_scope_is_narrow() -> None:
