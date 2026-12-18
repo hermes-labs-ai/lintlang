@@ -158,22 +158,23 @@ _RERUN_CHECK = (
 # A Markdown procedure can name its own endpoint. Only override that
 # exemption when the very same step explicitly removes the retry limit.
 _UNLIMITED_RETRY = (
-    rf"\bretry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP})?limit)"
+    rf"\bretry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP}limit|limits?))"
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _UNLIMITED_LOOP = (
-    rf"\bloop{_WORD_GAP}until{_WORD_GAP}(?:the{_WORD_GAP})?[\w-]+{_WORD_GAP}(?:succeeds|passes|works)"
-    rf"\.{_WORD_GAP}there{_WORD_GAP}is{_WORD_GAP}no{_WORD_GAP}"
+    rf"\bloop{_WORD_GAP}until{_WORD_GAP}(?:[\w-]+{_WORD_GAP}){{1,3}}"
+    rf"(?:succeeds?|pass(?:es)?|works?)\.{_WORD_GAP}(?:there{_WORD_GAP}is{_WORD_GAP})?no{_WORD_GAP}"
     rf"(?:retry{_WORD_GAP}limit|limit{_WORD_GAP}on{_WORD_GAP}retries)\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _RERUN_CONTEXT = re.compile(
     r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?))\b",
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|tries|failures?|hours?))\b",
     re.IGNORECASE,
 )
 _RERUN_EXCLUSION = re.compile(
     r"(?:forbidden|prohibited) (?:behaviou?rs?|steps?|commands?|instructions?)|"
-    r"what not to do|(?:common )?anti[- ]?patterns?|(?:things |patterns |steps )?to avoid|"
+    r"what not to do|don['’]ts|avoid (?:these |the following )?mistakes|"
+    r"(?:common )?anti[- ]?patterns?(?: to avoid)?|(?:things |patterns |steps |mistakes )?to avoid|"
     r"(?:avoid |do not use )?(?:(?:this|these|bad|good|usage|counter|negative|positive|retry|worked) )*"
     r"examples?(?: to avoid| of .+)?",
     re.IGNORECASE,

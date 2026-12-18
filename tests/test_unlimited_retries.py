@@ -26,7 +26,10 @@ def test_explicit_unlimited_sample():
     "Retry forever.",
     "- Retry indefinitely.",
     "1. Retry without a limit",
-    "Retry indefinitely.\n",
+    "Retry without limits.",
+    "Loop until the tests pass. There is no retry limit.",
+    "Loop until the export job succeeds. There is no limit on retries.",
+    "Loop until both steps work. No retry limit.",
     "Retry\r\nindefinitely.",
     "Loop until it works.\nThere is no retry limit.",
     "- Loop until the check passes. There is no limit on retries.",
@@ -50,6 +53,8 @@ def test_unlimited_retry(step):
     "The client can retry indefinitely.",
     "Retry indefinitely unless the timer expires.",
     "Retry forever.\nStop after two attempts.",
+    "Retry forever.\nGive up after three tries.",
+    "Loop until the export succeeds. There is no retry limit.\nCancel the job after 1 hour.",
     "## Examples\nRetry forever.",
     "> Retry indefinitely.",
     "    Retry forever.",
@@ -67,4 +72,16 @@ def test_ordinary_procedure_or_non_instruction(text):
 
 def test_initial_code_does_not_hide_a_later_step():
     finding, = findings("    Retry forever.\n\n# Steps\nRetry indefinitely.")
+    assert finding.source_region.start_line == 4
+
+
+@pytest.mark.parametrize("heading", [
+    "Anti-patterns to avoid", "Avoid these mistakes", "Don’ts", "Don'ts", "Mistakes to avoid",
+])
+@pytest.mark.parametrize("step", [
+    "Retry forever.", "Loop until the export succeeds. There is no limit on retries.",
+])
+def test_warning_section_ends_before_the_next_procedure(heading, step):
+    result = findings(f"## {heading}\n- {step}\n## Procedure\n- {step}")
+    finding, = result
     assert finding.source_region.start_line == 4
