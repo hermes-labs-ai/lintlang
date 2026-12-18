@@ -31,6 +31,32 @@ a path in a list of supported filenames when its parent directory exists.
 Check whether the skill actually asks the agent to open that file before
 adding or renaming anything.
 
+### Why does GitHub reject a skill that passed the scan?
+
+A leading dash can turn both fields into a single list item. LintLang
+0.10.0 passes [this example](../samples/fixtures/frontmatter-boundary/queue-review/SKILL.md.in)
+when saved as `skills/queue-review/SKILL.md`. GitHub CLI 2.97.0 rejects it
+in `gh skill publish --dry-run .`. Remove the dash and align the two keys
+at the left edge of the header.
+
+```markdown
+---
+name: queue-review
+description: Use when reviewing queue assignments.
+---
+
+# Queue review
+
+Compare the requested and recorded queues. Report differences.
+```
+
+In this checkout, a list or scalar in a closed skill header gives an
+`ERROR`. A mapping with only `version: 1` gives an H1.1 finding for the
+missing description. Use `lintlang scan --discover . --fail-on fail`
+to block either case in CI. Keep the [GitHub dry run](https://cli.github.com/manual/gh_skill_publish)
+for publication checks. LintLang can still scan a Markdown body without
+a header.
+
 ### Why is a critical finding green?
 
 [Compare two versions of the same skill](../examples/real-world/retry-bounds/#compare-two-skills-in-your-browser).
