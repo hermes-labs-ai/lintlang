@@ -136,6 +136,8 @@ class AgentConfig:
         # Keep it outside dataclass fields so the existing public model shape
         # (including dataclass serialization) stays compatible.
         self.source_map: SourceMap | None = None
+        # Normalizing Markdown removes the first line's code indentation.
+        self.initial_code_indent = False
         # Front matter of a Cursor rule (.mdc) kept outside a selection
         # definition path. The file is not classified as a skill (no H1
         # metadata checks run on it), but its description is still the
