@@ -1,6 +1,6 @@
 ---
 name: lintlang-audit
-description: Audit a named AI agent config, system prompt, tool definition, or instruction file (YAML, JSON, Markdown, text, or Python) with the released LintLang CLI in GitHub Copilot CLI. Use when the user asks to audit, lint, scan, or review such a file for ambiguous tool descriptions, missing stop conditions, schema mismatches, embedded prompts, or direct contradictions between files. Deterministic static analysis with no model or network call during a scan.
+description: Audit a named AI agent config, system prompt, tool definition, or instruction file (YAML, JSON, Markdown, text, or Python) with the released LintLang CLI. Use when the user asks to audit, lint, scan, or review such a file for ambiguous tool descriptions, missing stop conditions, schema mismatches, embedded prompts, or direct contradictions between files. Deterministic static analysis with no model or network call during a scan.
 license: Apache-2.0
 compatibility: Needs the released `lintlang` CLI on PATH, or `uvx` to run the pinned release without installing. Python 3.10+. No checkout of the LintLang repository, and no network access once the CLI is present.
 ---
