@@ -8,7 +8,6 @@ import stat
 import sys
 from pathlib import Path
 
-from .orchestration import _strip_html_comments
 from .workspace_args import discovery_name
 
 _DEFAULT_BYTES = 32 * 1024
@@ -86,12 +85,16 @@ def _marker(data: bytes, marker: bytes, included: int) -> dict:
     line = data.count(b"\n", 0, start) + 1
     if end > included:
         return {"line": line, "status": "outside"}
-    # A marker can disappear during Markdown processing. Be conservative
-    # even in code samples where a renderer could retain the comment.
-    if b"<!--" in data[:end]:
-        visible, _ = _strip_html_comments(data[:end].decode("utf-8", errors="replace"), False)
-        if marker.decode() not in visible:
+    # Compare byte offsets in the source. Stripping comments first can join
+    # unrelated fragments into another copy of the same marker.
+    cursor = 0
+    marker_end = start + len(marker)
+    while (opening := data.find(b"<!--", cursor)) != -1 and opening < marker_end:
+        # Markdown also allows the short closures <!--> and <!--->.
+        closing = data.find(b"-->", opening + 2)
+        if closing == -1 or closing + 3 > start:
             return {"line": line, "status": "comment"}
+        cursor = closing + 3
     return {"line": line, "status": "covered"}
 
 

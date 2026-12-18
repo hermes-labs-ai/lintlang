@@ -127,3 +127,16 @@ def test_inner_repository_and_comment(tmp_path, capsys):
                       "--require", "CLAUDE.md", "Stay here.", harness="claude-code")
     assert [c["status"] for c in report["checks"]] == ["comment", "covered"]
     assert report["result"] == "REVIEW"
+
+
+def test_marker_checks_the_original_span(tmp_path, capsys):
+    (tmp_path / "AGENTS.md").write_text(
+        "Give feed<!-- editorial note -->back.\n"
+        "<!-- feedback -->Visible<!--> afterward.\n"
+    )
+    report = coverage(capsys, tmp_path, "--require", "AGENTS.md", "feedback",
+                      "--require", "AGENTS.md", "Visible", "--require", "AGENTS.md", "afterward.")
+    assert [(c["line"], c["status"]) for c in report["checks"]] == [
+        (2, "comment"), (2, "covered"), (2, "covered")
+    ]
+    assert report["result"] == "REVIEW"
