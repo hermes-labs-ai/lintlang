@@ -6,9 +6,10 @@ For example, one might say “Always ask before sending email” and the other
 
 ## Set up one workspace
 
-1. Review [the compact skill](skills/lintlang-compact/SKILL.md). In a trusted
-   workspace, copy that file to `.damar/skills/lintlang-compact/SKILL.md`.
-   Leave any existing file in place until you have compared it with this one.
+1. In a trusted workspace, check whether `.damar/skills/lintlang-compact`
+   already exists. If it does, stop and preserve the existing skill. Otherwise
+   create that directory and copy [the compact skill](skills/lintlang-compact/SKILL.md)
+   into it as `SKILL.md`.
 2. Check that `lintlang --version` reports `lintlang 0.10.0`, or use the
    pinned `uvx` fallback in the skill. The first fetch may require a network
    connection. A scan needs neither network access nor a model. The example
