@@ -421,6 +421,34 @@ class TestCLI:
         assert captured.out.count(pointer) == 1
         assert captured.out.rfind(pointer) > captured.out.find("SUMMARY")
 
+    @pytest.mark.parametrize(
+        ("isatty", "no_color"),
+        [(False, None), (True, "1")],
+        ids=["redirected-stdout", "interactive-no-color"],
+    )
+    def test_scan_terminal_multi_file_summary_has_no_ansi(self, capsys, monkeypatch, isatty, no_color):
+        """Multi-file SUMMARY tables stay free of color codes in CI and with NO_COLOR."""
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: isatty)
+        if no_color is None:
+            monkeypatch.delenv("NO_COLOR", raising=False)
+        else:
+            monkeypatch.setenv("NO_COLOR", no_color)
+
+        exit_code = main(
+            [
+                "scan",
+                str(SAMPLES_DIR / "clean_config.yaml"),
+                str(SAMPLES_DIR / "bad_tool_descriptions.yaml"),
+            ]
+        )
+
+        assert exit_code == 0
+        output = capsys.readouterr().out
+        summary = output[output.find("SUMMARY") :]
+        assert "clean_config.yaml" in summary
+        assert "bad_tool_descriptions.yaml" in summary
+        assert "\033[" not in output
+
     def test_fail_on_fail_passes_clean(self):
         """Clean config should pass with --fail-on fail."""
         exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--fail-on", "fail"])
