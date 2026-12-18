@@ -32,6 +32,54 @@ The original trace still contains the wrong answer. To measure whether the
 new descriptions improve tool selection, rerun the task and check what the
 agent actually returns.
 
+## When tools arrive on separate pages
+
+The directory and billing tools each pass the description check in isolation.
+Put them in the same catalog and H1.6 can compare them. Scanning only the
+first page, or scanning each page as a separate file, misses that comparison.
+
+Try the two-page example from the repository root. The helper uses local
+fixtures and writes one catalog to standard output. It never calls a tool.
+
+```sh
+python3 examples/mcp-inspector/tool_pages.py ambiguous |
+  uvx --from lintlang==0.10.0 lintlang scan - --stdin-filename tools.json --fail-on review
+```
+
+Expect `REVIEW` with H1.6 and exit 1. Replace `ambiguous` with `clear` for
+`PASS` and exit 0. Both runs inspect two tools.
+
+### Use your existing MCP session
+
+Copy [tool_pages.py](tool_pages.py) beside your Python client. Inside its
+async function, after initializing one `ClientSession`, collect the list
+before writing anything. This adapter was tested with `mcp==2.3.0`.
+
+```python
+import json
+from tool_pages import from_session
+
+catalog = await from_session(session)
+print(json.dumps(catalog, allow_nan=False))
+```
+
+Pipe that client's standard output to the same scan command. Keep other
+output on standard error. In CI, enable `pipefail` in Bash so a client
+failure also fails the job. Keep the catalog local if it contains private
+descriptions or schemas.
+
+For a different client, pass an async function to `collect_tools`. It receives
+`None` for the first page and the exact cursor for each subsequent request.
+Return the decoded `tools/list` **result** with wire keys (`tools` and optional
+`nextCursor`). Follow [MCP pagination](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)
+within one session. Start a separate scan for each server and permission set.
+
+The helper stops on a repeated cursor or tool name, malformed page structure,
+an empty overall list or a request for more than 100 pages. If the server
+changes its catalog during discovery, restart the traversal. Reaching the end
+of a listing cannot establish that the server showed every tool or that an
+agent will pick the right one.
+
 ## Check the recorded call
 
 Run this block from the same directory with [jq](https://jqlang.org/) and uv.
