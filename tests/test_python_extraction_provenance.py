@@ -199,3 +199,25 @@ def test_incomplete_token_stream_keeps_ast_results_and_reports_failure(monkeypat
     assert result.inspected["python_prompts"] == 1
     assert result.inspected["tools"] == 1
     assert [f.code for f in result.structural_findings] == ["H2"]
+
+
+def test_python_extraction_keeps_breadth_first_order_and_first_prompt_location():
+    source = '''"""You are the narrator. Analyze the user message and return JSON for the introduction."""
+async def nested():
+    """You are the author. Analyze the user message and return JSON for the nested function."""
+    prompt = "You are a reviewer. Analyze the user message and return a structured JSON response."
+    threshold = 0.45
+    first = Tool(name="nested", parameters={})
+
+prompt = "You are a reviewer. Analyze the user message and return a structured JSON response."
+threshold = 0.65
+second = Tool(name="top", parameters={})
+f"You are the editor. Analyze the user message and return JSON for {section}."
+'''
+    result = extract_from_python(source)
+    # The shallower duplicate is visited first, despite its later source line.
+    assert [p.line_start for p in result.prompts] == [8]
+    assert [(t.line, t.value) for t in result.thresholds] == [(9, 0.65), (5, 0.45)]
+    assert [(t.name, t.line, t.group) for t in result.tools] == [
+        ("top", 10, "literal@0"), ("nested", 6, "literal@1"),
+    ]
