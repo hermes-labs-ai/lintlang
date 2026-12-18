@@ -131,3 +131,22 @@ def test_qualified_or_unrelated_reporting_does_not_bound_retry(cap):
     result = scan_source(f"Retry until success.\n{cap}", "AGENTS.md", explicit=True)
     assert not result.input_error
     assert any(f.pattern_id == "H2" and f.severity == Severity.CRITICAL for f in result.structural_findings)
+
+
+@pytest.mark.parametrize(("prompt", "line"), [
+    ("## Upload\nRetry until success\n## Download\nRetry until success.", 2),
+    ("- Retry until success\n- Fetch the status.", 1),
+    ("Retry until success\nRetry until success.", 1),
+])
+def test_reporting_cap_only_applies_to_its_own_success_condition(prompt, line):
+    text = f"{prompt}\nStop after 2 attempts and report the error."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [line]
+
+
+def test_wrapped_success_condition_keeps_its_cap():
+    text = "Retry until\nit works. Stop after 2 attempts and report the error."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
