@@ -25,7 +25,10 @@ and report the missing prerequisite. Scanning itself works offline.
 
 ## Run once
 
-Substitute the actual paths as separate literal arguments after `--`.
+Pass each path as one literal argument after `--` in an argument array.
+The examples show fixed filenames. Never interpolate paths into shell
+commands. If the tool only accepts shell text, stop and give the user
+the fixed examples to adapt locally.
 For an individual check, use the first command. To compare instructions,
 pass all requested files together with the second command.
 
