@@ -219,6 +219,9 @@ from a source checkout if your installed CLI lacks `--priority-claims`.
 To catch a rule disappearing from every instruction file, try the
 [required directive example](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L172)
 with `--require-directive` from the source checkout.
+To review a repository before an agent works in it, add `--security` from a source checkout.
+It flags instructions to run a local script unseen or unconfirmed (S1), Claude Code hooks that run
+repository code automatically (S2) and hidden Unicode (S3). It never runs the scripts it names.
 The [GitHub Action guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-instructions-across-files)
 includes a pinned preview step for running all four checks in your repository.
 In a current source checkout, repeat `--path` to
