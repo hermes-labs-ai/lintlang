@@ -162,7 +162,7 @@ _UNLIMITED_RETRY = (
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _UNLIMITED_LOOP = (
-    rf"\bloop{_WORD_GAP}until{_WORD_GAP}(?:[\w-]+{_WORD_GAP}){{1,3}}"
+    rf"\bloop{_WORD_GAP}until{_WORD_GAP}(?:[\w'’-]+{_WORD_GAP}){{1,6}}"
     rf"(?:succeeds?|pass(?:es)?|works?)\.{_WORD_GAP}(?:there{_WORD_GAP}is{_WORD_GAP})?no{_WORD_GAP}"
     rf"(?:retry{_WORD_GAP}limit|limit{_WORD_GAP}on{_WORD_GAP}retries)\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
@@ -172,7 +172,12 @@ _RERUN_CONTEXT = re.compile(
     rf"{_RERUN_NUMBER} (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?)|"
     # An estimate of normal run time alone does not cap the retry.
     r"(?:cancel|halt|exit|end|quit|terminate|give up|escalate)(?: the [\w-]+)? "
-    rf"(?:after|within) {_RERUN_NUMBER} (?:tries|hours?))\b",
+    rf"(?:after|within) {_RERUN_NUMBER} (?:tries|seconds?|minutes?|hours?|days?))\b",
+    re.IGNORECASE,
+)
+# Mask just the denied exit, preserving a second, affirmative deadline.
+_DENIED_RETRY_EXIT = re.compile(
+    r"\b(?:no retry limit|(?:do not|don['’]t|never) (?:stop|abort)(?: or (?:stop|abort))?)\b",
     re.IGNORECASE,
 )
 _RERUN_EXCLUSION = re.compile(
@@ -677,6 +682,8 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
             and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#"))):
         return False
     for neighbor in (previous, following):
+        if match.re.pattern in (_UNLIMITED_RETRY, _UNLIMITED_LOOP):
+            neighbor = _DENIED_RETRY_EXIT.sub(" ", neighbor)
         if _STATED_BOUND.search(neighbor) or _RERUN_CONTEXT.search(neighbor):
             return False
     return True

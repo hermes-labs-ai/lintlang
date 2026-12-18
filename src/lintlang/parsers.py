@@ -675,7 +675,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
         skill=skill,
         prompt_line_offset=offset,
     )
-    if kind == "instructions":
+    if kind == "instructions" and suffix in _MARKDOWN_SUFFIXES:
         indent = body[:leading].rsplit("\n", 1)[-1]
         config.initial_code_indent = len(indent.expandtabs(4)) >= 4
     config.rule_description = rule

@@ -30,6 +30,8 @@ def test_explicit_unlimited_sample():
     "Loop until the tests pass. There is no retry limit.",
     "Loop until the export job succeeds. There is no limit on retries.",
     "Loop until both steps work. No retry limit.",
+    "Loop until the nightly export job succeeds. There is no retry limit.",
+    "Loop until the build's tests pass. There is no retry limit.",
     "Retry\r\nindefinitely.",
     "Loop until it works.\nThere is no retry limit.",
     "- Loop until the check passes. There is no limit on retries.",
@@ -96,3 +98,30 @@ def test_warning_section_ends_before_the_next_procedure(heading, step):
 def test_expected_run_time_is_not_a_deadline(step):
     finding, = findings(step)
     assert finding.severity == Severity.CRITICAL
+
+
+@pytest.mark.parametrize("line", [
+    "Do not stop or abort the export.",
+    "Don't abort.",
+    "Note: there is no retry limit.",
+    "There is no retry limit.",
+])
+def test_denial_of_a_limit_is_not_an_exit(line):
+    finding, = findings("Retry indefinitely.\n" + line)
+    assert finding.severity == Severity.CRITICAL
+
+
+@pytest.mark.parametrize("line", [
+    "Give up after 30 minutes.",
+    "Cancel the job after 2 days.",
+    "There is no retry limit. Stop after two minutes.",
+    "Do not abort the export. Stop after three tries.",
+])
+def test_real_deadline_survives_other_context(line):
+    assert not findings("Retry indefinitely.\n" + line)
+
+
+@pytest.mark.parametrize("name", ["task.txt", "task.prompt", ".windsurfrules"])
+def test_plain_text_indentation_is_not_markdown_code(name):
+    result = scan_source("    Retry forever.", name, explicit=True)
+    assert [f.pattern_id for f in result.structural_findings] == ["H2"]
