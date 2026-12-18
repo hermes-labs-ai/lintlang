@@ -50,10 +50,14 @@ description: Use when reviewing queue assignments.
 Compare the requested and recorded queues. Report differences.
 ```
 
-In this checkout, a list or scalar in a closed skill header gives an
-`ERROR`. A mapping with only `version: 1` gives an H1.1 finding for the
+In this checkout, an [unclosed skill header](../samples/fixtures/frontmatter-boundary/queue-review/unclosed.md.in)
+that starts with a recognized field such as `name` or `description` gives
+an `ERROR`. Close the header with `---` on its own line. A leading
+Markdown divider followed by prose can still start a body-only skill.
+An empty header, a list or a scalar also gives an `ERROR`.
+A mapping with only `version: 1` gives an H1.1 finding for the
 missing description. Use `lintlang scan --discover . --fail-on fail`
-to block either case in CI. Keep the [GitHub dry run](https://cli.github.com/manual/gh_skill_publish)
+to block these cases in CI. Keep the [GitHub dry run](https://cli.github.com/manual/gh_skill_publish)
 for publication checks. LintLang can still scan a Markdown body without
 a header.
 
