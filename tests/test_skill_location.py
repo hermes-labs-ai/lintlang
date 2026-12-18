@@ -84,3 +84,29 @@ def test_virtual_skill_keeps_the_declared_directory_even_when_it_is_a_symlink(sk
     result = scan_source(SAMPLE.read_text(encoding="utf-8"), alias / "SKILL.md")
     assert result.file == str(alias / "SKILL.md")
     assert result.input_error is None and not result.structural_findings
+
+
+@pytest.mark.parametrize("directory", ["Ticket_Lookup", "bad--name", "a" * 65, "bad\n"])
+def test_invalid_directory_only_suggests_renaming_it(directory):
+    document = SAMPLE.read_text(encoding="utf-8")
+    [finding] = scan_source(document, f"{directory}/SKILL.md").structural_findings
+    assert finding.code == "H1.9"
+    assert finding.suggestion == "Rename the directory to 'ticket-lookup'."
+    assert scan_source(document, "ticket-lookup/SKILL.md").structural_findings == []
+
+
+@pytest.mark.parametrize("directory", ["on", "no", "true", "null", "001", "2026-12-17", "pdf-tools"])
+def test_suggested_skill_name_round_trips_as_yaml_text(directory):
+    document = SAMPLE.read_text(encoding="utf-8")
+    path = f"{directory}/SKILL.md"
+    [finding] = scan_source(document, path).structural_findings
+    assert finding.code == "H1.9"
+    replacement = finding.suggestion.split("'")[1]
+    fixed = document.replace("name: ticket-lookup", replacement)
+    assert scan_source(fixed, path).structural_findings == []
+
+
+def test_quoted_newline_is_not_part_of_a_valid_skill_name():
+    document = SAMPLE.read_text(encoding="utf-8").replace("ticket-lookup", '"ticket-lookup\\n"')
+    [finding] = scan_source(document, "ticket-triage/SKILL.md").structural_findings
+    assert finding.code == "H1.9" and "not a valid" in finding.description

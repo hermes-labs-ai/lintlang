@@ -493,9 +493,23 @@ def _domination_is_meaningful(dominated: ToolDef, dominant: ToolDef) -> bool:
     return not (verb_a and verb_b and verb_a != verb_b)
 
 
-_SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _SKILL_DESCRIPTION_LIMIT = 1024
 _SKILL_NAME_LIMIT = 64
+
+
+def _valid_skill_name(name: str) -> bool:
+    return len(name) <= _SKILL_NAME_LIMIT and _SKILL_NAME.fullmatch(name) is not None
+
+
+def _skill_name_suggestion(name: str, directory: str) -> str:
+    if not _valid_skill_name(directory):
+        return f"Rename the directory to '{name}'."
+    # Keep YAML from resolving a proposed name as a number, date, boolean or null.
+    if directory[0].isdigit() or directory in {"yes", "no", "on", "off", "true", "false", "null"}:
+        directory = f'"{directory}"'
+    return f"Set 'name: {directory}' or rename the directory."
+
 
 # Words with which a description tells a model WHEN to load the skill, as
 # opposed to only what the skill contains.
@@ -618,7 +632,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
 
     if skill.has_name and skill.dir_name and not config.copilot_agent:
         name = skill.name
-        if not name or len(name) > _SKILL_NAME_LIMIT or not _SKILL_NAME.match(name):
+        if not _valid_skill_name(name):
             add(
                 "H1.9", Severity.MEDIUM, "name", skill.name_line,
                 f"Skill name '{name}' is not a valid Agent Skills name (1-{_SKILL_NAME_LIMIT} characters: "
@@ -641,7 +655,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 "specification and VS Code require them to match, and `gh skill publish` rejects the "
                 "mismatch. Claude Code supports a differing name, so the mismatch can be intentional "
                 "in a Claude Code-only skill.",
-                f"Set 'name: {skill.dir_name}' or rename the directory.",
+                _skill_name_suggestion(name, skill.dir_name),
                 evidence=name,
             )
     return findings
