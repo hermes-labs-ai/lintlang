@@ -155,6 +155,10 @@ incorrect tool call](https://github.com/hermes-labs-ai/lintlang/tree/main/exampl
 with LintLang and Agentest. Both tools exist, but their original descriptions
 give the agent no reason to choose one over the other.
 
+**Can you promise a customer eight mugs?** [Test two stockroom tools](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-stock)
+that count the same inventory differently. See why the named calls and a
+description scan can all pass while both descriptions are wrong.
+
 **Did a client reject every tool?** [Find the malformed input schema](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#when-one-tool-breaks-discovery)
 in a two-tool catalog. The example uses a pinned source revision for a
 check missing from 0.10.0.

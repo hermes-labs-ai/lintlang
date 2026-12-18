@@ -237,3 +237,36 @@ def test_documented_paths_run_with_outbound_network_denied(fixtures, tmp_path):
     assert payload["cli_bad"] == 1
     assert payload["cli_fixed"] == 0
     assert payload["cli_missing"] != 0
+
+
+def test_top_level_help_commands_work_in_a_users_project(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COLUMNS", "60")
+    with pytest.raises(SystemExit) as help_exit:
+        main(["--help"])
+    assert help_exit.value.code == 0
+    help_text = capsys.readouterr().out
+    assert main([]) == 0
+    assert capsys.readouterr().out == help_text
+
+    commands = [
+        line.split()[1:] for line in help_text.splitlines()
+        if line.strip().startswith("lintlang ")
+    ]
+    assert commands == [
+        ["scan", "--discover", "."],
+        ["scan", "--discover", ".", "--fail-on", "review"],
+    ]
+    assert "https://github.com/hermes-labs-ai/lintlang/blob/main/SUPPORT.md" in help_text
+
+    prompt = tmp_path / "AGENTS.md"
+    prompt.write_text("Reply in JSON and Markdown.\n", encoding="utf-8")
+    for command, expected in zip(commands, [0, 1], strict=True):
+        assert main(command) == expected
+        report = capsys.readouterr().out
+        assert "H6" in report and "REVIEW" in report
+        assert "SUPPORT.md" not in report
+
+    prompt.write_text("Reply in JSON.\n", encoding="utf-8")
+    assert main(commands[1]) == 0
+    assert "PASS" in capsys.readouterr().out

@@ -72,7 +72,17 @@ def main(argv: list[str] | None = None, *, review_sink: Callable[[str], None] | 
 def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> int:
     parser = argparse.ArgumentParser(
         prog="lintlang",
-        description="Linguistic linter for AI agent systems. H1-H7 structural analysis with PASS/REVIEW/FAIL verdicts.",
+        description="Static checks for agent instructions, prompts and tools.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "First scan from your project root (findings are advisory)\n"
+            "  lintlang scan --discover .\n\n"
+            "Exit 1 on REVIEW or FAIL (MEDIUM or higher)\n"
+            "  lintlang scan --discover . --fail-on review\n\n"
+            "PASS covers only the static checks on recognized input.\n"
+            "For missing files, unexpected findings or runtime issues, see\n"
+            "https://github.com/hermes-labs-ai/lintlang/blob/main/SUPPORT.md"
+        ),
     )
     parser.add_argument("--version", action="version", version=f"lintlang {__version__}")
 

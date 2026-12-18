@@ -1,0 +1,9 @@
+tools:
+  - name: lookup
+    description: ""
+    parameters:
+      type: object
+      properties:
+        city:
+          type: string
+      required: [city]

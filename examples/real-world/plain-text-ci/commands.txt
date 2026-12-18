@@ -1,0 +1,2 @@
+scan --discover . --format json --fail-on fail
+scan --format json --fail-on fail -- README.txt AGENTS.md

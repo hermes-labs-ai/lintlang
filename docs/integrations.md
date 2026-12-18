@@ -22,7 +22,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Super-Linter | Existing Super-Linter job | Its built-in pre-commit runner and the pinned LintLang hook | The example blocks high and critical findings. | [Super-Linter setup](../examples/super-linter/README.md) |
 | GitLab Code Quality | Merge request and default-branch CI job from a versioned component or copied job | GitLab CI/CD; committed input path | Optional `--fail-on` gate | [GitLab guide](gitlab.md) |
 | Jenkins | Build from source control or a multibranch job | Warnings Next Generation, a POSIX build agent, and uv | The example blocks medium-or-higher findings and keeps the build report. | [Jenkins pipeline](../examples/jenkins/README.md) |
-| MCP Inspector and Agentest | Before changing tool descriptions and after recording a call | Saved tool list, OTLP trace, uv and jq | Optional description and declaration checks | [Replay a tool choice](../examples/mcp-inspector/README.md) |
+| MCP Inspector and Agentest | Before changing tool descriptions and after recording a call | Saved tool list, OTLP trace, uv and jq | Optional description and declaration checks | [Replay a tool choice](../examples/mcp-inspector/README.md) · [Scan a paginated tool list](../examples/mcp-inspector/README.md#when-tools-arrive-on-separate-pages) |
 | Promptfoo | Before validating and evaluating a suite | A local JSON chat file used by Promptfoo | Optional `--fail-on` gate before provider calls | [Promptfoo example](../examples/promptfoo/README.md) |
 | Langfuse Prompt Management | Before promoting a version, or on a synced prompt commit | Bulk export or Git-synced prompt JSON and LintLang 0.10.0 | Advisory by default with an optional finding threshold | [Langfuse prompt review](../examples/langfuse/README.md) |
 | pre-commit | Commit hook or explicit run | pre-commit and a configured input path | Advisory by default; opt-in severity gate | [pre-commit setup](#pre-commit) |
@@ -52,6 +52,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Pi | Named-file scan on request | Personal or trusted project Git package and a scanner runner | The scan reports an advisory verdict. Make corrections manually. | [Pi setup](#pi) |
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
+| DAMAR workspace | Named-file audit or conflict check on request | Compact workspace skill and LintLang 0.10.0 | Advisory by default | [Compare instructions](../integrations/damar/README.md) |
 | DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5, 0.3.0-rc.2 or 0.3.0-rc.3, plus LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Qwen Code | After a successful write or edit to an eligible instruction file | Trusted project extension, local Qwen Code 0.30.0 and LintLang 0.10.0 | Advisory in the current session | [Qwen Code extension](../integrations/qwen-code/README.md) |
@@ -468,6 +469,11 @@ has its own scanner pin for named Cursor rule files. The standalone command
 above works without an editor integration or model call.
 
 ## Agent Package Manager
+
+To see missing tool and argument descriptions alongside a native audit,
+[import LintLang findings as APM notes](../examples/apm-advisory/README.md).
+The example keeps the original SARIF level in each message and stops the
+import for reported gaps or a mismatch in tool count, paths or names.
 
 Teams using Microsoft APM can share the LintLang skill across Codex and Claude
 Code. The [working manifest and lockfile](../examples/apm-team-skill/README.md)

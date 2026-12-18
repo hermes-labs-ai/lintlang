@@ -2,6 +2,11 @@ name: Feature Request
 description: Suggest a new feature or improvement
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This request will be public. Use fictional examples and leave out credentials, private prompts and personal information.
+        [Report security vulnerabilities privately](https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md).
   - type: textarea
     id: description
     attributes:
