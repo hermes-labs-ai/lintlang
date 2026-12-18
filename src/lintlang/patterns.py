@@ -162,7 +162,7 @@ _RERUN_CHECK = (
 # cannot be mistaken for a validation target.
 _RETRY_TARGET = rf"(?:{_VALIDATION_TARGET}|job|(?:export|import|build|upload|request)(?:{_WORD_GAP}job)?)"
 _UNLIMITED_RETRY = (
-    rf"\b(?:always[ \t]+)?retry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP}limit|limits?))"
+    rf"\b(?:always{_WORD_GAP})?retry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP}limit|limits?))"
     rf"(?:{_WORD_GAP}until{_WORD_GAP}(?:it|they|(?:the{_WORD_GAP})?{_RETRY_TARGET})"
     rf"{_WORD_GAP}(?:succeeds?|pass(?:es)?|works?))?"
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
@@ -750,13 +750,20 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
     # Check for dangerous unbounded patterns
     text = config.system_prompt
     scope = analyze_scope(text)
+    step_scope = scope
+    if scope.unavailable_reason == "unclosed single-quote delimiter":
+        # A later unmatched quote cannot enclose an earlier complete line.
+        # Only trust a separately balanced prefix. Keep the full text for
+        # nearby limits, examples and offsets, even across this boundary.
+        prefix = text.partition("'")[0].rpartition("\n")[0]
+        step_scope = analyze_scope(prefix)
     for pattern, message in DANGEROUS_PATTERNS:
         source = text
         if pattern == _UNLIMITED_LOOP and config.kind != "instructions":
             continue  # Other config types already report "loop until".
         direct_step = pattern in (_RERUN_CHECK, _UNLIMITED_RETRY, _UNLIMITED_LOOP)
         if direct_step:
-            if scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
+            if step_scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
                 continue
             source = _rerun_instructions(text)
         matches = list(re.finditer(pattern, source, re.IGNORECASE))
@@ -765,7 +772,7 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
                 continue
             if direct_step and not _is_rerun_step(text, match):
                 continue
-            if not _is_direct_match(scope, match.start(), match.end()):
+            if not _is_direct_match(step_scope if direct_step else scope, match.start(), match.end()):
                 continue
             if _is_bounded_verification_loop(text, match):
                 continue

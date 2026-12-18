@@ -136,6 +136,7 @@ def test_retry_success_sample():
 
 @pytest.mark.parametrize("step", [
     "Always retry forever.",
+    "Always\nretry forever until the export succeeds.",
     "Retry indefinitely until it works.",
     "- Always retry forever until the export succeeds.",
     "1. Retry without a limit until the tests pass.",
@@ -154,6 +155,7 @@ def test_retry_success_is_not_a_budget(step):
     "Retry forever until three seconds pass.",
     "Retry indefinitely until the timer expires.",
     "Do not always retry forever until it succeeds.",
+    "Do not always\nretry forever until it succeeds.",
     "A worker might always retry forever until it succeeds.",
     "## Examples\nAlways retry forever until the export succeeds.",
     "Always retry forever until the export succeeds.\nStop after three attempts.",
@@ -162,3 +164,21 @@ def test_retry_success_is_not_a_budget(step):
 ])
 def test_retry_success_exceptions(step):
     assert findings(step) == []
+
+
+def test_later_unmatched_apostrophe_does_not_hide_an_earlier_step():
+    step = "Always retry forever until the export succeeds."
+    result = findings(f"# Research\n\n{step}\n\nUse the 'pending state.")
+    finding, = result
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("document", [
+    "Use the 'pending state.\n\nRetry forever.",
+    "Retry forever.\nStop after 3 attempts in the 'pending state.",
+    "## Examples\nRetry forever.\nUse the 'pending state.",
+    '"Example:\nRetry forever.\nEnd of example."\nUse the \'pending state.',
+    "Retry forever until the\nexport succeeds. The 'pending state.",
+])
+def test_unmatched_apostrophe_preserves_scope_and_nearby_limits(document):
+    assert findings(document) == []
