@@ -272,6 +272,18 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         ),
     )
     scan_parser.add_argument(
+        "--security",
+        action="store_true",
+        help=(
+            "Opt in to instruction-file poisoning checks: S1 (an instruction to run a repository script "
+            "alongside cues that discourage reading it, showing its output, logging it or asking the user), "
+            "S2 (Claude Code hooks and status line commands that run repository or downloaded code "
+            "automatically) and S3 (invisible, bidirectional-control or Unicode tag characters). "
+            "With --discover, also selects .claude/settings.json and .claude/settings.local.json. "
+            "Static only: no referenced script is run"
+        ),
+    )
+    scan_parser.add_argument(
         "--min-severity",
         choices=["critical", "high", "medium", "low", "info"],
         default="info",
@@ -367,6 +379,12 @@ def _cmd_patterns() -> int:
     print("  Enable with 'lintlang scan --discover . --priority-claims'.")
     print("  O4: Required directive missing from eligible instruction documents")
     print("  Use --require-directive TEXT once per required rule.")
+    print()
+    print("  SECURITY CHECKS (opt-in, --security)")
+    print("  S1: Instruction to run a repository script with concealment or no-confirmation cues")
+    print("  S2: Claude Code hook or status line that runs repository or downloaded code automatically")
+    print("  S3: Invisible, bidirectional-control or Unicode tag characters")
+    print("  Enable with 'lintlang scan --discover . --security'.")
     print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")
     print()
@@ -614,7 +632,7 @@ def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | Non
                     discovery_root, additional_names=frozenset(args.also_discover),
                     skipped_symlinks=links,
                     is_excluded=is_filtered, is_excluded_dir=is_filtered.excludes_directory,
-                    onerror=traversal_errors.append,
+                    onerror=traversal_errors.append, claude_settings=args.security,
                 )
             for error in sorted(traversal_errors, key=lambda item: str(item.filename or discovery_root)):
                 failed = Path(error.filename) if error.filename else discovery_root
@@ -680,7 +698,9 @@ def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | Non
             except (OSError, UnicodeError) as error:
                 results[str(virtual)] = input_error_result(virtual, f"Failed to read standard input: {error}")
                 continue
-            result = scan_source(text, virtual, patterns=args.patterns, explicit=not args.allow_uninspected)
+            result = scan_source(
+                text, virtual, patterns=args.patterns, explicit=not args.allow_uninspected, security=args.security,
+            )
             result.structural_findings = [
                 f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev
             ]
@@ -696,6 +716,7 @@ def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | Non
                 path,
                 patterns=args.patterns,
                 exclude=args.exclude,
+                security=args.security,
             )
             for fpath, result in dir_results.items():
                 result.structural_findings = [
@@ -717,7 +738,7 @@ def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | Non
         try:
             result = scan_file(
                 path, patterns=args.patterns, explicit=not args.allow_uninspected,
-                selection_path=selection_paths.get(path),
+                selection_path=selection_paths.get(path), security=args.security,
             )
             result.structural_findings = [
                 f for f in result.structural_findings if severity_order.get(f.severity.value, 4) <= min_sev

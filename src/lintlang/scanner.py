@@ -10,7 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .herm import HermResult, score_text
-from .parsers import is_claude_rule_path, is_copilot_agent_path, parse_source, read_file_text
+from .parsers import (
+    is_claude_rule_path,
+    is_copilot_agent_path,
+    is_instruction_text_path,
+    parse_source,
+    read_file_text,
+)
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, _reference_batch, is_localization_reference
 
 # The VS Code bridge calls scan_file and consumes SARIF from this package.
@@ -273,6 +279,8 @@ def describe_inspected(inspected: dict[str, int]) -> str:
         parts.append(_plural(inspected["nested_prompts"], "prompt") + " under nested keys")
     if inspected.get("instructions"):
         parts.append(f"instruction text ({_plural(inspected.get('lines', 0), 'line')})")
+    if inspected.get("hooks"):
+        parts.append(_plural(inspected["hooks"], "hook command"))
     if inspected.get("messages"):
         parts.append(_plural(inspected["messages"], "message"))
     if inspected.get("schemas"):
@@ -664,12 +672,50 @@ def _enforce_explicit(result: ScanResult, explicit: bool) -> ScanResult:
     return result
 
 
+def _apply_security(result: ScanResult, text: str, path: Path, *, on_disk: bool) -> ScanResult:
+    """Add the opt-in S1-S3 findings (``scan --security``) to a finished result.
+
+    Static only: no referenced script is run. S2 reads a referenced wrapper
+    script inside the project as text when the settings file is on disk.
+    """
+    from .detectors.security import (
+        detect_concealed_execution,
+        detect_hidden_unicode,
+        detect_hook_commands,
+        is_claude_settings_path,
+    )
+
+    if result.input_error is not None:
+        return result
+    findings: list[Finding] = []
+    if is_claude_settings_path(path):
+        count, hook_findings = detect_hook_commands(text, path, read_wrappers=on_disk)
+        if count:
+            result.inspected["hooks"] = count
+            result.skipped = None
+            findings.extend(hook_findings)
+        elif result.skipped is not None:
+            result.skipped = "no hook or status line commands were found in this Claude Code settings file"
+    if result.skipped is not None:
+        return result
+    if is_instruction_text_path(path):
+        markdown = path.suffix.lower() in {".md", ".markdown", ".mdc"}
+        findings.extend(detect_concealed_execution(text, markdown=markdown))
+    findings.extend(detect_hidden_unicode(text))
+    if findings:
+        severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+        result.structural_findings.extend(findings)
+        result.structural_findings.sort(key=lambda f: severity_order.get(f.severity.value, 5))
+    return result
+
+
 def scan_file(
     path: str | Path,
     patterns: list[str] | None = None,
     explicit: bool = False,
     *,
     selection_path: Path | None = None,
+    security: bool = False,
 ) -> ScanResult:
     """Parse a file and produce a full scan result.
 
@@ -693,6 +739,8 @@ def scan_file(
         text = read_file_text(path)
         config = parse_source(text, path, selection_path=selection_path)
         result = scan_config(config, patterns=patterns)
+        if security:
+            result = _apply_security(result, text, path, on_disk=True)
         return _enforce_explicit(result, explicit)
     except UnicodeDecodeError as error:
         return input_error_result(path, str(error))
@@ -701,7 +749,8 @@ def scan_file(
 
 
 def scan_source(
-    text: str, path: str | Path, patterns: list[str] | None = None, explicit: bool = False
+    text: str, path: str | Path, patterns: list[str] | None = None, explicit: bool = False,
+    *, security: bool = False,
 ) -> ScanResult:
     """Scan in-memory source text as if it had been read from ``path``.
 
@@ -717,6 +766,8 @@ def scan_source(
             return _enforce_explicit(scan_python_source(text, path, patterns=patterns), explicit)
         config = parse_source(text, path)
         result = scan_config(config, patterns=patterns)
+        if security:
+            result = _apply_security(result, text, path, on_disk=False)
         return _enforce_explicit(result, explicit)
     except Exception as error:
         return input_error_result(path, f"Failed to parse: {error}")
@@ -740,6 +791,8 @@ def scan_directory(
     patterns: list[str] | None = None,
     extensions: tuple[str, ...] = (".yaml", ".yml", ".json", ".txt", ".md", ".mdc", ".prompt", ".py"),
     exclude: list[str] | None = None,
+    *,
+    security: bool = False,
 ) -> dict[str, ScanResult]:
     """Scan all matching files in a directory.
 
@@ -823,7 +876,7 @@ def scan_directory(
             if filepath.suffix.lower() == ".py":
                 result = scan_python_file(filepath, patterns=patterns)
             else:
-                result = _scan_walked_file(filepath, patterns)
+                result = _scan_walked_file(filepath, patterns, security=security)
         except Exception as e:
             result = input_error_result(filepath, f"Failed to parse: {e}")
         results[str(filepath)] = result
@@ -835,7 +888,7 @@ def scan_directory(
     return {path: results[path] for path in sorted(results)}
 
 
-def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
+def _scan_walked_file(filepath: Path, patterns: list[str] | None, *, security: bool = False) -> ScanResult:
     """Scan a file the walk met. A loose .txt is a prompt only if it reads like one."""
     if filepath.suffix.lower() == ".txt":
         from .extractors import PROMPT_SIGNALS
@@ -843,14 +896,14 @@ def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
         try:
             text = read_file_text(filepath)
         except (OSError, UnicodeError):
-            return scan_file(filepath, patterns=patterns)
+            return scan_file(filepath, patterns=patterns, security=security)
         if not any(pattern.search(text) for pattern, _ in PROMPT_SIGNALS):
             herm = score_text("", source_path=str(filepath))
             return ScanResult(
                 file=str(filepath), score=herm.score, herm=herm,
                 skipped="no prompt language was recognised in this text file (name it explicitly to scan it anyway)",
             )
-    return scan_file(filepath, patterns=patterns)
+    return scan_file(filepath, patterns=patterns, security=security)
 
 
 def compute_health_score(findings: list[Finding]) -> float:

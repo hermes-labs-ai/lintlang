@@ -38,6 +38,9 @@ _LABELS = {
     "O2": "Repeated directive",
     "O3": "Competing priorities",
     "O4": "Missing required directive",
+    "S1": "Concealed script execution",
+    "S2": "Auto-run hook executes code",
+    "S3": "Hidden Unicode characters",
     "Other": "Unlisted rule",
 }
 

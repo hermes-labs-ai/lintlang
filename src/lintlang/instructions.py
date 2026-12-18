@@ -58,6 +58,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+from .detectors.security import is_claude_settings_path
 from .parsers import (
     UnpairedSurrogateError,
     YamlIntegerLimitError,
@@ -208,8 +209,13 @@ def discover_instruction_files(
     is_excluded: Callable[[Path], bool] | None = None,
     is_excluded_dir: Callable[[Path], bool] | None = None,
     onerror: Callable[[OSError], None] | None = None,
+    claude_settings: bool = False,
 ) -> list[Path]:
     """Return every recognized instruction file under ``root``, sorted.
+
+    ``claude_settings`` (used by ``scan --security``) also selects
+    ``.claude/settings.json`` and ``.claude/settings.local.json`` so their
+    auto-run hooks are inspected. The default selection is unchanged.
 
     ``additional_names`` selects exact, case-sensitive text filenames at any
     depth for this walk only. This does not change the path-only predicate.
@@ -273,6 +279,7 @@ def discover_instruction_files(
             recognized = (
                 profiles_only or is_recognized_instruction_path(candidate)
                 or (filename in additional_names and is_instruction_text_path(candidate))
+                or (claude_settings and is_claude_settings_path(candidate))
             )
             if not recognized and candidate.name.endswith(".md"):
                 layout = Path(os.path.abspath(candidate))
