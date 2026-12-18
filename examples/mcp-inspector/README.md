@@ -48,19 +48,20 @@ python3 examples/mcp-inspector/check_statement.py
 
 | Case | First thing to check |
 | --- | --- |
-| Directory lookup | Tool choice. The agent asked for a display name. |
-| Total from billing | Tool result. Did the request ask for line items? |
+| Directory lookup | Tool choice. The call used `get_user_info` instead of `fetch_user_data`. |
+| Total from billing | Tool result. Billing returned only the total. |
 | Total in reply | Final answer. The tool supplied both charges. |
 | Swapped charges | Final answer. The total still adds up, but the amounts changed places. |
 | Itemized reply | Both charges match, even in reverse order. |
 
-The last three cases use the same tool result. The script compares exact
-charge names and amounts in cents. It prints the first mismatch for each
-case and exits 0 when the demonstration finishes.
+The last three cases use the same tool result. The script checks the tool
+name, then compares each record with the expected charges in cents. It
+prints the first stage to inspect or `match`. Exit 0 means the demo ran.
 
 For your own test, [check the tool names first](https://lintlang.ai/docs/concepts#check-tool-choice-after-a-clean-scan).
-Then check the arguments, tool result and reply to the customer locally.
-Keep private records out of issue reports.
+This exercise assumes the same member throughout and skips argument checks.
+In a real run, verify the member ID locally before comparing the tool result
+with the reply. Keep private records out of issue reports.
 
 ## When tools arrive on separate pages
 
