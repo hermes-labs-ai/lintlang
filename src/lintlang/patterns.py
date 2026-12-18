@@ -155,6 +155,17 @@ _RERUN_CHECK = (
     rf"{_WORD_GAP}until{_WORD_GAP}(?:it{_WORD_GAP}(?:passes|succeeds)|they{_WORD_GAP}(?:pass|succeed))"
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
+# A Markdown procedure can name its own endpoint. Only override that
+# exemption when the very same step explicitly removes the retry limit.
+_UNLIMITED_RETRY = (
+    rf"\bretry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP})?limit)"
+    r"\b(?=\.?[ \t]*\r?(?:\n|$))"
+)
+_UNLIMITED_LOOP = (
+    rf"\bloop{_WORD_GAP}until{_WORD_GAP}(?:the{_WORD_GAP})?[\w-]+{_WORD_GAP}(?:succeeds|passes|works)"
+    rf"\.{_WORD_GAP}there{_WORD_GAP}is{_WORD_GAP}no{_WORD_GAP}"
+    rf"(?:retry{_WORD_GAP}limit|limit{_WORD_GAP}on{_WORD_GAP}retries)\b(?=\.?[ \t]*\r?(?:\n|$))"
+)
 _RERUN_CONTEXT = re.compile(
     r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
     r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?))\b",
@@ -178,6 +189,8 @@ _RERUN_LEAD = re.compile(
 DANGEROUS_PATTERNS = [
     (r"keep\s+(?:on\s+)?trying\s+until", "Unbounded retry loop — 'keep trying until' needs an explicit limit."),
     (_RERUN_CHECK, "Unbounded validation retry — cap attempts and report the last failure."),
+    (_UNLIMITED_RETRY, "Unlimited retries — cap attempts and report the last failure."),
+    (_UNLIMITED_LOOP, "Unlimited retries — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
     (r"\bdon['’]?t\s+stop\s+until\b", "Negative termination condition — rephrase as a positive bound."),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
@@ -721,13 +734,18 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
     scope = analyze_scope(text)
     for pattern, message in DANGEROUS_PATTERNS:
         source = text
-        if pattern == _RERUN_CHECK:
+        if pattern == _UNLIMITED_LOOP and config.kind != "instructions":
+            continue  # Other config types already report "loop until".
+        direct_step = pattern in (_RERUN_CHECK, _UNLIMITED_RETRY, _UNLIMITED_LOOP)
+        if direct_step:
             if scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
                 continue
             source = _rerun_instructions(text)
         matches = list(re.finditer(pattern, source, re.IGNORECASE))
         for match in matches:
-            if pattern == _RERUN_CHECK and not _is_rerun_step(text, match):
+            if direct_step and config.initial_code_indent and text.find("\n", 0, match.start()) == -1:
+                continue
+            if direct_step and not _is_rerun_step(text, match):
                 continue
             if not _is_direct_match(scope, match.start(), match.end()):
                 continue
@@ -737,7 +755,7 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
                 continue
             if _is_bounded_or_descriptive(text, match):
                 continue
-            if config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
+            if not direct_step and config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
                 continue
             if pattern == _LOOP_OVER_THROUGH_PATTERN and not _is_unbounded_loop_traversal(text, match):
                 continue

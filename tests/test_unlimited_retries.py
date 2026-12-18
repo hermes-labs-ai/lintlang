@@ -1,0 +1,70 @@
+"""Check explicit retry instructions without treating operator choices as retries."""
+
+from pathlib import Path
+
+import pytest
+
+from lintlang.models import AgentConfig, Severity
+from lintlang.patterns import detect_h2
+from lintlang.scanner import scan_source
+
+
+def findings(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    return [f for f in result.structural_findings if f.pattern_id == "H2"]
+
+
+def test_explicit_unlimited_sample():
+    sample = Path(__file__).parents[1] / "samples" / "h2-unlimited-retries.md"
+    finding, = findings(sample.read_text())
+    assert finding.severity == Severity.CRITICAL
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("step", [
+    "Retry forever.",
+    "- Retry indefinitely.",
+    "1. Retry without a limit",
+    "Retry indefinitely.\n",
+    "Retry\r\nindefinitely.",
+    "Loop until it works.\nThere is no retry limit.",
+    "- Loop until the check passes. There is no limit on retries.",
+])
+def test_unlimited_retry(step):
+    finding, = findings(step)
+    assert finding.severity == Severity.CRITICAL
+    assert step[finding.offset:].lower().startswith(("loop", "retry"))
+    # Structured prompts already flag ordinary 'loop until' instructions.
+    assert len(detect_h2(AgentConfig(system_prompt=step))) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Loop until the operator chooses Approve or Cancel.",
+    "Loop until the status is OK or the operator chooses another option.",
+    "Loop until the export succeeds. Stop after 3 attempts.",
+    "Loop until the export succeeds. There is no limit on retries in the old version.",
+    "Loop until the export succeeds.\n\nThere is no limit on retries.",
+    "Loop until the export succeeds. There is no limit on retries. Stop after 10 seconds.",
+    "Do not retry indefinitely.",
+    "The client can retry indefinitely.",
+    "Retry indefinitely unless the timer expires.",
+    "Retry forever.\nStop after two attempts.",
+    "## Examples\nRetry forever.",
+    "> Retry indefinitely.",
+    "    Retry forever.",
+    "    Rerun tests until they pass.",
+    "\tRetry indefinitely.",
+    "\n    - Loop until it works. There is no retry limit.",
+    "# Notes\n\n    Retry forever.",
+    "`Retry forever.`",
+    "~~~\nRetry indefinitely.\n~~~",
+    "The old guide says:\nRetry forever.",
+])
+def test_ordinary_procedure_or_non_instruction(text):
+    assert findings(text) == []
+
+
+def test_initial_code_does_not_hide_a_later_step():
+    finding, = findings("    Retry forever.\n\n# Steps\nRetry indefinitely.")
+    assert finding.source_region.start_line == 4
