@@ -32,6 +32,37 @@ The original trace still contains the wrong answer. To measure whether the
 new descriptions improve tool selection, rerun the task and check what the
 agent actually returns.
 
+## Where did the itemized charges disappear?
+
+The customer asks for an itemized bill and sees “$10 total.” Did the
+billing tool return only the total, or did the reply leave out the $8 plan
+and $2 storage charge? Check what came back from the tool before rewriting
+its description.
+
+Run [the offline exercise](check_statement.py) from the repository root
+with Python 3. It uses five fictional examples and makes no tool or model calls.
+
+```sh
+python3 examples/mcp-inspector/check_statement.py
+```
+
+| Case | First thing to check |
+| --- | --- |
+| Directory lookup | Tool choice. The call used `get_user_info` instead of `fetch_user_data`. |
+| Total from billing | Tool result. Billing returned only the total. |
+| Total in reply | Final answer. The tool supplied both charges. |
+| Swapped charges | Final answer. The total still adds up, but the amounts changed places. |
+| Itemized reply | Both charges match, even in reverse order. |
+
+The last three cases use the same tool result. The script checks the tool
+name, then compares each record with the expected charges in cents. It
+prints the first stage to inspect or `match`. Exit 0 means the demo ran.
+
+For your own test, [check the tool names first](https://lintlang.ai/docs/concepts#check-tool-choice-after-a-clean-scan).
+This exercise assumes the same member throughout and skips argument checks.
+In a real run, verify the member ID locally before comparing the tool result
+with the reply. Keep private records out of issue reports.
+
 ## When tools arrive on separate pages
 
 The directory and billing tools each pass the description check in isolation.
