@@ -550,8 +550,11 @@ _STATED_BOUND = re.compile(
 _RETRY_STOP_AFTER = re.compile(
     r"\.(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?)"
     rf"stop{_WORD_GAP}after{_WORD_GAP}[1-9]\d*{_WORD_GAP}(?:attempts?|retries|tries)"
-    # A wrapped qualification ("only in test mode") makes the cap conditional.
-    r"(?:\.[ \t]*\r?$|[ \t]*\r?$(?!\n[ \t]*(?-i:only|if|when|unless|except)\b))",
+    # Reporting the failure preserves the cap. Do not accept an arbitrary
+    # continuation or fall back to a bare cap before a wrapped "and ...".
+    rf"(?:{_WORD_GAP}and{_WORD_GAP}(?:report|return){_WORD_GAP}the{_WORD_GAP}(?:error|failure)"
+    r"(?:\.[ \t]*\r?$|[ \t]*\r?$(?=\Z|\n[ \t]*\r?$))"
+    r"|\.[ \t]*\r?$|[ \t]*\r?$(?!\n[ \t]*(?:and|(?-i:only|if|when|unless|except))\b))",
     re.IGNORECASE | re.MULTILINE,
 )
 _RETRY_TIMEOUT_HEADING = re.compile(

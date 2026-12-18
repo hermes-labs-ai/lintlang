@@ -97,3 +97,37 @@ def test_inline_error_does_not_remove_a_real_limit_or_prohibition(text):
     result = scan_source(text, "AGENTS.md", explicit=True)
     assert not result.input_error
     assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+def test_reporting_the_error_preserves_the_attempt_cap():
+    result = scan_file(SAMPLE.with_name("h2-retry-report.md"), explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("cap", [
+    "Stop after 2 attempts and report the error.",
+    "Stop after 3 retries and return the failure.",
+    "Stop after 2 attempts\r\nand report the error.",
+    "Stop after 2 attempts and report\nthe error",
+])
+def test_stop_and_report_is_bounded(cap):
+    result = scan_source(f"Retry until success. {cap}", "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("cap", [
+    "Stop after 2 attempts and report the error only in test mode.",
+    "Stop after 2 attempts and report the error\nif the operator is present.",
+    "Stop after 2 attempts\nand report the error only in test mode.",
+    "Stop after 2 attempts and report the error\nONLY in test mode.",
+    "Stop after 2 attempts and return the failure\nprovided the user agrees.",
+    "Stop after 2 attempts and continue retrying.",
+    "In a different task, stop after 2 attempts and report the error.",
+    "\n## Inventory\nStop after 2 attempts and report the error.",
+])
+def test_qualified_or_unrelated_reporting_does_not_bound_retry(cap):
+    result = scan_source(f"Retry until success.\n{cap}", "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" and f.severity == Severity.CRITICAL for f in result.structural_findings)
