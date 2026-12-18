@@ -224,6 +224,29 @@ lintlang init --github --advisory --path AGENTS.md
 Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
 runs on pull requests and reports findings in its log.
 
+### Keep README.txt in the check
+
+If an agent reads instructions from `README.txt`, keep that file explicit.
+LintLang 0.10.0 leaves it out of directory scans and automatic discovery.
+The [two-file example](../examples/real-world/plain-text-ci/) shows how
+two green scans can cover different files.
+
+For one file, set `path: README.txt`. To check both files, replace
+`path` with `paths` in the scan step. This example blocks on FAIL.
+
+```yaml
+- uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+  with:
+    paths: |-
+      README.txt
+      AGENTS.md
+    fail-on: fail
+```
+
+If the workflow filters pull requests by path, include both files in
+`on.pull_request.paths` too. Edit only README.txt on a test branch and
+check that the job runs and lists both files.
+
 ## Show LintLang findings in reviewdog
 
 Save the [reviewdog example](../examples/github-reviewdog.yml) as
