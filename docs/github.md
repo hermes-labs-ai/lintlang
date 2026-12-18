@@ -231,16 +231,16 @@ LintLang 0.10.0 leaves it out of directory scans and automatic discovery.
 The [two-file example](../examples/real-world/plain-text-ci/) shows how
 two green scans can cover different files.
 
-For one file, set `path: README.txt`. To check both files, replace
-`path` with `paths` in the scan step. This example blocks on FAIL.
+For one file, set `path: README.txt`. To check both files with the
+[v0.10.0 Action](#generate-and-verify), replace `path` with `paths`
+in the scan step. Omit `fail-on` to keep the check advisory.
 
 ```yaml
-- uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
-  with:
-    paths: |-
-      README.txt
-      AGENTS.md
-    fail-on: fail
+with:
+  paths: |-
+    README.txt
+    AGENTS.md
+  fail-on: fail
 ```
 
 If the workflow filters pull requests by path, include both files in
