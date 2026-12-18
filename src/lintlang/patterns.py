@@ -157,8 +157,14 @@ _RERUN_CHECK = (
 )
 # A Markdown procedure can name its own endpoint. Only override that
 # exemption when the very same step explicitly removes the retry limit.
+# A success condition can describe the desired outcome without capping attempts.
+# Keep the subjects narrow so time limits such as "until three seconds pass"
+# cannot be mistaken for a validation target.
+_RETRY_TARGET = rf"(?:{_VALIDATION_TARGET}|job|(?:export|import|build|upload|request)(?:{_WORD_GAP}job)?)"
 _UNLIMITED_RETRY = (
-    rf"\bretry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP}limit|limits?))"
+    rf"\b(?:always[ \t]+)?retry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP}limit|limits?))"
+    rf"(?:{_WORD_GAP}until{_WORD_GAP}(?:it|they|(?:the{_WORD_GAP})?{_RETRY_TARGET})"
+    rf"{_WORD_GAP}(?:succeeds?|pass(?:es)?|works?))?"
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
 _UNLIMITED_LOOP = (
