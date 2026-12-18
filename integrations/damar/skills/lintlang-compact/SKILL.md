@@ -10,9 +10,11 @@ Use only the regular text files the user names. If none are named, ask for paths
 Skip directories, symlinks and repository discovery. Leave all files unchanged.
 For a conflict check, ask for at least two Markdown instruction files.
 
-Keep inputs and output private. The scanner can quote text from the files.
-If a command would share private content through logs, a model or a tool
-response, give the user the local command to run privately instead.
+The scanner can quote file text in JSON and diagnostics. Run it only on
+public or synthetic files cleared for the current tools and model. For
+private files or uncertain permissions, stop before opening or scanning
+anything. Give the user the fixed examples to run locally in a private
+terminal. Ask only for verdicts and rule codes if they want help.
 
 ## Choose one runner
 

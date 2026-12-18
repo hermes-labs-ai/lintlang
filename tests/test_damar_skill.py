@@ -26,7 +26,11 @@ def test_damar_comparison(tmp_path, monkeypatch, capsys):
     for name, directive in [("AGENTS.md", "Always"), ("CLAUDE.md", "Never")]:
         Path(name).write_text(f"# Instructions\n\n{directive} ask before sending email.\n", encoding="utf-8")
 
-    assert main(["scan", "--format", "json", "--orchestration", "--", "AGENTS.md", "CLAUDE.md"]) == 0
+    files = ["--", "AGENTS.md", "CLAUDE.md"]
+    assert main(["scan", "--format", "json", *files]) == 0
+    assert [row["verdict"] for row in json.loads(capsys.readouterr().out)] == ["PASS", "PASS"]
+
+    assert main(["scan", "--format", "json", "--orchestration", *files]) == 0
     rows = json.loads(capsys.readouterr().out)
     assert sorted(row["verdict"] for row in rows) == ["PASS", "REVIEW"]
     assert [f["code"] for row in rows for f in row["structural_findings"]] == ["O1"]

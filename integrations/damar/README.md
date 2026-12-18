@@ -11,7 +11,10 @@ For example, one might say “Always ask before sending email” and the other
    Leave any existing file in place until you have compared it with this one.
 2. Check that `lintlang --version` reports `lintlang 0.10.0`, or use the
    pinned `uvx` fallback in the skill. The first fetch may require a network
-   connection. A scan needs neither network access nor a model.
+   connection. A scan needs neither network access nor a model. The example
+   deliberately pins this version for reproducibility, even on systems with a
+   newer CLI. Keep the pin until both comparison commands have been checked
+   against a replacement release.
 3. Search for `lintlang-compact` with `skill_search`. Use `skill_load` with
    that exact name and check that the source is `workspace` and the last
    sentence ends with “follow the instructions.” The workspace reader takes
@@ -42,7 +45,8 @@ the finding before deciding which instruction to change.
 
 At [DAMAR ac2577f](https://github.com/wises-tech/Damar/tree/ac2577fbba7a1f4043c88be267569589c1cf786d),
 the [workspace reader](https://github.com/wises-tech/Damar/blob/ac2577fbba7a1f4043c88be267569589c1cf786d/apps/desktop/src/core-host/core-settings.cjs)
-keeps the first 4,000 UTF-16 units of the trimmed body and 200 of the description.
+reads at most 16,384 UTF-16 units before parsing. It keeps 4,000 units of
+the trimmed body and 200 of the description.
 The [catalog](https://github.com/wises-tech/Damar/blob/ac2577fbba7a1f4043c88be267569589c1cf786d/apps/desktop/src/core-host/skill-catalog.cjs)
 loads a workspace skill before a same-named built-in. The compact version
 fits both limits. The check used the catalog and the workspace parsing
