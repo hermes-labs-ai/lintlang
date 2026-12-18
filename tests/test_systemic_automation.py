@@ -21,6 +21,7 @@ RETIRED_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-sync.y
 RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.9.0.md"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
+GUIDE = REPO_ROOT / "docs/guide.md"
 SYNC_SCRIPT = REPO_ROOT / "scripts" / "sync-version-docs.py"
 
 
@@ -141,14 +142,17 @@ def test_changelog_keeps_the_encoding_guard_claim_bounded():
     assert "BOM-less UTF-16 and UTF-32 input can no longer" not in release_section
 
 
-def test_readme_ci_history_claim_stays_within_the_verified_tag_range():
+def test_guide_ci_history_claim_stays_within_the_verified_tag_range():
     readme = README.read_text(encoding="utf-8")
+    guide = GUIDE.read_text(encoding="utf-8")
 
-    assert "Every tagged release points at a commit with a passing CI run" not in readme
+    unbounded = "Every tagged release points at a commit with a passing CI run"
+    assert unbounded not in readme
+    assert unbounded not in guide
     assert (
         "Every tagged release from v0.3.1 through v0.8.2 points at a commit "
         "with a passing CI run"
-    ) in readme
+    ) in guide
 
 
 def test_repository_docs_are_already_version_synced():
@@ -409,12 +413,13 @@ def test_release_instructions_follow_matching_source_tags():
         assert sync.synchronized_release_surface(path, updated, "9.8.7") == updated
 
 
-def test_readme_sync_only_advances_the_codex_skill(tmp_path):
+def test_guide_sync_only_advances_the_codex_skill(tmp_path):
     sync = load_sync_script()
-    source = README.read_text(encoding="utf-8")
-    (tmp_path / "README.md").write_text(source, encoding="utf-8")
+    source = GUIDE.read_text(encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/guide.md").write_text(source, encoding="utf-8")
     assert sync.main(["--version", "9.8.7", "--root", str(tmp_path)]) == 0
-    updated = (tmp_path / "README.md").read_text(encoding="utf-8")
+    updated = (tmp_path / "docs/guide.md").read_text(encoding="utf-8")
     assert "lintlang --pin v9.8.7 --agent codex" in updated
     assert updated == re.sub(
         r"(gh skill install hermes-labs-ai/lintlang lintlang --pin v)[0-9.]+(?= --agent codex)",

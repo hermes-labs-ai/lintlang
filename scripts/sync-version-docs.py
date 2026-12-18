@@ -91,7 +91,7 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
     """Update a known current-version surface while preserving held pins."""
     if path in {GITLAB_COMPONENT, GITLAB_EXAMPLE} and STABLE_RELEASE.fullmatch(version) is None:
         return text
-    if path == Path("README.md"):
+    if path in {Path("README.md"), Path("docs/guide.md")}:
         # The npm Pi package and prior initializer pins have their own lifecycle.
         return re.sub(
             rf"(gh skill install hermes-labs-ai/lintlang lintlang --pin v){VERSION}",
@@ -189,6 +189,7 @@ def release_surfaces(root: Path, version: str) -> list[Path]:
         Path(f".github/releases/v{version}.md"),
         Path("CITATION.cff"),
         Path("README.md"),
+        Path("docs/guide.md"),
         Path("pyproject.toml"),
         Path("src/lintlang/__init__.py"),
     }
