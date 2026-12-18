@@ -116,12 +116,24 @@ def test_incomplete_wrapper_cannot_swallow_a_following_directive():
     assert (rule.line, rule.action, rule.positive) == (2, "send email", False)
 
 
-def test_emphasis_preserves_relative_clauses():
+@pytest.mark.parametrize("marker", ["*", "**", "_", "__"])
+@pytest.mark.parametrize("ending", [".{marker}", "{marker}.", "{marker}!", "{marker}?"])
+def test_emphasis_preserves_relative_clauses(marker, ending):
     from lintlang.orchestration import _extract_directives
 
-    lines = ["**Always send emails that are", "never reviewed.**"]
+    lines = [f"{marker}Always send emails that are", "never reviewed" + ending.format(marker=marker)]
     [rule] = _extract_directives(lines, 1, "a", "AGENTS.md")
-    assert rule.action == "send emails that are never reviewed"
+    assert (rule.line, rule.positive, rule.action) == (1, True, "send emails that are never reviewed")
+
+
+def test_wrapped_relative_clause_conflicts_only_with_its_full_opposite(tmp_path):
+    first, second = tmp_path / "AGENTS.md", tmp_path / "CLAUDE.md"
+    first.write_text("**Always send emails that are\nnever reviewed**.\n", encoding="utf-8")
+    second.write_text("Never send emails that are never reviewed.\n", encoding="utf-8")
+    [(_, finding)] = _findings(first, second)
+    assert finding.code == "O1"
+    second.write_text("Never send emails.\n", encoding="utf-8")
+    assert _findings(first, second) == []
 
 
 def test_emphasis_respects_markdown_soft_wraps_and_plain_text():

@@ -637,7 +637,8 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         # ending in "s". Require evidence on the new line as well.
         verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
         if opening := _EMPHASIS.match(parts[0]):
-            verb = verb.removesuffix(opening.group(1))
+            # Sentence punctuation may sit outside the closing Markdown marker.
+            verb = verb.rstrip(".!?").removesuffix(opening.group(1))
         verb = verb.lower().rstrip(".!?")
         if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
             # A participial suffix alone cannot distinguish "never embed"
