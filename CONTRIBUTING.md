@@ -92,6 +92,15 @@ suggestions must not become rule-wide suppressions. Keep HERM scores independent
 of structural findings. Explain limitations in the reference instead of inferring
 precision, recall, runtime safety, or provider compatibility from unit tests.
 
+## Automated review comments
+
+AI review bots may comment on pull requests. Their comments are advisory: they
+do not approve, merge, or replace maintainer review and required checks. When
+cubic is enabled for this repository, its settings live in
+[`cubic.yaml`](cubic.yaml) and take effect from the default branch. Add the
+`skip-review` label to skip its automatic review, or comment
+`@cubic-dev-ai review this PR` to request one.
+
 ## Report a bug or false positive
 
 Search [existing issues](https://github.com/hermes-labs-ai/lintlang/issues) first.

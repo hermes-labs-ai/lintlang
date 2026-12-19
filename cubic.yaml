@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+#
+# cubic AI review pilot for LintLang (public repository, free OSS fair-use pool).
+# cubic reads this file only from the default branch. It is advisory review
+# alongside existing reviewers and required checks: it never approves, merges,
+# pushes fixes or rewrites PR descriptions. Rollback: set `reviews.enabled:
+# false` here, or remove this repository from the cubic GitHub App selection.
+
+version: 1
+
+reviews:
+  enabled: true
+  sensitivity: medium
+  incremental_commits: true
+  check_drafts: false
+  architecture_diagrams: false
+  external_contributors_require_manual_review: false
+  resolve_threads_when_addressed: true
+  auto_approve_behavior: disabled
+  auto_approve: disabled
+  ultrareview: disabled
+  auto_ultrareview: disabled
+  custom_instructions: |
+    LintLang is an offline, deterministic static linter for agent configs,
+    tool definitions and prompts. Follow AGENTS.md. Prioritize: identical input
+    must give identical verdicts and findings; public output contracts (scan
+    outcomes, H1-H7/P1-P2/O1-O4 IDs, preflight states, PF001-PF005, JSON and
+    exit codes) must not drift; automatic rewrites must stay exact and fail
+    closed; default preflight output must not echo raw prompt, context or patch
+    text. Flag new network, telemetry or model calls, and unsupported
+    accuracy, performance or production-readiness claims. Files under samples/
+    contain deliberately defective fixtures.
+  ignore:
+    files:
+      - samples/**
+      - evals/corpus/**
+    pr_labels:
+      - skip-review
+      - no-ai-review
+    max_changed_lines: 3000
+
+pr_descriptions:
+  generate: false
+
+issues:
+  fix_with_cubic_buttons: false
+  pr_comment_fixes: false
+  auto_fix: "off"
