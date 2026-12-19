@@ -221,3 +221,47 @@ If the server accepts omission, remove `first_name` from `required` in a
 local copy and run the validator with that file as its last argument.
 Now all three inputs should pass. Verify the server contract before changing
 a published schema. This exercise checks the schema alone.
+
+## Will copying the defaults break a valid call?
+
+A client sends `{}` to [a fictional shipment tool](shipments.json). That
+passes validation. A second client fills in the advertised defaults before
+sending the same request. Which argument breaks it?
+
+From the repository root, run the static scan and then try the arguments.
+The first run may download the packages. The checks use local files and
+never call the tool.
+
+```sh
+uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/shipments.json
+uv run --no-project --with jsonschema==4.26.0 python examples/mcp-inspector/check_defaults.py examples/mcp-inspector/shipments.json list_shipments
+```
+
+The scan reports PASS. The separate [argument check](check_defaults.py)
+exits 1. Each default breaks the call on its own.
+
+| Arguments | Result | Reason |
+| --- | --- | --- |
+| `{}` | Valid | Both keys may be omitted. |
+| `{"include_returns":"false"}` | Invalid | The tool expects a boolean. |
+| `{"order":"descending"}` | Invalid | The choices are `oldest` and `newest`. |
+| Both defaults | Invalid | Both constraints fail. |
+
+In a local copy, change the defaults to `false` without quotes and
+`"newest"`. Point the argument check at that copy. All four cases now
+pass and it exits 0. Check the intended sort order with the tool owner
+before making such a change.
+
+To try another tool, supply a complete saved `tools/list` result, its tool
+name and, if needed, `--arguments example.json` with one valid fictional
+argument object. Use trusted files. Only omitted top-level properties with
+a direct `default` are filled. The script checks each addition separately
+and all together against the full Draft 2020-12 input schema. It prints
+property names, so review them before sharing. Exit 1 means a tested
+combination failed. Exit 2 indicates an input problem or nothing to test.
+
+A [default is an annotation](https://json-schema.org/understanding-json-schema/reference/annotations).
+The validator does not insert it. This exercise tests a client's possible
+choice. It does not establish what a particular client sends or what the
+server does. Use a self-contained schema. External references are unavailable
+and format annotations are not enforced.
