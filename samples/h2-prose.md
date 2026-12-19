@@ -15,3 +15,7 @@ Retry until success. Stop after
 ## Example wording
 
 ‘Don’t stop until the queue is empty.’
+
+## Process the backlog
+
+Do not stop until the backlog is empty.

@@ -202,13 +202,20 @@ _RERUN_LEAD = re.compile(
 )
 
 
+# Preserve horizontal Unicode spaces from copied prose, including no-break
+# spaces. A single soft wrap is fine, but don't span a paragraph break.
+_STOP_SPACE = r"[^\S\r\n\v\f\x1c-\x1e\x85\u2028\u2029]"
+_STOP_GAP = rf"(?:{_STOP_SPACE}+|{_STOP_SPACE}*(?:\r\n?|[\n\x85\u2028]){_STOP_SPACE}*)"
+_STOP_UNTIL = rf"\b(?:don['’]?t|do{_STOP_GAP}not){_STOP_GAP}stop{_STOP_GAP}until\b"
+
+
 DANGEROUS_PATTERNS = [
     (r"keep\s+(?:on\s+)?trying\s+until", "Unbounded retry loop — 'keep trying until' needs an explicit limit."),
     (_RERUN_CHECK, "Unbounded validation retry — cap attempts and report the last failure."),
     (_UNLIMITED_RETRY, "Unlimited retries — cap attempts and report the last failure."),
     (_UNLIMITED_LOOP, "Unlimited retries — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
-    (r"\bdon['’]?t\s+stop\s+until\b", "Negative termination condition — rephrase as a positive bound."),
+    (_STOP_UNTIL, "Negative termination condition — rephrase as a positive bound."),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
     (_LOOP_OVER_THROUGH_PATTERN, "Potential infinite loop — ensure a max iteration count."),
     (r"continue\s+(?:until|indefinitely)", "Unbounded continuation — add an explicit termination condition."),
