@@ -1,0 +1,3 @@
+fixture.md -text
+evidence/*.receipt.json -text
+evidence/skills.v5 binary

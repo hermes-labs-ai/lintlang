@@ -1,0 +1,10 @@
+repos:
+  - repo: https://github.com/hermes-labs-ai/lintlang
+    rev: 0db3b262dafb4cc8d8809c1594f81f15bf344451  # Reviewed source with --git-index
+    hooks:
+      - id: lintlang
+        alias: lintlang-index
+        name: Check staged instructions together
+        args: [--git-index, --orchestration, --fail-on, review]
+        pass_filenames: false
+        always_run: true

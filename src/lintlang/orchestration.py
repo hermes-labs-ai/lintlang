@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import Finding, Severity, SourceRegion
-from .parsers import parse_text, read_file_text
+from .parsers import is_instruction_text_path, parse_text, read_file_text
 
 if TYPE_CHECKING:
     from .scanner import ScanResult
@@ -115,12 +115,12 @@ def _break_start(line: str) -> int:
     return len(line) + 1
 
 
-def _opens_fence(line: str) -> str:
+def _opens_fence(line: str, *, markdown: bool = True) -> str:
     match = _FENCE.match(line)
     if match is None:
         return ""
     # Backticks in the info string make this an inline span.
-    if match.group(1).startswith("`") and "`" in line[match.end():]:
+    if markdown and match.group(1).startswith("`") and "`" in line[match.end():]:
         return ""
     return match.group(1)
 
@@ -404,6 +404,9 @@ class _Quote:
             # cannot inherit an earlier paragraph's example formatting.
             self.layout = False
             return
+        self.fence = _opens_fence(body)
+        if self.fence:
+            return
         if examples and self.last_quote < 0:
             # A layout wrapper contains live prompts but its text cannot
             # lazily extend an HTML block past the end of a list item.
@@ -423,14 +426,12 @@ class _Quote:
             return
         if not was_paragraph and _LINK_DEFINITION.match(body):
             return
-        self.fence = _opens_fence(body)
-        self.paragraph = not self.fence and not self.layout
+        self.paragraph = not self.layout
 
 
 def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, str | None]]:
     """Yield eligible physical lines. None invalidates a partially read directive."""
-    fence_char: str | None = None
-    fence_width = 0
+    fence = ""
     list_indent = 0
     containers: list[int] = []
     example_indent = 0
@@ -468,7 +469,7 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 if example_indent > list_indent:
                     example_indent = 0
                 lazy = paragraph
-                fence_char = None
+                fence = ""
                 html_end = None
                 # Inline comments follow lazy paragraph continuations.
                 # Block comments and new sibling items terminate at the outdent.
@@ -484,7 +485,7 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 # and list markers, until the block or its owner ends.
                 html_end, in_comment = _consume_prompt_html(block[list_indent:], html_end, in_comment)
                 continue
-            if fence_char is None and not in_comment:
+            if not fence and not in_comment:
                 thematic = _break_start(block)
                 while list_indent < thematic and (item := _LIST_ITEM.match(block, list_indent)):
                     if was_paragraph and not lazy and not _interrupts_paragraph(item):
@@ -519,11 +520,16 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                     html_end, in_comment = _consume_prompt_html(body, end, False)
                     continue
             line = block[list_indent:]
-        if fence_char is not None:
+        if fence:
             close = _FENCE_CLOSE.match(line)
-            if close is not None and close.group(1)[0] == fence_char and len(close.group(1)) >= fence_width:
-                fence_char = None
+            if close and close.group(1).startswith(fence):
+                fence = ""
             continue
+        # Fence metadata is literal, including any HTML comment markers.
+        if not in_comment:
+            fence = _opens_fence(line, markdown=markdown)
+            if fence:
+                continue
         had_comment = in_comment or "<!--" in line or "-->" in line
         visible, in_comment = _strip_html_comments(line, in_comment, markdown=markdown)
         if had_comment:
@@ -535,14 +541,10 @@ def _instruction_lines(lines: list[str], markdown: bool) -> Iterator[tuple[int, 
                 and (was_paragraph or bool(visible.strip()))
             )
             continue
-        fence = _FENCE.match(visible)
-        if fence is not None:
-            if markdown and not _opens_fence(visible):
-                yield index, None
-                paragraph = True
-                continue
-            fence_char = fence.group(1)[0]
-            fence_width = len(fence.group(1))
+        if markdown and _FENCE.match(visible):
+            # A backtick in the info string made this an inline span.
+            yield index, None
+            paragraph = True
             continue
         if visible.startswith(("    ", "\t")):
             paragraph = markdown and was_paragraph and bool(visible.strip())
@@ -766,36 +768,44 @@ def _extract_directives(
     return directives
 
 
+def is_instruction_document(result: ScanResult) -> bool:
+    """Whether a successful scan can contribute to the cross-file checks."""
+    path = Path(result.file)
+    return (
+        result.input_error is None and result.skipped is None
+        and bool(result.inspected.get("instructions") or result.inspected.get("system_prompt"))
+        and is_instruction_text_path(path)
+    )
+
+
 def detect_cross_file_conflicts(
     results: Mapping[str, ScanResult], *, baseline_root: Path | None = None,
-    conflicts: bool = True, repetitions: bool = False,
+    conflicts: bool = True, repetitions: bool = False, priorities: bool = False,
+    required: list[str] | None = None,
 ) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
-    """Check explicit opposites by default, with optional exact repetitions.
+    """Check explicit opposites by default and other cross-file rules on request.
 
     Read each eligible instruction document once across the selected checks.
-    Neither check infers semantic equivalence or compares within a single file.
+    No check infers semantic equivalence or compares within a single file.
     """
-    canonical: dict[str, str] = {}
+    document_paths: dict[str, str] = {}
+    claims: list[_Claim] = []
     alternatives: list[_Directive] = []
     directives: list[_Directive] = []
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
 
+    missing = dict.fromkeys(_wording(text) for text in required or ())
     for key, result in sorted(results.items()):
-        if result.input_error is not None or result.skipped is not None:
-            continue
-        if not (result.inspected.get("instructions") or result.inspected.get("system_prompt")):
+        if not is_instruction_document(result):
             continue
 
         path = Path(result.file)
-        if path.name != ".windsurfrules" and path.suffix.lower() not in {".md", ".markdown", ".mdc", ".txt", ".prompt"}:
-            continue
         try:
             resolved = path.resolve(strict=True)
             if resolved in seen_sources:
                 continue
             seen_sources.add(resolved)
-            canonical[key] = resolved.as_posix()
             text = read_file_text(path)
             offset = parse_text(text, source_file=str(path)).prompt_line_offset
             source_path = (
@@ -806,16 +816,50 @@ def detect_cross_file_conflicts(
         except (OSError, RuntimeError, ValueError) as error:
             errors.append((key, f"Could not read for cross-file analysis: {error}"))
             continue
-        directives.extend(_extract_directives(
-            text.splitlines()[offset:], offset + 1, key, source_path, alternatives=alternatives,
-        ))
+        # Every successfully read document contributes its result key in
+        # sorted order, including prose with no O1/O2 directives.
+        document_paths[key] = resolved.as_posix()
+        lines = text.splitlines()[offset:]
+        if conflicts or repetitions:
+            directives.extend(_extract_directives(
+                lines, offset + 1, key, source_path, alternatives=alternatives,
+            ))
+        if priorities or missing:
+            markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
+            for index, statement in _statements(lines, markdown):
+                normalized = " ".join(statement.split())
+                if missing:
+                    missing.pop(_wording(normalized), None)
+                if priorities:
+                    claim = _priority_claim(normalized, offset + 1 + index, key, source_path)
+                    if claim:
+                        claims.append(claim)
 
     # An ambiguous tail cannot corroborate another ambiguous tail. Require
     # an independently recognized counterpart and prefer it within a file.
     directives.extend(alternatives)
-    findings = _conflicts(directives) if conflicts else []
+    findings = _conflicts(directives, results, document_paths) if conflicts else []
     if repetitions:
-        findings.extend(_repetitions(directives, results, canonical))
+        findings.extend(_repetitions(directives, results, document_paths))
+    if priorities:
+        findings.extend(_priority_findings(claims, results, document_paths))
+    # Absence needs a complete scan. Report it once at file level without
+    # inventing a source line or claiming the first file should own the rule.
+    if missing and document_paths and not errors and all(r.input_error is None for r in results.values()):
+        anchor = next(iter(document_paths))
+        for text in missing:
+            findings.append((anchor, Finding(
+                pattern_id="O4",
+                pattern_name="Required Directive Missing",
+                severity=Severity.MEDIUM,
+                location="Inspected instruction documents",
+                description=(
+                    f'Required directive "{text}" missing from eligible inspected documents '
+                    "(.md, .markdown, .mdc, .prompt, .txt or .windsurfrules)."
+                ),
+                suggestion="Check the selected files and spelling, then add the rule where the agent will read it.",
+                evidence=text,
+            )))
     return findings, errors
 
 
@@ -825,8 +869,14 @@ def detect_cross_file_conflicts(
 _MARKER = re.compile(r"(?:[-*+]|\d+[.)])\s+")
 
 
+def _wording(normalized: str) -> str:
+    """Ignore a leading list marker in both a statement and a pasted requirement."""
+    marker = _MARKER.match(normalized)
+    return normalized[marker.end():] if marker else normalized
+
+
 @dataclass(kw_only=True)
-class _RepeatedDirective(Finding):
+class _GroupFinding(Finding):
     peers: tuple[tuple[str, int], ...]
 
     @property
@@ -834,13 +884,99 @@ class _RepeatedDirective(Finding):
         return self.peers
 
 
-def _reference(directive: _Directive) -> str:
+def _reference(directive: _Directive | _Claim) -> str:
     # A comma may be part of a filename. Keep the displayed locations
     # unambiguous because the baseline fingerprints this string as well.
     path = directive.source_path
     if not path.isprintable() or any(char in path for char in (',', '"', '\\')):
         path = json.dumps(path, ensure_ascii=False)
     return f"{path}:{directive.line}"
+
+
+# Only compare explicit self-claims. A high-priority task or a reference to a
+# different document says nothing about the priority of the current file.
+_PRIORITY = re.compile(
+    rf"{_LIST_PREFIX}this (?:file|document) "
+    r"(?:has (?:the )?highest priority|takes precedence over all other instructions)"
+    r"(?: for (?P<topic>\w[\w /-]*))?[.!]?",
+    re.IGNORECASE,
+)
+_QUALIFIER = re.compile(r"\b(?:if|unless|when|whenever|except|until|while|provided)\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class _Claim:
+    source_key: str
+    source_path: str
+    line: int
+    text: str
+    topic: str
+
+
+def _statements(lines: list[str], markdown: bool) -> Iterator[tuple[int, str]]:
+    """Keep soft-wrapped topics and qualifiers attached to their statement."""
+    parts: list[str] = []
+    start = 0
+    for index, body in _instruction_lines(lines, markdown):
+        if parts and (
+            not markdown or index != start + len(parts)
+            or _MARKER.match(lines[index].lstrip())
+            or lines[index - 1].endswith("  ")
+            # A colon can introduce a condition or an example on the next line.
+            or (not parts[-1].endswith(":") and _ends_instruction(parts[-1], body or lines[index].strip()))
+        ):
+            yield start, " ".join(parts)
+            parts.clear()
+        if body is None:
+            parts.clear()
+        else:
+            if not parts:
+                start = index
+            parts.append(body)
+    if parts:
+        yield start, " ".join(parts)
+
+
+def _priority_claim(normalized: str, line: int, source_key: str, source_path: str) -> _Claim | None:
+    if normalized.endswith((" .", " !")):
+        normalized = normalized[:-2] + normalized[-1]
+    match = _PRIORITY.fullmatch(normalized)
+    if match is None or _QUALIFIER.search(match["topic"] or ""):
+        return None
+    return _Claim(source_key, source_path, line, normalized, match["topic"] or "")
+
+
+def _priority_findings(
+    claims: list[_Claim], results: Mapping[str, ScanResult], canonical: Mapping[str, str],
+) -> list[tuple[str, Finding]]:
+    groups: dict[str, dict[str, _Claim]] = {}
+    for claim in claims:
+        groups.setdefault(claim.topic, {}).setdefault(canonical[claim.source_key], claim)
+
+    findings: list[tuple[str, Finding]] = []
+    for topic, sources in sorted(groups.items()):
+        if len(sources) < 2:
+            continue
+        first, *peers = (sources[path] for path in sorted(sources))
+        scope = f"for {topic!r}" if topic else "without naming a topic"
+        findings.append((
+            first.source_key,
+            _GroupFinding(
+                pattern_id="O3",
+                pattern_name="Competing Priority Claims",
+                severity=Severity.MEDIUM,
+                location=", ".join(_reference(d) for d in (first, *peers)),
+                description=f"{len(sources)} files each claim highest priority {scope}.",
+                suggestion=(
+                    "Check which files the host loads together. If the claims apply together, "
+                    "specify which file controls this scope."
+                ),
+                evidence=" | ".join(d.text for d in (first, *peers)),
+                source_region=SourceRegion(first.line, first.line),
+                peers=tuple((Path(results[d.source_key].file).as_posix(), d.line) for d in peers),
+            ),
+        ))
+    return findings
 
 
 def _repetitions(
@@ -862,7 +998,7 @@ def _repetitions(
         first, *peers = (sources[path] for path in sorted(sources))
         findings.append((
             first.source_key,
-            _RepeatedDirective(
+            _GroupFinding(
                 pattern_id="O2",
                 pattern_name="Repeated Directive",
                 severity=Severity.INFO,
@@ -880,7 +1016,20 @@ def _repetitions(
     return findings
 
 
-def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
+@dataclass(kw_only=True)
+class _Conflict(Finding):
+    # The native O1 location already includes both lines. CI needs the actual
+    # input key, even when the baseline uses repository-relative display paths.
+    peer: tuple[str, int]
+
+    @property
+    def ci_locations(self) -> tuple[tuple[str, int], ...]:
+        return (self.peer,)
+
+
+def _conflicts(
+    directives: list[_Directive], results: Mapping[str, ScanResult], canonical: Mapping[str, str],
+) -> list[tuple[str, Finding]]:
     grouped: dict[str, dict[bool, list[_Directive]]] = {}
     seen_directives: set[tuple[str, str, bool]] = set()
     for directive in directives:
@@ -901,14 +1050,17 @@ def _conflicts(directives: list[_Directive]) -> list[tuple[str, Finding]]:
             for prohibition in primary_negative if affirmative.alternative else negative:
                 if affirmative.source_path == prohibition.source_path:
                     continue
+                # Mixed absolute and relative arguments or symlinks must not
+                # swap the primary artifact and change the GitLab fingerprint.
                 first, second = sorted(
                     (affirmative, prohibition),
-                    key=lambda item: (item.source_path, item.line),
+                    key=lambda item: canonical[item.source_key],
                 )
                 findings.append(
                     (
                         first.source_key,
-                        Finding(
+                        _Conflict(
+                            peer=(Path(results[second.source_key].file).as_posix(), second.line),
                             pattern_id="O1",
                             pattern_name="Cross-file Instruction Conflict",
                             severity=Severity.MEDIUM,

@@ -1,0 +1,27 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "list_shipments",
+        "description": "Return a page of recent shipments for a warehouse, sorted by dispatch time.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "include_returns": {
+              "description": "Include parcels returned to this warehouse.",
+              "type": "boolean",
+              "default": "false"
+            },
+            "order": {
+              "description": "Sort by dispatch time.",
+              "type": "string",
+              "enum": ["oldest", "newest"],
+              "default": "descending"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}

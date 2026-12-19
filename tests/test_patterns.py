@@ -1932,6 +1932,20 @@ class TestH6:
         )
         assert mixed[0].severity == Severity.MEDIUM
 
+    def test_filename_cleanup_preserves_real_format_instructions(self):
+        for stem in ("JSON", "résumé", "報告", "output_v2"):
+            prompt = f"Respond in {stem}.Md. Use Markdown for the summary. Output format: XML."
+            findings = detect_h6(AgentConfig(system_prompt=prompt))
+            assert [f.description for f in findings if "multiple output formats" in f.description] == [
+                "System prompt references multiple output formats (Markdown, XML) "
+                "— model may produce hybrid output."
+            ]
+
+    def test_unbroken_skill_text_before_format_instructions(self):
+        prompt = "界" * 49_900 + "\nRespond in JSON. Use Markdown for the summary."
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert any("multiple output formats (JSON, Markdown)" in f.description for f in findings)
+
     def test_coordinated_output_format_instruction_still_flags(self):
         """POSITIVE CONTROL: one instruction naming both formats keeps its identity."""
         findings = detect_h6(AgentConfig(system_prompt="Respond in JSON and Markdown."))

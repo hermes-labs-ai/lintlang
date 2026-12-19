@@ -56,11 +56,24 @@ python -m build
 - repository scan outcomes: `ERROR`, `SKIPPED`, `PASS`, `REVIEW`, or `FAIL`
 - `SKIPPED` means LintLang inspected no content in that file. Check the reported reason. If all matched files are skipped, the scan returns `ERROR` by default.
 - structural findings by pattern `H1` through `H7`, plus Python pipeline findings `P1` and `P2`
+- Use `coverage ROOT --harness codex --cwd DIR` or `--harness claude-code` for static project guide estimates. `--require GUIDE MARKER` checks one source line. REVIEW is advisory. Keep this separate from scan verdicts.
+- With `scan --git-index`, run discovery on the full Git index from the repository root. Compare staged instructions with unchanged tracked files using `--orchestration`. Ignore unstaged edits and untracked files. See [the pre-commit recipe](docs/integrations.md#review-the-complete-git-index).
+- With `scan --discover ROOT`, repeat `--also-discover NAME` to add exact, case-sensitive text filenames at any depth. Existing filters still apply. An unmatched name is optional. Pass a required file explicitly.
+- `scan --independent-roots DIR [DIR ...]` discovers each workspace separately, including `--also-discover` names. Keep O1–O4 local to each root, use one report and fail on any input error. Roots cannot overlap.
 - `--orchestration` reports direct opposites across files as `O1` (MEDIUM)
-- `--repeated-directives` reports the same directive in three or more distinct files as one `O2` (INFO). Check which files each agent reads before consolidating copies. Both flags work independently or together.
+- `--repeated-directives` reports the same directive in three or more distinct files as one `O2` (INFO). Check which files each agent reads before consolidating copies.
+- `--priority-claims` reports competing explicit highest-priority claims by two or more files for the same topic or with no topic (`O3`, MEDIUM). Verify which files load together.
+- `--require-directive TEXT` checks inspected .md, .markdown, .mdc, .prompt, .txt and .windsurfrules files. It excludes skipped files and YAML/JSON configs. Repeat for each rule. O4 (MEDIUM) reports each distinct missing rule once on the first sorted eligible path. No eligible document or an input error gives ERROR and exit 1 without O4. Stdin and `--fix` give exit 2. The four cross-file flags work independently or together.
+- The source Action appends a counts-only review to the Actions job summary for terminal scans with findings. Set `job-summary: "false"` to suppress it. SARIF scans omit it.
+- The source Action accepts one of `path`, `paths` or `workspace-roots`. Only `workspace-roots` runs independent discovery, with optional `also-discover` filenames. Use one directory or filename per line.
+- The source Action maps `orchestration`, `repeated-directives`, `priority-claims` and `required-directives` to O1 through O4. Use one required rule per line. Keep the switches off and the list empty by default. See [GitHub usage](docs/github.md) for which inputs a pin supports.
+- `init --github --stdout` prints only proposed YAML. `--check` compares the selected workflow without printing YAML and returns 1 on drift or absence. Both modes validate the same inputs and write nothing. Choose at most one of `--stdout`, `--check` and `--force`.
+- `init --github` accepts repeated `--path` inputs with the released Action. The opt-in `--cross-file-preview` requires explicit paths and enables O1–O3 with optional repeated `--require-directive` for O4. Both previews use `fail-on: review` unless `--advisory` selects a read-only workflow without a threshold or SARIF upload.
+- `init --github --independent-roots` requires `--cross-file-preview` and distinct non-overlapping directory paths. It uses the same Action pin as the pooled cross-file preview. Generated advisory previews explicitly disable the terminal job summary. Only this mode accepts repeated `--also-discover` filenames. Invalid combinations fail before writing.
 - In Markdown, O1 and O2 compare instructions across prose soft wraps and point to the first line. Keep separate directives and block boundaries intact.
+- `--format review` writes Markdown verdict and rule counts, including the number of PASS inputs with low HERM confidence when nonzero, without source text or paths to stdout. Keep diagnostic stderr separate. `--no-suggestions` omits the public example.
 - JSON output for CI via `--format json`
-- conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`; `--dry-run` previews and `--backup` saves the original bytes
+- conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`. Without a period, require a blank line or EOF next. Skip underlined Markdown headings. `--dry-run` previews and `--backup` saves the original bytes
 - preflight states: `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, or `ERROR`
 - preflight evidence uses exact code-point spans and stable `PF001`-`PF005` IDs
 - scan reports explain the HERM confidence coverage proxies separately from the structural verdict

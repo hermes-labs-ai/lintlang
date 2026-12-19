@@ -107,6 +107,12 @@ def parse_file(path: str | Path) -> AgentConfig:
     return parse_source(read_file_text(path), path)
 
 
+def is_instruction_text_path(path: Path) -> bool:
+    """Paths that select the text parser independently of repository layout."""
+    suffix = path.suffix.lower()
+    return suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name == ".windsurfrules"
+
+
 def parse_source(text: str, path: str | Path, *, selection_path: Path | None = None) -> AgentConfig:
     """Parse in-memory source text as if it had been read from ``path``.
 
@@ -124,9 +130,7 @@ def parse_source(text: str, path: str | Path, *, selection_path: Path | None = N
     elif suffix == ".json":
         return parse_json(text, source_file=str(path))
     elif (
-        suffix in _MARKDOWN_SUFFIXES
-        or suffix in (".txt", ".prompt")
-        or path.name == ".windsurfrules"
+        is_instruction_text_path(path)
         or (path.name == ".md" and is_claude_rule_path(selection_path or path))
     ):
         return parse_text(text, source_file=str(path), selection_path=selection_path)
@@ -429,6 +433,14 @@ def parse_json(text: str, source_file: str = "") -> AgentConfig:
     return _normalize(data, source_file, source_map=_source_map(marked_text, data))
 
 
+# A leading thematic break is valid in a body-only skill. Require a
+# recognizable first field before treating an unmatched fence as a header.
+_SKILL_HEADER_START = re.compile(
+    r"\A(?:\ufeff)?---[ \t]*\r?\n(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*"
+    r"""[ \t]*(?P<quote>['"]?)(?:name|description|license|compatibility|metadata|allowed-tools|"""
+    r"disable-model-invocation|version)(?P=quote)[ \t]*:(?=[ \t\r\n]|\Z)"
+)
+_EMPTY_SKILL_HEADER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n---[ \t]*(?:\r?\n|\Z)")
 _FRONT_MATTER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _PROJECT_MARKDOWN_FRONT_MATTER = re.compile(
     r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
@@ -557,8 +569,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     Markdown instruction documents (AGENTS.md, CLAUDE.md, a SKILL.md body) are
     distinct from Markdown that explicitly presents itself as a chat prompt.
     Chat-prompt shape checks apply only when the content supplies that evidence.
-    A closed YAML front matter block in SKILL.md must parse successfully
-    and have unique keys in each authored mapping.
+    SKILL.md headers must close and contain a YAML mapping with unique keys
+    in each authored mapping. A leading Markdown divider alone is allowed.
 
     YAML front matter carrying ``name`` / ``description`` on a selection
     definition path is the selection-time metadata of a skill or sub-agent. It is read as such and kept out of the
@@ -568,6 +580,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     layout = path if selection_path is None else selection_path
     claude_rule = is_claude_rule_path(layout)
     copilot_agent = is_copilot_agent_path(layout)
+    # A host-specific rule or agent can also have the basename SKILL.md.
+    skill_document = path.name == "SKILL.md" and not (claude_rule or copilot_agent)
     suffix = path.suffix.lower()
     body = text
     skill = None
@@ -577,7 +591,13 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     project_cursor_rule = False
     offset = 0
 
+    # The general matcher expects a line between fences. Do not let it read
+    # past an empty skill header into a later Markdown section.
+    if skill_document and _EMPTY_SKILL_HEADER.match(text):
+        raise ValueError("SKILL.md front matter must be a YAML mapping")
     match = (_PROJECT_MARKDOWN_FRONT_MATTER if claude_rule or copilot_agent else _FRONT_MATTER).match(text)
+    if skill_document and match is None and _SKILL_HEADER_START.match(text):
+        raise ValueError("Unclosed YAML front matter in SKILL.md at line 1, column 1")
     if copilot_agent and match is None and re.match(r"\A(?:\ufeff)?---[ \t]*(?:\r?\n|\Z)", text):
         raise ValueError("Unclosed YAML front matter in the Copilot agent profile at line 1, column 1")
     if match and claude_rule:
@@ -587,14 +607,14 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     elif match:
         if copilot_agent:
             loader = _CopilotAgentFrontMatterLoader
-        elif path.name == "SKILL.md":
+        elif skill_document:
             loader = _SkillFrontMatterLoader
         else:
             loader = _BoundedSafeLoader
         try:
             meta = yaml.load(match.group(1), Loader=loader)  # noqa: S506 - SafeLoader subclass
         except yaml.YAMLError as error:
-            if path.name == "SKILL.md" or copilot_agent:
+            if skill_document or copilot_agent:
                 subject = "the Copilot agent profile" if copilot_agent else "SKILL.md"
                 message = f"Invalid YAML front matter in {subject}"
                 mark = getattr(error, "problem_mark", None)
@@ -605,6 +625,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
             meta = None
         if copilot_agent and meta is not None and not isinstance(meta, dict):
             raise ValueError("Copilot agent profile front matter must be a YAML mapping")
+        if skill_document and not isinstance(meta, dict):
+            raise ValueError("SKILL.md front matter must be a YAML mapping")
         if isinstance(meta, dict) or (copilot_agent and meta is None):
             offset = text[: match.end()].count("\n")
             body = text[match.end() :]
@@ -634,9 +656,11 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 # selection prose, without project-rule H1 checks.
                 if project_cursor_rule or "description" in meta:
                     rule = _skill_meta(meta, match.group(1), source_file)
-            elif _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta):
+            elif skill_document or (
+                _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta)
+            ):
                 skill = _skill_meta(meta, match.group(1), source_file)
-                manual_skill_invocation = path.name == "SKILL.md" and _manual_skill(meta, match.group(1))
+                manual_skill_invocation = skill_document and _manual_skill(meta, match.group(1))
 
     if copilot_agent and skill is None:
         skill = _skill_meta({}, "", source_file)
@@ -665,6 +689,9 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
         skill=skill,
         prompt_line_offset=offset,
     )
+    if kind == "instructions" and suffix in _MARKDOWN_SUFFIXES:
+        indent = body[:leading].rsplit("\n", 1)[-1]
+        config.initial_code_indent = len(indent.expandtabs(4)) >= 4
     config.rule_description = rule
     config.rule_always_applies = rule_always_applies
     config.manual_skill_invocation = manual_skill_invocation

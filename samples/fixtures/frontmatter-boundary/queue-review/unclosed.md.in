@@ -1,0 +1,7 @@
+---
+name: queue-review
+description: Use when reviewing queue assignments.
+
+# Queue review
+
+Compare the requested and recorded queues. Report differences.

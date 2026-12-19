@@ -4,16 +4,45 @@ LintLang adds a bounded `pre_verify` check for changed agent instructions and co
 
 ## Install
 
-Run these commands in a terminal. See [how Hermes Agent enables plugins](https://hermesagent.com/docs/user-guide/features/plugins#plugins-are-opt-in-with-a-few-exceptions).
+For a direct install from this repository, run these commands in a terminal. See [how Hermes Agent enables plugins](https://hermesagent.com/docs/user-guide/features/plugins#plugins-are-opt-in-with-a-few-exceptions).
 
 ```bash
 hermes plugins install hermes-labs-ai/lintlang/integrations/hermes-agent --enable
 hermes plugins list
 ```
 
-The plugin requests LintLang 0.9.1 from PyPI. When Hermes asks whether to prepare that dependency, review the request and answer `y` if you approve.
+The plugin requests LintLang 0.10.0 from PyPI. When Hermes asks whether to prepare that dependency, review the request and answer `y` if you approve.
 
 Check the `lintlang` row in `hermes plugins list`. In a noninteractive shell, Hermes Agent 1.0.3 can report `Installed` and leave the plugin disabled. If the row says `not enabled`, run `hermes plugins enable lintlang` in a terminal and check the list again. Start a fresh Hermes session once the plugin is enabled.
+
+The short command `hermes plugins install lintlang` uses the [Hermes Agent catalog](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/lintlang.yaml), which pins its own revision. Check that entry before comparing results. The [0.9.1 catalog build](https://github.com/hermes-labs-ai/lintlang/blob/0eb8715d936c1a2f0888e80fa7d233b110ee4c89/integrations/hermes-agent/plugin.yaml) does not check descriptions inside MCP output schemas. Use one install route per profile.
+
+## Try an output description
+
+In a disposable project, use this fictional `tools-list.json` as a changed file in a coding turn.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "tools": [{
+      "name": "train_departure",
+      "description": "Return the listed departure time for one train number and date.",
+      "inputSchema": {"type": "object"},
+      "outputSchema": {"type": "object", "description": "Retry until successful."}
+    }]
+  }
+}
+```
+
+With the repository plugin, the first verification requests one correction for H2, an unbounded retry. Change the output description to `Retry once, then stop.` and compare the results locally.
+
+```bash
+uvx --from lintlang==0.10.0 lintlang scan tools-list.json --fail-on fail
+```
+
+The original returns FAIL (exit 1) and the edit returns PASS (exit 0). The check reads the saved definition without calling the train service.
 
 ## Checks and local access
 
@@ -30,8 +59,7 @@ The hook and scan make no model or network calls. They request no credentials, s
 To reproduce a finding outside Hermes with [uv](https://docs.astral.sh/uv/), run the same scanner version on the reported file. Replace `path/to/AGENTS.md` with its path.
 
 ```bash
-uvx --from lintlang==0.9.1 lintlang scan path/to/AGENTS.md --fail-on fail
+uvx --from lintlang==0.10.0 lintlang scan path/to/AGENTS.md --fail-on fail
 ```
-
 
 A clean scan reports the result of the static checks that ran.

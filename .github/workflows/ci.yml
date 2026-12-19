@@ -40,6 +40,10 @@ jobs:
         if: matrix.python-version == '3.12'
         run: pre-commit try-repo . lintlang --files AGENTS.md --verbose
 
+      - name: Check the pinned Git index hook in a disposable repository
+        if: matrix.python-version == '3.12'
+        run: python -I -S examples/pre-commit-index/check.py
+
       - name: Self-scan samples
         run: lintlang scan samples/clean_config.yaml --format json
 
@@ -177,8 +181,143 @@ jobs:
           assert {"O1"} == {result["ruleId"] for result in report["runs"][0]["results"]}
           PY
 
+      - name: Check repeated directives, priority claims and required wording together
+        id: instruction-checks
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: |
+            samples/fixtures/repeated-directives
+            samples/fixtures/priority-claims
+            samples/fixtures/required-directives
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: |
+            Always escalate billing disputes to support.
+            Never email customers without approval.
+          fail-on: review
+          sarif-file: lintlang-instructions.sarif
+
+      - name: Verify the missing rule and the two other findings
+        env:
+          ACTION_OUTCOME: ${{ steps.instruction-checks.outcome }}
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("lintlang-instructions.sarif").read_text(encoding="utf-8"))
+          results = report["runs"][0]["results"]
+          assert sorted((r["ruleId"], r["level"]) for r in results) == [
+              ("O2", "note"), ("O3", "warning"), ("O4", "warning"),
+          ]
+          missing = next(r for r in results if r["ruleId"] == "O4")
+          assert "Never email customers without approval." in missing["message"]["text"]
+          assert "region" not in missing["locations"][0]["physicalLocation"]
+          PY
+
+      - name: Check independent workspaces for missing rules
+        id: workspace-scan
+        continue-on-error: true
+        uses: ./
+        with:
+          workspace-roots: |
+            samples/fixtures/independent-roots/parcels
+            samples/fixtures/independent-roots/letters
+          also-discover: |
+            SOUL.md
+            TOOLS.md
+          orchestration: "true"
+          required-directives: Always report delivery errors to support.
+          fail-on: review
+          sarif-file: lintlang-workspaces.sarif
+
+      - name: Check the pinned workspace Action from the guide
+        id: pinned-workspaces
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
+        with:
+          workspace-roots: |-
+            samples/fixtures/independent-roots/parcels
+            samples/fixtures/independent-roots/letters
+          also-discover: |-
+            SOUL.md
+            TOOLS.md
+          orchestration: "true"
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: Always report delivery errors to support.
+          fail-on: review
+          sarif-file: lintlang.sarif
+
+      - name: Verify only the letters workspace lacks the rule
+        env:
+          ACTION_OUTCOME: ${{ steps.workspace-scan.outcome }}
+          PINNED_OUTCOME: ${{ steps.pinned-workspaces.outcome }}
+        run: |
+          test "$PINNED_OUTCOME" = failure
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          for report in ("lintlang-workspaces.sarif", "lintlang.sarif"):
+              run, = json.loads(Path(report).read_text(encoding="utf-8"))["runs"]
+              assert run["invocations"][0]["executionSuccessful"] is True
+              missing, = run["results"]
+              assert missing["ruleId"] == "O4"
+              location, = missing["locations"]
+              target = location["physicalLocation"]
+              assert target["artifactLocation"]["uri"] == "samples/fixtures/independent-roots/letters/SOUL.md"
+              assert "region" not in target
+          PY
+
+      - name: Stage the three instruction files from the guide
+        run: |
+          mkdir instructions
+          shared='- Always redact customer names from summaries.'
+          priority='- This file has highest priority for sending email.'
+          printf '%s\n' "$shared" "$priority" '- Always ask before sending email.' > instructions/AGENTS.md
+          printf '%s\n' "$shared" "$priority" '- Never ask before sending email.' > instructions/CLAUDE.md
+          printf '%s\n' "$shared" '- Always escalate billing disputes to support.' > instructions/TOOLS.md
+
+      - name: Run the pinned cross-file preview as a consumer
+        id: pinned-preview
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
+        with:
+          paths: |
+            instructions/AGENTS.md
+            instructions/CLAUDE.md
+            instructions/TOOLS.md
+          orchestration: "true"
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: |
+            Always escalate billing disputes to support.
+            Never email customers without approval.
+          fail-on: review
+          sarif-file: lintlang-preview.sarif
+
+      - name: Verify the pinned preview ran all four checks
+        env:
+          ACTION_OUTCOME: ${{ steps.pinned-preview.outcome }}
+        run: |
+          test "$ACTION_OUTCOME" = failure
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("lintlang-preview.sarif").read_text(encoding="utf-8"))
+          results = report["runs"][0]["results"]
+          assert sorted(result["ruleId"] for result in results) == ["O1", "O2", "O3", "O4"]
+          missing = next(result for result in results if result["ruleId"] == "O4")
+          assert "Never email customers without approval." in missing["message"]["text"]
+          PY
+
       - name: Released Action writes clean SARIF
-        uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
           path: samples/clean_config.yaml
           sarif-file: lintlang-clean.sarif
@@ -186,26 +325,28 @@ jobs:
       - name: Released Action writes failing SARIF
         id: released-failing-scan
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@6aace2a175483757c64d7aa2105346d1cc34b857 # v0.7.1
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
         with:
           path: samples/bad_tool_descriptions.yaml
+          fail-on: fail
           sarif-file: lintlang-bad.sarif
 
       - name: Assert released Action version, findings, and exit code
         env:
           BAD_ACTION_OUTCOME: ${{ steps.released-failing-scan.outcome }}
+          EXPECTED_LINTLANG_VERSION: "0.10.0"
         run: |
           test "$BAD_ACTION_OUTCOME" = failure
           python - <<'PY'
           import json
-          from importlib.metadata import version
+          import os
           from pathlib import Path
 
           clean = json.loads(Path("lintlang-clean.sarif").read_text())
           bad = json.loads(Path("lintlang-bad.sarif").read_text())
           assert clean["version"] == bad["version"] == "2.1.0"
           for report in (clean, bad):
-              assert report["runs"][0]["tool"]["driver"]["semanticVersion"] == version("lintlang")
+              assert report["runs"][0]["tool"]["driver"]["semanticVersion"] == os.environ["EXPECTED_LINTLANG_VERSION"]
           assert not clean["runs"][0]["results"]
           assert {"H1.1", "H3"} <= {result["ruleId"] for result in bad["runs"][0]["results"]}
           PY

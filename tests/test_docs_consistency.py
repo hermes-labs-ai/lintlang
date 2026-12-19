@@ -176,20 +176,19 @@ def test_reference_api_example_executes_with_real_findings(tmp_path, monkeypatch
     assert "ERROR" in capsys.readouterr().out
 
 
-def test_readme_demo_image_text_matches_the_scanner(capsys):
-    """assets/lintlang-first-scan.png quotes these lines; keep them real output."""
+def test_guide_demo_output_matches_the_scanner(capsys, tmp_path):
     from lintlang.cli import main
 
-    demo = REPO_ROOT / "samples/fixtures/readme-demo"
-    main(["scan", "--orchestration", str(demo / "AGENTS.md"), str(demo / "CLAUDE.md")])
+    guide = _text("docs/guide.md")
+    files = []
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        content = guide.split(f"**{name}**\n\n```markdown\n", 1)[1].split("\n```", 1)[0]
+        instruction = tmp_path / name
+        instruction.write_text(content + "\n", encoding="utf-8")
+        files.append(str(instruction))
+
+    main(["scan", "--orchestration", *files])
     output = capsys.readouterr().out
-    for quoted in (
-        "FAIL — 1 CRITICAL, 1 MEDIUM",
-        "AGENTS.md:6  system_prompt",
-        "Unbounded retry — add max_retries or a fallback.",
-        'Evidence: "- If the deploy fails, retry until it works."',
-        "→ Add an explicit bound: max iterations, timeout, or fallback behavior.",
-        'Evidence: "- Always run tests before committing. | - Never run tests before committing."',
-        "→ Review both instructions and reconcile them, or state the conditions that make each one apply.",
-    ):
-        assert quoted in output
+    excerpt = guide.split("Look for these lines in the report:\n\n```text\n", 1)[1].split("\n```", 1)[0]
+    for line in excerpt.splitlines():
+        assert line in output

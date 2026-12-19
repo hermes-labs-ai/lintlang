@@ -1,12 +1,35 @@
 # Check the instruction file Codex actually uses
 
-[Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md) checks each directory from the project root to its working directory. A nonempty `AGENTS.override.md` takes precedence over `AGENTS.md` in the same directory. Your project can also configure fallback filenames. Start a new Codex session after changing a file it loads.
+[Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md) checks each directory from the project root to its working directory. In CLI 0.178.0 even an empty `AGENTS.override.md` takes precedence over `AGENTS.md` in the same directory. Your project can also configure fallback filenames. Start a new Codex session after changing a file it loads.
 
 ## When Codex misses the end of AGENTS.md
 
 In a replay of [Next.js at 72f55c3](https://github.com/vercel/next.js/tree/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack), LintLang 0.10.0 reported `PASS` for [the Turbopack guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/turbopack/AGENTS.md?plain=1#L22). [The root guide](https://github.com/vercel/next.js/blob/72f55c3df6c410c0410349876ff5bd31dd9cf521/AGENTS.md) returned `REVIEW`, mostly for README references unrelated to the cutoff. Our copy contained only the two guides, so a full checkout may differ.
 
 Starting Codex in `turbopack/` put only **1,805 of the nested guide’s 6,303 bytes** in the initial request. A scan checks the files you supply. Codex shares its default 32 KiB project instruction budget across directories.
+
+### Check a required line from source
+
+Install the source checkout with `pip install -e .`. Run this small example from the checkout root.
+
+```sh
+lintlang coverage samples/fixtures/startup --harness codex --cwd docs --max-bytes 66 --require docs/AGENTS.md 'Never edit published versions directly.'
+lintlang coverage samples/fixtures/startup --harness codex --cwd docs --require docs/AGENTS.md 'Never edit published versions directly.'
+```
+
+The root uses 40 bytes. The first command leaves 26 for the nested guide. Even though the beginning of the warning fits, the rest of line 2 falls outside the budget. The second command uses the default 32 KiB and reports the complete line. Both commands exit 0. In a real project, move the warning earlier or move long examples out of the startup path and rerun with the original limit.
+
+Start a separate check for each launch directory. Choose a unique marker including the important words and any negation. Use a public marker because command lines can be logged. For a project with a Claude-only guide in `services/`, compare the following configurations.
+
+```sh
+lintlang coverage . --cwd services --harness codex --require services/CLAUDE.md 'Register tools in app.py.'
+lintlang coverage . --cwd services --harness codex --fallback CLAUDE.md --require services/CLAUDE.md 'Register tools in app.py.'
+lintlang coverage . --cwd services --harness claude-code --warn-bytes 32768 --require services/CLAUDE.md 'Register tools in app.py.'
+```
+
+A fallback changes selection only where neither Codex filename wins. A team warning threshold never clips the Claude Code estimate. See the [profile limits](../llms-full.txt#startup-guide-coverage-from-source) before interpreting a difference.
+
+Check the text separately. `lintlang scan AGENTS.md --patterns H4` can flag dangling links such as a deleted decision index under an existing directory. Use `scan --require-directive` for a missing prose rule across whole documents. Neither check says whether that rule fits at startup. During review, use the trusted base's checker and expectations against the proposed files as data. Never start a harness in an untrusted checkout to confirm a prediction.
 
 ### Check your working directory
 
@@ -17,7 +40,7 @@ wc -c AGENTS.md turbopack/AGENTS.md
 uvx --isolated lintlang==0.10.0 scan --orchestration AGENTS.md turbopack/AGENTS.md
 ```
 
-The first command counts bytes. The second uses [uv](https://docs.astral.sh/uv/) to run LintLang, including its check for direct contradictions. It may download the package. LintLang does not calculate the startup cutoff.
+The first command counts bytes. The second uses [uv](https://docs.astral.sh/uv/) to run LintLang, including its check for direct contradictions. It may download the package. That release does not calculate the startup cutoff.
 
 Here the [default limit](https://learn.chatgpt.com/docs/agent-configuration/agents-md) leaves `32,768 − 30,963 = 1,805` bytes after the root file. To see the last lines inside that budget locally, run:
 

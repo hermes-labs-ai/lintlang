@@ -1,0 +1,70 @@
+name: Test instruction advisory
+
+on:
+  pull_request:
+    paths: &inputs
+      - .github/workflows/instruction-advisory.yml
+      - .github/workflows/test-instruction-advisory.yml
+      - examples/github-instruction-advisory.yml
+      - samples/fixtures/priority-claims/**
+      - samples/fixtures/repeated-directives/**
+      - samples/fixtures/required-directives/**
+      - samples/fixtures/wrapped-directives/**
+  push:
+    branches: [main]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    uses: ./.github/workflows/instruction-advisory.yml
+    with:
+      paths: |
+        samples/fixtures/wrapped-directives/first.md
+        samples/fixtures/wrapped-directives/second.md
+        samples/fixtures/repeated-directives/handoff.md
+        samples/fixtures/repeated-directives/intake.md
+        samples/fixtures/repeated-directives/review.md
+        samples/fixtures/priority-claims/first.md
+        samples/fixtures/priority-claims/second.md
+        samples/fixtures/required-directives/SOUL.md
+      # The only occurrence is in a fenced example.
+      required-directives: Always escalate billing disputes to support.
+  covered:
+    uses: ./.github/workflows/instruction-advisory.yml
+    with:
+      paths: |
+        samples/fixtures/required-directives/SOUL.md
+        samples/fixtures/required-directives/TOOLS.md
+      # SOUL.md contains a fenced example of the first rule, followed by
+      # the live second rule. TOOLS.md supplies the live first rule.
+      required-directives: |
+        Always escalate billing disputes to support.
+        Use plain language when replying to customers.
+  pinned:
+    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@17e1305937f6150f401274f45138f95af804c946
+    with:
+      paths: |
+        samples/fixtures/wrapped-directives/first.md
+        samples/fixtures/wrapped-directives/second.md
+  check-outputs:
+    needs: [review, covered, pinned]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify advisory counts for local and pinned workflows
+        env:
+          PINNED_TOTAL: ${{ needs.pinned.outputs.findings }}
+          PINNED_MISSING: ${{ needs.pinned.outputs.missing }}
+          TOTAL: ${{ needs.review.outputs.findings }}
+          MISSING: ${{ needs.review.outputs.missing }}
+          COVERED_TOTAL: ${{ needs.covered.outputs.findings }}
+          COVERED_MISSING: ${{ needs.covered.outputs.missing }}
+        run: |
+          test "$TOTAL" = 4
+          test "$MISSING" = 1
+          test "$COVERED_TOTAL" = 0
+          test "$COVERED_MISSING" = 0
+          test "$PINNED_TOTAL" = 1
+          test "$PINNED_MISSING" = 0

@@ -38,11 +38,16 @@ def test_browser_pair_changes_only_the_retry_instruction():
     root = SCRIPT.parent
     cases = json.loads((root / "cases.json").read_text(encoding="utf-8"))
     guide = (root / "README.md").read_text(encoding="utf-8")
-    preview = "https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/"
+    index = (root.parents[2] / "llms.txt").read_text(encoding="utf-8")
+    preview = (
+        "https://lintlang.ai/playground?mode=skill#github="
+        "hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/"
+    )
     examples = []
     for variant, key in (("unbounded", "hazard-unbounded-retry"), ("bounded", "clean-bounded-retry")):
         relative = f"fixtures/{variant}/retry-example/SKILL.md"
         assert preview + relative in guide
+        assert preview + relative in index
         lines = (root / relative).read_text(encoding="utf-8").splitlines()
         assert lines.pop(11) == cases[key]
         examples.append(lines)

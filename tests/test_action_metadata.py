@@ -39,11 +39,18 @@ def _action_env(tmp_path: Path, source: Path | str, baseline: Path | None = None
         "PYTHONPATH": str(REPO_ROOT / "src"),
         "LINTLANG_PATH": str(source),
         "LINTLANG_PATHS": "",
+        "LINTLANG_WORKSPACE_ROOTS": "",
+        "LINTLANG_ALSO_DISCOVER": "",
         "LINTLANG_EXCLUDE": "",
         "LINTLANG_MIN_SEVERITY": "",
         "LINTLANG_SARIF_FILE": str(tmp_path / "report.sarif"),
+        "LINTLANG_JOB_SUMMARY": "true",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "job-summary.md"),
         "LINTLANG_FAIL_ON": "fail",
         "LINTLANG_ORCHESTRATION": "false",
+        "LINTLANG_REPEATED_DIRECTIVES": "false",
+        "LINTLANG_PRIORITY_CLAIMS": "false",
+        "LINTLANG_REQUIRED_DIRECTIVES": "",
         "LINTLANG_BASELINE": str(baseline) if baseline is not None else "",
         **extra,
     }
@@ -84,16 +91,23 @@ def test_marketplace_metadata_and_inputs_are_minimal():
     assert ACTION.get("outputs") is None
 
     inputs = ACTION["inputs"]
-    assert set(inputs) == {"path", "paths", "exclude", "min-severity", "fail-on", "orchestration", "baseline", "python-version", "sarif-file"}
-    for name in ("path", "paths", "exclude", "min-severity"):
+    assert set(inputs) == {
+        "path", "paths", "workspace-roots", "also-discover", "exclude", "min-severity", "fail-on",
+        "orchestration", "repeated-directives",
+        "priority-claims", "required-directives", "baseline", "python-version", "sarif-file", "job-summary",
+    }
+    for name in ("path", "paths", "workspace-roots", "also-discover", "exclude", "min-severity", "required-directives"):
         assert inputs[name]["required"] is False
         assert inputs[name]["default"] == ""
     assert inputs["fail-on"]["default"] == ""
-    assert inputs["orchestration"]["required"] is False
-    assert inputs["orchestration"]["default"] == "false"
+    for name in ("orchestration", "repeated-directives", "priority-claims"):
+        assert inputs[name]["required"] is False
+        assert inputs[name]["default"] == "false"
     assert inputs["baseline"]["required"] is False
     assert inputs["baseline"]["default"] == ""
     assert inputs["python-version"]["default"] == "3.12"
+    assert inputs["job-summary"]["required"] is False
+    assert inputs["job-summary"]["default"] == "true"
     assert inputs["sarif-file"]["required"] is False
     assert inputs["sarif-file"]["default"] == ""
 
@@ -120,12 +134,18 @@ def test_selected_action_ref_is_installed_and_inputs_are_not_shell_interpolated(
         "LINTLANG_PYTHON": "${{ steps.install.outputs.python }}",
         "LINTLANG_PATH": "${{ inputs.path }}",
         "LINTLANG_PATHS": "${{ inputs.paths }}",
+        "LINTLANG_WORKSPACE_ROOTS": "${{ inputs.workspace-roots }}",
+        "LINTLANG_ALSO_DISCOVER": "${{ inputs.also-discover }}",
         "LINTLANG_EXCLUDE": "${{ inputs.exclude }}",
         "LINTLANG_MIN_SEVERITY": "${{ inputs.min-severity }}",
         "LINTLANG_FAIL_ON": "${{ inputs.fail-on }}",
         "LINTLANG_ORCHESTRATION": "${{ inputs.orchestration }}",
+        "LINTLANG_REPEATED_DIRECTIVES": "${{ inputs.repeated-directives }}",
+        "LINTLANG_PRIORITY_CLAIMS": "${{ inputs.priority-claims }}",
+        "LINTLANG_REQUIRED_DIRECTIVES": "${{ inputs.required-directives }}",
         "LINTLANG_BASELINE": "${{ inputs.baseline }}",
         "LINTLANG_SARIF_FILE": "${{ inputs.sarif-file }}",
+        "LINTLANG_JOB_SUMMARY": "${{ inputs.job-summary }}",
     }
     assert '"$LINTLANG_PYTHON" -I -X utf8 -' in scan["run"]
     assert "from lintlang.cli import main" in scan["run"]
@@ -507,15 +527,151 @@ def test_action_scans_all_paths_and_applies_min_severity(tmp_path, output_format
 
 
 @pytest.mark.parametrize("output_format", ["terminal", "sarif"])
-@pytest.mark.parametrize(("source", "paths"), [("agents", "agents\n"), ("", "")], ids=["both", "neither"])
-def test_action_requires_exactly_one_of_path_and_paths(tmp_path, output_format, source, paths):
+@pytest.mark.parametrize(("source", "paths", "roots"), [
+    ("", "", ""), ("agents", "agents\n", ""), ("agents", "", "team"), ("", "agents", "team"),
+    ("agents", "agents", "team"),
+])
+def test_action_requires_exactly_one_input_mode(tmp_path, output_format, source, paths, roots):
     _write_root(tmp_path, "agents")
+    _write_root(tmp_path, "team")
+    env = _multi_env(tmp_path, paths, source, LINTLANG_WORKSPACE_ROOTS=roots)
+    report = tmp_path / "report.sarif"
+    report.write_bytes(b"prior report")
 
-    completed = _run_action(output_format, tmp_path, _multi_env(tmp_path, paths, source))
+    completed = _run_action(output_format, tmp_path, env)
 
     assert completed.returncode != 0
     assert "path" in completed.stderr.lower()
-    assert not (tmp_path / "report.sarif").exists()
+    assert report.read_bytes() == b"prior report"
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(("fail_on", "status"), [("", 0), ("review", 1)])
+def test_action_keeps_workspace_requirements_and_opposites_local(tmp_path, output_format, fail_on, status):
+    base = "samples/fixtures/independent-roots"
+    roots = f"{base}/letters\r\n  \r\n{base}/parcels\r\n"
+    env = _multi_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS=roots, LINTLANG_ALSO_DISCOVER="SOUL.md\r\n\r\nTOOLS.md\r\n",
+        LINTLANG_ORCHESTRATION="true", LINTLANG_REQUIRED_DIRECTIVES="Always report delivery errors to support.",
+        LINTLANG_FAIL_ON=fail_on,
+    )
+    independent = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert independent.returncode == status, independent.stdout + independent.stderr
+    if output_format == "terminal":
+        detail = independent.stdout.partition("SUMMARY")[0].replace("\\", "/")
+        assert detail.count("O4:") == 1 and "O1:" not in detail
+        assert "letters/SOUL.md" in detail and "parcels/" not in detail
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        [finding] = report["runs"][0]["results"]
+        assert finding["ruleId"] == "O4"
+        [location] = finding["locations"]
+        assert location["physicalLocation"] == {"artifactLocation": {"uri": f"{base}/letters/SOUL.md"}}
+
+    env.update(LINTLANG_PATHS=roots, LINTLANG_WORKSPACE_ROOTS="", LINTLANG_ALSO_DISCOVER="")
+    pooled = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert pooled.returncode == status, pooled.stdout + pooled.stderr
+    assert _o1_count(output_format, tmp_path, pooled) == 1
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_workspace_roots_and_extra_names_are_literal(tmp_path, output_format):
+    for root in ("--help", "team rules"):
+        (tmp_path / root).mkdir()
+        (tmp_path / root / "--review.md").write_text("Always verify the output.\n", encoding="utf-8")
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="--help\nteam rules", LINTLANG_ALSO_DISCOVER="--review.md",
+        LINTLANG_REQUIRED_DIRECTIVES="Always verify the output.", LINTLANG_FAIL_ON="review",
+    )
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    if output_format == "terminal":
+        assert completed.stdout.count("--review.md") >= 2
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert report["runs"][0]["invocations"][0]["executionSuccessful"]
+        assert not report["runs"][0]["results"]
+
+
+@pytest.mark.parametrize(("source", "paths", "roots", "names"), [
+    ("agents", "", "", "TOOLS.md"), ("", "agents", "", "TOOLS.md"),
+    ("agents", "", " \r\n\t", ""), ("", "", " \r\n\t", ""), ("", "", "agents", " \r\n\t"),
+    ("", "", "agents", "TOOLS.md\n*.md"), ("", "", "agents\nagents/sub", ""),
+])
+def test_action_invalid_workspace_options_preserve_prior_sarif(tmp_path, source, paths, roots, names):
+    _write_pair(tmp_path / "agents")
+    _write_pair(tmp_path / "agents/sub")
+    env = _multi_env(tmp_path, paths, source, LINTLANG_WORKSPACE_ROOTS=roots, LINTLANG_ALSO_DISCOVER=names)
+    report = tmp_path / "report.sarif"
+    report.write_bytes(b"prior report")
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode != 0
+    assert report.read_bytes() == b"prior report"
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", "SOUL.md", ".lintlangignore"])
+def test_action_workspace_report_cannot_replace_discovery_inputs(tmp_path, name):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    (root / "SOUL.md").write_text("Use plain language.\n", encoding="utf-8")
+    (root / ".lintlangignore").write_text("vendor/**\n", encoding="utf-8")
+    target = root / name
+    original = target.read_bytes()
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_ALSO_DISCOVER="SOUL.md",
+        LINTLANG_SARIF_FILE=str(target),
+    )
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode != 0
+    assert target.read_bytes() == original
+
+
+def test_workspace_report_rejects_an_input_alias_but_can_refresh_a_report(tmp_path):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    source = root / "AGENTS.md"
+    report = root / "review.sarif"
+    report.hardlink_to(source)
+    env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_SARIF_FILE=str(report))
+    rejected = _run_action("sarif", tmp_path, env)
+    assert rejected.returncode != 0 and "must differ" in rejected.stderr
+    assert report.samefile(source)
+    report.unlink()
+    report.write_text("previous report", encoding="utf-8")
+    assert _run_action("sarif", tmp_path, env).returncode == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["runs"][0]["invocations"][0]["executionSuccessful"]
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", "SOUL.txt", "agent.yaml", ".lintlangignore"])
+def test_workspace_report_rejects_case_aliases(tmp_path, name):
+    root = tmp_path / "agents"
+    _write_pair(root)
+    (root / "SOUL.txt").write_text("Use plain language.\n", encoding="utf-8")
+    (root / "agent.yaml").write_text("system_prompt: Use plain language.\n", encoding="utf-8")
+    (root / ".lintlangignore").write_text("vendor/**\n", encoding="utf-8")
+    source = root / name
+    original = source.read_bytes()
+    alias = tmp_path / "AGENTS" / name.swapcase()
+    if not alias.exists() or not source.samefile(alias):
+        pytest.skip("case-sensitive filesystem")
+    env = _action_env(
+        tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents", LINTLANG_ALSO_DISCOVER="SOUL.txt",
+        LINTLANG_SARIF_FILE=str(alias),
+    )
+    completed = _run_action("sarif", tmp_path, env)
+    assert source.read_bytes() == original
+    assert completed.returncode != 0 and "must differ" in completed.stderr
+
+
+def test_action_missing_workspace_publishes_a_failed_scan_in_advisory_mode(tmp_path):
+    _write_pair(tmp_path / "agents")
+    env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents\nmissing", LINTLANG_FAIL_ON="")
+    report = tmp_path / "report.sarif"
+    report.write_bytes(b"prior report")
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode == 1
+    [run] = json.loads(report.read_text(encoding="utf-8"))["runs"]
+    assert run["invocations"][0]["executionSuccessful"] is False
 
 
 @pytest.mark.parametrize("output_format", ["terminal", "sarif"])
@@ -749,22 +905,235 @@ def test_action_orchestration_scanner_error_fails_the_step(tmp_path, output_form
     assert not (tmp_path / "report.sarif").exists()
 
 
-def test_github_guide_orchestration_example_blocks_a_cross_file_contradiction(tmp_path):
+def test_github_guide_preview_matches_the_hosted_consumer_step(tmp_path):
     guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
     section = guide.split("### Check instructions across files", 1)[1]
     (step,) = yaml.safe_load(re.search(r"```yaml\n(.*?)\n```", section, flags=re.DOTALL).group(1))
-    assert step["uses"] == "hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe"
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["action-smoke"]["steps"]
+    preview = next(s for s in steps if s.get("id") == "pinned-preview")
+    assert step["uses"] == preview["uses"] == "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
+    assert step["with"] == preview["with"]
     assert set(step["with"]) <= set(ACTION["inputs"])
     assert "not in any released tag" in section
-    _write_pair(tmp_path)
-    env = _multi_env(
-        tmp_path,
-        step["with"]["paths"],
-        LINTLANG_ORCHESTRATION=step["with"]["orchestration"],
-        LINTLANG_FAIL_ON=step["with"]["fail-on"],
+
+    # The hosted smoke runs the actual pin. Here isolate O1 and O4 with
+    # the same inputs and confirm a corrected set clears the review gate.
+    rules = tmp_path / "instructions"
+    _write_pair(rules)
+    tools = rules / "TOOLS.md"
+    tools.write_text(step["with"]["required-directives"], encoding="utf-8")
+    env = _multi_env(tmp_path, step["with"]["paths"])
+    for name, value in step["with"].items():
+        env["LINTLANG_" + name.upper().replace("-", "_")] = value
+
+    def check(expected):
+        completed = _run_action("sarif", tmp_path, env)
+        assert completed.returncode == int(bool(expected)), completed.stdout + completed.stderr
+        report = json.loads((tmp_path / step["with"]["sarif-file"]).read_text(encoding="utf-8"))
+        assert [r["ruleId"] for r in report["runs"][0]["results"]] == expected
+
+    check(["O1"])
+    _write_pair(rules, second="Always check the ticket number.")
+    check([])
+    tools.write_text("Always escalate billing disputes to support.\n", encoding="utf-8")
+    check(["O4"])
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(("name", "value"), [
+    ("repeated-directives", ""), ("repeated-directives", "True"), ("repeated-directives", "true "),
+    ("priority-claims", ""), ("priority-claims", "yes"), ("priority-claims", "true\n"),
+    ("required-directives", "  \r\n\t\n"),
+])
+def test_action_rejects_invalid_directive_inputs_before_scanning(tmp_path, output_format, name, value):
+    env = _action_env(tmp_path, "missing.md")
+    env["LINTLANG_" + name.upper().replace("-", "_")] = value
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 1
+    assert name in completed.stderr
+    assert not completed.stdout
+    assert not (tmp_path / "report.sarif").exists()
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+@pytest.mark.parametrize(
+    ("enabled", "severity", "fail_on", "expected", "status"),
+    [
+        ("", "", "review", [], 0),
+        ("O2", "", "review", ["O2"], 0),
+        ("O3", "", "review", ["O3"], 1),
+        ("O1 O2 O3 O4", "", "", ["O1", "O2", "O3", "O4"], 0),
+        ("O1 O2 O3 O4", "medium", "review", ["O1", "O3", "O4"], 1),
+        ("O1 O2 O3 O4", "high", "review", [], 0),
+    ],
+)
+def test_action_cross_file_checks_compose_and_respect_gates(
+    tmp_path, output_format, enabled, severity, fail_on, expected, status,
+):
+    root = tmp_path / "team rules"
+    _write_pair(root)
+    repeated = "- Always verify the output.\n"
+    for path in root.glob("*.md"):
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(repeated + "- This file has highest priority.\n")
+    (root / "GEMINI.md").write_text(repeated, encoding="utf-8")
+    env = _action_env(tmp_path, "team rules", LINTLANG_MIN_SEVERITY=severity, LINTLANG_FAIL_ON=fail_on)
+    for code, name in [("O1", "ORCHESTRATION"), ("O2", "REPEATED_DIRECTIVES"), ("O3", "PRIORITY_CLAIMS")]:
+        if code in enabled:
+            env[f"LINTLANG_{name}"] = "true"
+    if "O4" in enabled:
+        env["LINTLANG_REQUIRED_DIRECTIVES"] = "Always escalate billing disputes to support."
+
+    completed = _run_action(output_format, tmp_path, env)
+
+    assert completed.returncode == status, completed.stdout + completed.stderr
+    if output_format == "terminal":
+        codes = re.findall(r"\b(O[1-4]):", completed.stdout)
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        codes = [result["ruleId"] for result in report["runs"][0]["results"]]
+    assert sorted(codes) == expected
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_missing_requirement_alone_blocks_review_until_covered(tmp_path, output_format):
+    folder = "samples/fixtures/required-directives"
+    env = _action_env(
+        tmp_path, f"{folder}/SOUL.md", LINTLANG_REQUIRED_DIRECTIVES="Always escalate billing disputes to support.",
+        LINTLANG_FAIL_ON="review",
     )
+    missing = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert missing.returncode == 1, missing.stdout + missing.stderr
+    if output_format == "terminal":
+        assert "O4:" in missing.stdout
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert [result["ruleId"] for result in report["runs"][0]["results"]] == ["O4"]
+    env["LINTLANG_PATH"] = folder
+    covered = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
+    assert covered.returncode == 0, covered.stdout + covered.stderr
 
-    completed = _run_action("terminal", tmp_path, env)
 
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_required_directives_are_literal_lines_across_paths(tmp_path, output_format):
+    names = ("--help.md", "team rules.md")
+    _write_pair(tmp_path, names=names)
+    literal = "--priority-claims"
+    missing = "Always use the billing queue."
+    lines = f"Always ask before sending email.\r\n  \r\n{literal}\r\n{missing}\n{literal}\n"
+    env = _multi_env(tmp_path, "\n".join(names), LINTLANG_REQUIRED_DIRECTIVES=lines)
+    completed = _run_action(output_format, tmp_path, env)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    if output_format == "terminal":
+        assert "O4:" in completed.stdout
+        assert literal in completed.stdout and missing in completed.stdout
+    else:
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        items = report["runs"][0]["results"]
+        assert [item["ruleId"] for item in items] == ["O4", "O4"]
+        assert all(any(text in item["message"]["text"] for item in items) for text in (literal, missing))
+        assert all("region" not in item["locations"][0]["physicalLocation"] for item in items)
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "sarif"])
+def test_action_required_directives_reject_no_eligible_documents_even_in_advisory_mode(tmp_path, output_format):
+    config = _write_root(tmp_path, "configs")
+    env = _action_env(tmp_path, config, LINTLANG_REQUIRED_DIRECTIVES="Always verify the output.", LINTLANG_FAIL_ON="")
+    completed = _run_action(output_format, tmp_path, env)
     assert completed.returncode == 1, completed.stdout + completed.stderr
-    assert "O1" in completed.stdout
+    if output_format == "sarif":
+        report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
+        assert report["runs"][0]["invocations"][0]["executionSuccessful"] is False
+        assert not report["runs"][0]["results"]
+    else:
+        assert "O4:" not in completed.stdout
+
+
+def test_source_action_guide_uses_the_hosted_instruction_smoke_inputs():
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
+    section = guide.split("### Check for missing rules", 1)[1]
+    example, = yaml.safe_load(section.split("```yaml", 1)[1].split("```", 1)[0])
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["action-smoke"]["steps"]
+    smoke = next(step for step in steps if step.get("id") == "instruction-checks")
+    assert example["uses"] == smoke["uses"] == "./"
+    assert example["with"] == smoke["with"]
+    assert set(example["with"]) <= set(ACTION["inputs"])
+
+
+@pytest.mark.parametrize(("threshold", "status"), [("", 0), ("fail", 1)])
+def test_terminal_review_is_optional_and_does_not_change_the_gate(tmp_path, threshold, status):
+    source = tmp_path / "PRIVATE.yaml"
+    source.write_text("system_prompt: Keep trying until it works. PRIVATE", encoding="utf-8")
+    env = _action_env(tmp_path, source, LINTLANG_FAIL_ON=threshold)
+    summary = Path(env["GITHUB_STEP_SUMMARY"])
+    summary.write_text("Previous step\n", encoding="utf-8")
+    disabled = _run_action("terminal", tmp_path, {**env, "LINTLANG_JOB_SUMMARY": "false"})
+    assert summary.read_text(encoding="utf-8") == "Previous step\n"
+    enabled = _run_action("terminal", tmp_path, env)
+    assert enabled.returncode == disabled.returncode == status
+    assert enabled.stdout == disabled.stdout and enabled.stderr == disabled.stderr
+    assert "PRIVATE" in enabled.stdout
+    note = summary.read_text(encoding="utf-8")
+    assert note.startswith("Previous step\n### LintLang")
+    assert "**FAIL** 1" in note and "H2 · Missing constraints | critical | 1" in note
+    assert note.count("https://") == 1 and "https://lintlang.ai/playground?example=rule-h2#workbench" in note
+    assert "PRIVATE" not in note and "Keep trying" not in note
+    assert "rule family" in note
+
+
+def test_no_duplicate_summary_or_unmatched_findings(tmp_path):
+    source = tmp_path / "input.yaml"
+    source.write_text("system_prompt: Respond in JSON and Markdown.", encoding="utf-8")
+    env = _action_env(tmp_path, source)
+    summary = Path(env["GITHUB_STEP_SUMMARY"])
+    assert _run_action("sarif", tmp_path, env).returncode == 0
+    assert json.loads(Path(env["LINTLANG_SARIF_FILE"]).read_text(encoding="utf-8"))["runs"][0]["results"]
+    assert _run_action("terminal", tmp_path, {**env, "LINTLANG_MIN_SEVERITY": "critical"}).returncode == 0
+    baseline = tmp_path / "review.json"
+    _create_baseline(source, baseline, tmp_path)
+    assert _run_action("terminal", tmp_path, _action_env(tmp_path, source, baseline)).returncode == 0
+    assert not summary.exists()
+
+
+def test_summary_write_failure_keeps_verdict_and_bad_setting_stops(tmp_path):
+    source = tmp_path / "PRIVATE.yaml"
+    source.write_text("system_prompt: Keep trying until it works.", encoding="utf-8")
+    env = _action_env(tmp_path, source, GITHUB_STEP_SUMMARY=str(tmp_path))
+    failed = _run_action("terminal", tmp_path, env)
+    assert failed.returncode == 1 and "Could not append" in failed.stderr and "FAIL" in failed.stdout
+    missing = _run_action("terminal", tmp_path, {**env, "GITHUB_STEP_SUMMARY": "", "LINTLANG_FAIL_ON": ""})
+    assert missing.returncode == 0 and "Could not append" not in missing.stderr
+    invalid = _run_action("terminal", tmp_path, {**env, "LINTLANG_JOB_SUMMARY": "no"})
+    assert invalid.returncode != 0 and "job-summary" in invalid.stderr and not invalid.stdout
+
+
+def test_review_workflow_is_scoped_and_replays_the_guide(tmp_path):
+    workflow = (REPO_ROOT / "examples/github-review-summary.yml").read_text(encoding="utf-8")
+    config = yaml.safe_load(workflow)
+    assert config["permissions"] == {"contents": "read"}
+    checkout, review = config["jobs"]["review"]["steps"]
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
+    assert checkout["with"] == {"persist-credentials": False}
+    assert review["uses"] == "hermes-labs-ai/lintlang@c82cef0ef51c9d889b7cb72f00ecdc4635a4f0d7"
+    assert review["with"] == {"path": "AGENTS.md"}
+    # PyYAML parses an unquoted on key as True.
+    assert config[True] == {"pull_request": {"paths": [".github/workflows/lintlang-review.yml", "AGENTS.md"]}}
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8").split("## Read the Action summary")[1]
+    section = guide.split("\n## ", 1)[0]
+    assert "(../examples/github-review-summary.yml)" in section
+    assert review["uses"].split("@")[1] in section
+    source = tmp_path / review["with"]["path"]
+    summary = tmp_path / "job-summary.md"
+    for instruction in ("Retry until success.", "Retry at most twice, then report the error."):
+        source.write_text("# Instructions\n\n" + instruction + "\n", encoding="utf-8")
+        env = _action_env(tmp_path, source, LINTLANG_FAIL_ON=ACTION["inputs"]["fail-on"]["default"])
+        assert _run_action("terminal", tmp_path, env).returncode == 0
+        if instruction == "Retry until success.":
+            note = summary.read_text(encoding="utf-8")
+            assert "| H2 · Missing constraints | critical | 1 |" in note
+            assert "https://lintlang.ai/playground?example=rule-h2#workbench" in note
+            summary.unlink()
+        else:
+            assert not summary.exists()

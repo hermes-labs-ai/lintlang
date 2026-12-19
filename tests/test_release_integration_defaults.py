@@ -9,10 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
-# The one unreleased pin users may copy: the orchestration preview in docs/github.md.
-# Remove it once a release ships the input.
-ORCHESTRATION_PREVIEW_PIN = (
-    "uses: hermes-labs-ai/lintlang@bedf642bb4efefb2a9ed1f3aa1c39fa0185085fe # unreleased main preview"
+# The pooled and independent recipes use the same unreleased scanner.
+CROSS_FILE_PREVIEW_PIN = (
+    "uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview"
 )
 FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
@@ -31,10 +30,12 @@ def test_release_integration_defaults_do_not_regress():
     assert f"LINTLANG_EXPECTED_VERSION:-{FEATURE_PACKAGE_VERSION}" in feature_test
 
 
-def test_every_copyable_action_pin_matches_the_maintained_release():
+def test_released_action_pins_match_the_maintained_release():
     expected = f"uses: hermes-labs-ai/lintlang@{ACTION_SHA} # v0.10.0"
+    preview_counts = {".github/workflows/ci.yml": 2, "docs/github.md": 2}
     for path, count in {
         "src/lintlang/github_init.py": 2,
+        ".github/workflows/ci.yml": 2,
         ".github/workflows/lintlang.yml": 1,
         ".github/workflows/lintlang-advisory.yml": 1,
         ".github/workflows/skill-advisory.yml": 1,
@@ -50,9 +51,8 @@ def test_every_copyable_action_pin_matches_the_maintained_release():
             for line in lines
             if "uses: hermes-labs-ai/lintlang@" in line
         ]
-        if path == "docs/github.md":
-            pins.remove(ORCHESTRATION_PREVIEW_PIN)
-        assert pins == [expected] * count, path
+        assert pins.count(CROSS_FILE_PREVIEW_PIN) == preview_counts.get(path, 0), path
+        assert [pin for pin in pins if pin != CROSS_FILE_PREVIEW_PIN] == [expected] * count, path
 
 
 def test_codespaces_configuration_uses_the_published_feature_example():
