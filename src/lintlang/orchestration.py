@@ -20,6 +20,7 @@ _LIST_PREFIX = r"(?:[-*+]\s+|\d+[.)]\s+)?"
 _SUBJECT = r"(?:you\s+)?"
 _POSITIVE = r"(?:always|must|should|shall|do)"
 _NEGATIVE = r"(?:(?:must|should|shall|do)\s+not|mustn['’]t|shouldn['’]t|don['’]t|never)"
+_EMPHASIS = re.compile(rf"^{_LIST_PREFIX}(\*\*?|__?)(?=(?:you|{_NEGATIVE}|{_POSITIVE})(?:\s|$))", re.IGNORECASE)
 _LEAD = rf"{_LIST_PREFIX}{_SUBJECT}(?:{_NEGATIVE}|{_POSITIVE})"
 _DIRECTIVE_START = re.compile(rf"^{_LEAD}(?:\s|$)", re.IGNORECASE)
 _INCOMPLETE = re.compile(rf"(?:{_LIST_PREFIX}you|{_LEAD})", re.IGNORECASE)
@@ -635,6 +636,8 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
         # A bare verb normally opens an imperative, even after a subject
         # ending in "s". Require evidence on the new line as well.
         verb = lead[1] if len(lead) > 1 else following.strip().partition(" ")[0]
+        if opening := _EMPHASIS.match(parts[0]):
+            verb = verb.removesuffix(opening.group(1))
         verb = verb.lower().rstrip(".!?")
         if last in {"am", "is", "are", "was", "were", "be", "been", "has", "have", "had"}:
             # A participial suffix alone cannot distinguish "never embed"
@@ -676,6 +679,28 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
     return False
 
 
+def _unwrap_directive(text: str) -> str:
+    """Ignore one matching Markdown wrapper around a complete instruction."""
+    opening = _EMPHASIS.match(text)
+    if not opening:
+        return text
+    marker = opening.group(1)
+    body = text[opening.end():]
+    if body.endswith((".", "!", "?")):
+        body = body[:-1]
+    if not body.endswith(marker):
+        return text
+    inner = body[:-len(marker)]
+    # Multiple spans, a longer closing run, or a separated delimiter are
+    # not a single wrapper. Keep inline emphasis in the original action.
+    if not inner or inner[-1].isspace() or inner.endswith((marker[0], "\\")):
+        return text
+    # Intraword underscores in names such as API_KEY are literal.
+    if marker in inner and (marker[0] == "*" or re.search(r"(?<!\w)_|_(?!\w)", inner)):
+        return text
+    return inner
+
+
 def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str, bool]]:
     """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
     start = 0
@@ -712,6 +737,8 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
             continue
 
         following = lines[i + 1] if i + 1 < len(lines) else ""
+        # Keep emphasized continuations inside an unfinished action. Only
+        # recognize a wrapper after assembling the entire instruction.
         begins = _DIRECTIVE_START.match(body or raw)
         # "You / must check" starts a directive, but "before / you / send"
         # belongs to the action already in progress.
@@ -733,7 +760,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         if body is None:
             # Do not report a prefix of a heading or an unsupported inline example.
             parts.clear()
-        elif parts or begins or body.lower() == "you":
+        elif parts or begins or body.lower() == "you" or _EMPHASIS.match(body):
             if not parts:
                 start = i
                 breaks.clear()
@@ -753,6 +780,8 @@ def _extract_directives(
     directives: list[_Directive] = []
     markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
     for index, stripped, text, alternate in _directive_text(lines, markdown):
+        if markdown:
+            stripped = _unwrap_directive(stripped)
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
         positive = False
         if match is None:
