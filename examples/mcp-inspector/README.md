@@ -265,3 +265,7 @@ The validator does not insert it. This exercise tests a client's possible
 choice. It does not establish what a particular client sends or what the
 server does. Use a self-contained schema. External references are unavailable
 and format annotations are not enforced.
+Omit `nextCursor` in a complete result, as in the page collector above.
+For exact arithmetic, the example accepts numbers up to 1,024 characters
+with a decimal exponent from −2,048 through 2,048 after accounting for
+fractional digits.

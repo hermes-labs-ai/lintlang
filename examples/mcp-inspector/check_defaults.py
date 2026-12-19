@@ -2,7 +2,8 @@
 
 import argparse
 import json
-import math
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -18,16 +19,24 @@ def unique(pairs):
     return obj
 
 
-def finite(text):
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError("Expected a finite JSON number")
-    return value
+def exact_number(text):
+    # Bound the work before expanding an exponent. JSON Schema compares
+    # mathematical values, including exact multiples and integral decimals.
+    if len(text) > 1024:
+        raise ValueError("Numeric literal too long")
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("Unsupported number") from None
+    if not value.is_finite() or abs(value.as_tuple().exponent) > 2048:
+        raise ValueError("Expected a finite number within the supported range")
+    ratio = Fraction(value)
+    return ratio.numerator if ratio.denominator == 1 else ratio
 
 
 def load(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique,
-                      parse_constant=finite, parse_float=finite)
+                      parse_constant=exact_number, parse_float=exact_number, parse_int=exact_number)
 
 
 def check(catalog, name, arguments):

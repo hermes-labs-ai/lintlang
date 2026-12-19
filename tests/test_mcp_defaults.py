@@ -90,3 +90,27 @@ def test_unavailable_reference_stops_before_printing_partial_results(tmp_path):
     result = run(path)
     assert result.returncode == 2 and not result.stdout
     assert "references" in result.stderr
+
+
+def test_exact_decimal_defaults_and_arguments(tmp_path):
+    path = tmp_path / "catalog.json"
+    args = tmp_path / "args.json"
+    args.write_text('{"step":0.3}')
+    path.write_text("""{"tools":[{"name":"list_shipments","inputSchema":{
+      "type":"object","properties":{
+        "step":{"multipleOf":0.1},
+        "copy":{"default":0.3,"multipleOf":0.1},
+        "tiny":{"default":1e-400,"maximum":0},
+        "count":{"default":1.0,"type":"integer"}
+      }
+    }}]}""")
+    result = run(path, "--arguments", str(args))
+    assert result.returncode == 1, result.stderr
+    assert result.stdout.splitlines() == [
+        "Original arguments valid", 'Fill "copy" valid', 'Fill "tiny" invalid',
+        'Fill "count" valid', "Fill all omitted defaults invalid",
+    ]
+    for value in ("Infinity", "NaN", "1e999999999"):
+        args.write_text('{"step":' + value + '}')
+        result = run(path, "--arguments", str(args))
+        assert result.returncode == 2 and not result.stdout
