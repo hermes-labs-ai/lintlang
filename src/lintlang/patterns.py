@@ -208,7 +208,10 @@ DANGEROUS_PATTERNS = [
     (_UNLIMITED_RETRY, "Unlimited retries — cap attempts and report the last failure."),
     (_UNLIMITED_LOOP, "Unlimited retries — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
-    (r"\bdon['’]?t\s+stop\s+until\b", "Negative termination condition — rephrase as a positive bound."),
+    (
+        rf"\b(?:don['’]?t|do{_WORD_GAP}not){_WORD_GAP}stop{_WORD_GAP}until\b",
+        "Negative termination condition — rephrase as a positive bound.",
+    ),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
     (_LOOP_OVER_THROUGH_PATTERN, "Potential infinite loop — ensure a max iteration count."),
     (r"continue\s+(?:until|indefinitely)", "Unbounded continuation — add an explicit termination condition."),

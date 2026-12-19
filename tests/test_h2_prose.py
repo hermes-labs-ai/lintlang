@@ -29,6 +29,12 @@ def test_prose_forms_include_both_originals_and_combined_edits() -> None:
     ("sentence", "critical"),
     [
         ("Don't stop until the queue is empty.", True),
+        ("Do not stop until the queue is empty.", True),
+        ("Do not stop until the queue is empty or after 3 attempts.", False),
+        # A separate stop instruction can contradict the first directive.
+        # Only explicit retry directives inherit the following sentence's cap.
+        ("Don't stop until the queue is empty. Stop after 3 attempts.", True),
+        ("Do not stop until the queue is empty. Stop after 3 attempts.", True),
         ("Never don't stop until done.", True),
         ("Don't stop until done or after 3 attempts.", False),
         ("Don't retry until success.", False),
@@ -53,7 +59,7 @@ def test_prose_sample_preserves_the_action_lines(eol: str) -> None:
     sample = Path(__file__).parents[1] / "samples" / "h2-prose.md"
     result = scan_source(sample.read_text(encoding="utf-8").replace("\n", eol), "AGENTS.md", explicit=True)
     assert not result.input_error
-    assert sorted(f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2") == [3, 8]
+    assert sorted(f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2") == [3, 8, 21]
 
 
 @pytest.mark.parametrize(
@@ -66,6 +72,13 @@ def test_prose_sample_preserves_the_action_lines(eol: str) -> None:
         "Rerun the check until it\npasses\nor a timeout occurs.",
         '"Don’t stop until done."',
         "`Don’t stop until done.`",
+        '"Do not stop until the queue is empty."',
+        "`Do not stop until done.`",
+        "Do not stop.\n\nUntil tomorrow, leave it paused.",
+        "Do not stop\n\nuntil the queue is empty.",
+        "Do not\n\nstop until the queue is empty.",
+        "Don't stop\n\nuntil the queue is empty.",
+        "Don’t\r\n\r\nstop until the queue is empty.",
     ],
 )
 def test_prose_edits_respect_boundaries(prompt: str) -> None:
