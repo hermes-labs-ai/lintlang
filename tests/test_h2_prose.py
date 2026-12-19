@@ -54,6 +54,13 @@ def test_prose_edits_preserve_critical_findings(sentence: str, critical: bool) -
         assert sum(f.severity == Severity.CRITICAL for f in findings) == int(critical), prompt
 
 
+@pytest.mark.parametrize("gap", ["\u00a0", "\u202f", "\u2009", "\u00a0\r\n\u202f"])
+@pytest.mark.parametrize("lead", ["Don't", "Don’t", "Dont", "Do not"])
+def test_stop_until_in_copied_prose(lead: str, gap: str) -> None:
+    text = f"{lead} stop until done.".replace(" ", gap)
+    assert [f.severity for f in detect_h2(AgentConfig(system_prompt=text))] == [Severity.CRITICAL]
+
+
 @pytest.mark.parametrize("eol", ["\n", "\r\n"])
 def test_prose_sample_preserves_the_action_lines(eol: str) -> None:
     sample = Path(__file__).parents[1] / "samples" / "h2-prose.md"
@@ -79,6 +86,8 @@ def test_prose_sample_preserves_the_action_lines(eol: str) -> None:
         "Do not\n\nstop until the queue is empty.",
         "Don't stop\n\nuntil the queue is empty.",
         "Don’t\r\n\r\nstop until the queue is empty.",
+        "Do not stop\u2029until the queue is empty.",
+        "Don't stop\n\u00a0\nuntil the queue is empty.",
     ],
 )
 def test_prose_edits_respect_boundaries(prompt: str) -> None:
