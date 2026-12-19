@@ -99,10 +99,32 @@ def test_inline_error_does_not_remove_a_real_limit_or_prohibition(text):
     assert not any(f.pattern_id == "H2" for f in result.structural_findings)
 
 
-def test_reporting_the_error_preserves_the_attempt_cap():
-    result = scan_file(SAMPLE.with_name("h2-retry-report.md"), explicit=True)
+@pytest.mark.parametrize("sample", ["h2-retry-report.md", "h2-retry-request.md"])
+def test_reporting_the_error_preserves_the_attempt_cap(sample):
+    result = scan_file(SAMPLE.with_name(sample), explicit=True)
     assert not result.input_error
     assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("gap", [" ", "\n", "\r\n"])
+def test_request_success_keeps_its_reporting_cap(gap):
+    text = f"Retry until the{gap}request succeeds. Stop after 3 retries and return the failure."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("text", [
+    "Retry until the request succeeds.",
+    "Retry until the request succeeds. Stop after 2 attempts and report the error only in test mode.",
+    "Retry until the request succeeds or the queue drains. Stop after 2 attempts and report the error.",
+    "Retry until the request succeeds\nCheck the upload. Stop after 2 attempts and report the error.",
+    "Retry until the\n\nrequest succeeds. Stop after 2 attempts and report the error.",
+])
+def test_request_needs_an_unconditional_cap_on_the_same_action(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" and f.severity == Severity.CRITICAL for f in result.structural_findings)
 
 
 @pytest.mark.parametrize("cap", [
