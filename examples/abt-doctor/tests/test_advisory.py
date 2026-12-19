@@ -40,9 +40,15 @@ class AdvisoryTests(TestCase):
         findings = self.run_rule()
         self.assertEqual(len(findings), 1)
         f = findings[0]
-        self.assertEqual((f.agent, f.rule, f.severity, f.subject), (
-            "(project)", rule.name, "info", "custom/agents/bad.md",
-        ))
+        self.assertEqual(
+            (f.agent, f.rule, f.severity, f.subject),
+            (
+                "(project)",
+                rule.name,
+                "info",
+                "custom/agents/bad.md",
+            ),
+        )
         self.assertIn("H5: 1", f.message)
         self.assertNotIn("H2", f.message)
         self.assertNotIn("Keep trying", f.message)

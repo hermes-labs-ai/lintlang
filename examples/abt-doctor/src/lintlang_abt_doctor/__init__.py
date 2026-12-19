@@ -11,6 +11,7 @@ from abt.doctor.models import PROJECT_SCOPE, DoctorFinding
 from abt.infra.ignore import filter_discovered_paths
 from abt.infra.yaml.frontmatter import split_yaml_frontmatter, strip_html_comments
 from abt.project import ProjectContext
+
 from lintlang import AgentConfig, scan_config
 
 
@@ -66,11 +67,16 @@ class LintLangPromptAdvisory:
             if not counts:
                 continue
             summary = ", ".join(f"{key}: {count}" for key, count in sorted(counts.items()))
+            tips = []
+            if "H4" in counts:
+                tips.append("Specify which messages or sessions the agent may reuse.")
+            if "H5" in counts:
+                tips.append("Replace vague instructions with measurable steps or limits.")
             findings.append(
                 self._finding(
                     subject,
                     f"{subject}: LintLang authored-prompt findings ({summary}).",
-                    "Review context scope (H4) and instruction specificity (H5) in the authored prompt.",
+                    " ".join(tips),
                 )
             )
         return findings

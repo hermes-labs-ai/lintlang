@@ -1,94 +1,81 @@
-# LintLang for abt doctor (experimental example)
+# LintLang for abt doctor
 
-[Agent Build Tool (abt)](https://github.com/getyourguide/abt-core) already has a
-native `unbounded_retry_language` doctor rule that attributes H2 to LintLang.
-This independently installable example uses abt's documented
-`abt.doctor_rules` entry-point group to add two complementary, deterministic
-authored-prompt checks. It adds no mandatory dependency to either core package.
+This optional example adds two checks to [Agent Build Tool](https://github.com/getyourguide/abt-core)
+through its [doctor plugin API](https://github.com/getyourguide/abt-core/blob/e2a4d54c41bc36d8fd913927382a7102c447d8b5/docs/build/doctor.md#plugin-rules).
+H4 flags context that can carry across tasks. H5 flags instructions
+that leave decisions implicit. Both run locally on authored Markdown.
 
-- H4: context boundary erosion.
-- H5: implicit instruction failure.
+The adapter calls LintLang's `scan_config` once per nonempty agent body.
+It reuses abt's path, ignore, frontmatter and comment handling. There are
+no detector patterns to copy into abt-core and no changes to either core
+package. The [native retry rule](https://github.com/getyourguide/abt-core/blob/e2a4d54c41bc36d8fd913927382a7102c447d8b5/src/abt/doctor/extended_rules.py#L31)
+credits LintLang H2 and retains responsibility for retries.
 
-The existing H2 rule, its severity, selection semantics, suppression ID and
-output are **unchanged**. This example does not run H2 a second time. A small
-comparison found different results for negated retry language, indefinite
-continuation and agents without tools, so replacing abt's H2 with LintLang
-would not be behavior-preserving.
+## Compare the same agent before and after installation
 
-## Try it (in an isolated environment)
-
-The reviewed source revisions were abt-core
-`e2a4d54c41bc36d8fd913927382a7102c447d8b5` and LintLang
-`33a7e5f8f4ad848f2f5c411da51a45d872e7d9c1`. abt is alpha; the
-example's dependency ranges are provisional, not a tested release matrix.
-
-From a checkout of LintLang containing this example, with Python 3.12+:
+From this repository root, use a fresh environment with Python 3.12 or
+3.13. The example pins abt-core 0.0.1 and LintLang 0.10.0 because the
+source helpers and finding counts can change between releases.
 
 ```sh
-python -m venv .venv-abt
-source .venv-abt/bin/activate
-python -m pip install "abt-core @ git+https://github.com/getyourguide/abt-core.git@e2a4d54c41bc36d8fd913927382a7102c447d8b5"
-python -m pip install "lintlang @ git+https://github.com/hermes-labs-ai/lintlang.git@33a7e5f8f4ad848f2f5c411da51a45d872e7d9c1"
+python3.12 -m venv .venv-abt
+. .venv-abt/bin/activate
+python -m pip install abt-core==0.0.1 lintlang==0.10.0
+demo=$(mktemp -d)
+mkdir "$demo/agents"
+echo 'paths: {agents: agents}' > "$demo/abt.yaml"
+cat > "$demo/agents/triage.md" <<'AGENT'
+---
+description: Routes customer tickets to support.
+---
+Use all conversation history for every ticket. Be concise.
+AGENT
+
+abt doctor --project-root "$demo" --format json --fail-on warning
 python -m pip install ./examples/abt-doctor
+abt doctor --project-root "$demo" --format json --fail-on warning
+```
+
+Without a model profile the baseline has no findings. Both runs exit 0
+and list the same skipped profile checks. With the plugin, look for one
+`info` finding under `(project)` with rule `lintlang_prompt_advisory`
+and this message.
+
+```text
+agents/triage.md: LintLang authored-prompt findings (H4: 1, H5: 1).
+```
+
+Replace the last line with “Summarize only the current ticket in three
+sentences.” Run doctor again. Both counts disappear. The test suite
+replays the rewrite, suppression and a separate native retry finding.
+
+```sh
+python -m pip check
 python -m unittest discover -s examples/abt-doctor/tests -v
 ```
 
-Make a temporary project with `abt.yaml` containing `paths: {agents: agents}`.
-Create `agents/summary.md`:
+## Try it on a trusted project
 
-```markdown
----
-description: Summarizes reports for readers.
----
-Be concise. Summarize the report.
-```
+Keep the example in a separate environment compatible with your project
+dependencies. Compare the same revision and profile before and after
+installing it. Run the whole project without `--deep`. Review each flagged
+file locally and count actionable findings, intentional wording and any
+duplicate warnings. Rerun after a small edit to confirm which flags clear.
+A static finding alone cannot establish a runtime error.
 
-Run the normal doctor command from the project directory (no model or key is
-needed for static checks):
+- Installing the example enables it for every abt project in that environment.
+  The adapter makes no model calls, network requests or prompt edits.
+  The host's normal compile behavior still applies.
+- The plugin receives a project root and config. It has no manifest or
+  selection. Even `-s` and `--tag` can show project findings for other agents.
+  It reads Markdown bodies in the configured in-project agent directory,
+  excludes ignored paths and skips Python agents and rendered context.
+- The plugin reports a project-relative path and counts. It omits prompt
+  excerpts. Other doctor rules may quote text, so keep complete reports
+  private. A file's path is its baseline subject. All plugin findings are
+  informational and leave the warning and error thresholds unchanged.
 
-```sh
-abt doctor --project-root . --format json
-```
-
-The intended additional finding, as observed through the native model in the
-isolated source-level test, is:
-
-```json
-{
-  "agent": "(project)",
-  "rule": "lintlang_prompt_advisory",
-  "severity": "info",
-  "subject": "agents/summary.md",
-  "message": "agents/summary.md: LintLang authored-prompt findings (H5: 1)."
-}
-```
-
-Changing the body to `Summarize the report in three sentences.` removes the
-plugin finding. Doctor's built-in findings remain as before. For JSON/CLI
-verification, inspect the normal report before and after the change; this
-repository's current run could not install abt's full runtime dependency set.
-
-## Scope and opt-out
-
-Installing this separately named example package opts in for abt projects in
-that environment. It runs once per project, **not** once per selected agent.
-It uses abt's project path resolver, ignore filter and Markdown frontmatter
-and comment helpers. It inspects authored Markdown bodies under the
-configured in-project agent directory, not Python agents, generated context,
-frontmatter, profiles, rendered prompts or unrelated project files. It does
-not follow sources outside the project. It does not inspect the compiled
-manifest or reproduce `-s` / `--tag` selection; findings are project-level
-even when doctor is run selectively. It is not an exhaustive review of
-what a model actually receives.
-
-The adapter reports counts with the relative source path (not raw prompt
-text) and leaves warnings/errors and exit thresholds untouched: all adapter
-findings are `info`. The source file subject separates baseline identities.
-Use the matching LintLang scan on the authored text when reviewing a
-finding. No model calls, network requests, prompt rewrites, or runtime
-changes occur in the adapter.
-
-To silence the plugin, add to `abt.yaml`:
+To mute the project rule, merge this setting into `abt.yaml`.
 
 ```yaml
 config:
@@ -96,25 +83,16 @@ config:
     disable: [lintlang_prompt_advisory]
 ```
 
-Or uninstall the example package. A passing report is static evidence only.
+Muted findings remain in the JSON report. To stop scanning, remove that
+setting and run `python -m pip uninstall lintlang-abt-doctor-example` or
+switch back to the original environment.
 
-## Validation status
+## Why the plugin leaves H2 alone
 
-The example wheel and seven focused tests passed in a **partial source-level
-harness**: real pinned LintLang source, upstream doctor models, entry-point
-discovery, path/ignore/frontmatter helpers, and explicit stand-ins for
-unavailable dependency edges. No full abt installation, CLI execution,
-upstream CI, release compatibility matrix, or production validation has
-been completed. The tests above are written for the actual package; run them
-in a normal dependency-enabled environment before promoting this example.
-
-### H2 behavior characterization
-
-The following synthetic fixture comparison executed the exact native
-`rule_unbounded_retry_language` function and constants from the pinned
-source in isolation, and LintLang's actual H2 detector. Counts are findings,
-not an accuracy benchmark. The last case intentionally has no tools; the
-others have one.
+These synthetic cases compare abt-core 0.0.1's
+`rule_unbounded_retry_language` with the LintLang 0.10.0 H2 prompt
+detector. The native agent has one tool except in the last row. A count
+records a match, with no judgment about which result is correct.
 
 | Authored prompt | Native | LintLang H2 |
 |---|---:|---:|
@@ -126,6 +104,5 @@ others have one.
 | Continue indefinitely. | 0 | 1 |
 | Keep trying until it works. (no tools) | 0 | 1 |
 
-A future replacement should be evaluated with abt maintainers against a
-shared compatibility corpus and a manifest-aware boundary; not silently
-substituted through the project-level plugin hook.
+The four differences make a direct swap behavior-changing. In particular,
+native doctor checks whether the agent can use tools or delegate.
