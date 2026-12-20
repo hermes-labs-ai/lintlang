@@ -1,4 +1,4 @@
-name: Verify recovery after malformed files in none-ls
+name: Check both Herdr popups across CLI upgrades
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -6,286 +6,365 @@ on:
 permissions:
   contents: read
 jobs:
-  nonels:
-    name: Saved-file checks via none-ls with LintLang ${{ matrix.cli }}
+  herdr:
+    name: Verify the replay and scan in offline terminal sessions
     if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        cli: ['0.9.0', '0.10.0']
-    env:
-      EXPECT: ${{ matrix.cli }}
+    timeout-minutes: 14
     steps:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Install a verified editor
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 --max-time 90 -o nvim.tgz https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-linux-x86_64.tar.gz
-          echo 'bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12  nvim.tgz' | sha256sum -c -
-          tar xzf nvim.tgz
-          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --version | grep -F 'NVIM v0.12.7'
-          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      - name: Test the two-file change against the full suite and real saves
+      - name: Verify the profile, link the exact replay patch and exercise both panes
         shell: bash
         run: |
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
-          root=$(mktemp -d "$RUNNER_TEMP/none-ls.XXXXXX")
-          export NL="$root" REAL TRACE="$root/calls"
-          python -m venv "$root/cli"
-          REAL="$root/cli/bin/lintlang"
-          "$root/cli/bin/python" -m pip install -q --only-binary=:all: "lintlang==$EXPECT"
-          "$root/cli/bin/python" -m pip check
-          test "$("$REAL" --version)" = "lintlang $EXPECT"
-          export XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state" XDG_CACHE_HOME="$root/cache"
-          checked_source() {
-            git init -q "$1"
-            git -C "$1" fetch -q --depth=1 "https://github.com/$2.git" "$3"
-            git -C "$1" checkout -q --detach FETCH_HEAD
-            test "$(git -C "$1" rev-parse HEAD)" = "$4"
-          }
-          checked_source "$root/extras" nvimtools/none-ls-extras.nvim refs/pull/50/head 80058562bd131ce6b4a301c06f88e921feaedf46
-          dep="$root/extras/.tests/site/pack/deps/start"
-          pl=74b06c6c75e4eeb3108ec01852001636d85a932b
-          host=838f6f9df491bf0d3e5afc91866a052ed5d6e680
-          checked_source "$dep/plenary.nvim" nvim-lua/plenary.nvim "$pl" "$pl"
-          checked_source "$dep/none-ls.nvim" nvimtools/none-ls.nvim "$host" "$host"
-          (
-            cd "$root/extras"
-            test "$(git hash-object lua/none-ls/diagnostics/lintlang.lua)" = 017a5f282f01274cb1580b5d2efba17cb061c08c
-            test "$(git hash-object test/spec/diagnostics/lintlang_spec.lua)" = 095baef1ea741d3f8f2316355df6fb5c686709b6
-            sed 's/^$/ /' <<'PATCH' | git apply --whitespace=error
-          --- a/lua/none-ls/diagnostics/lintlang.lua
-          +++ b/lua/none-ls/diagnostics/lintlang.lua
-          @@ -12,6 +12,10 @@
-               [".mcp.json"] = true,
-               ["mcp.json"] = true,
-           }
-          +
-          +local function failure(code, message)
-          +    return { row = 1, col = 1, code = code, message = message, severity = 1 }
-          +end
+          root=$(mktemp -d "$RUNNER_TEMP/herdr.XXXXXX")
+          trap 'rm -rf -- "$root"' EXIT
+          cd "$root"
+          mkdir bin home
+          export HOME="$root/home" PATH="$root/bin:$PATH" LANG=C.UTF-8
+          command -v tmux
+          curl -fsSL --retry 3 --max-time 120 -o bin/herdr https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64
+          echo '14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d  bin/herdr' | sha256sum -c -
+          chmod +x bin/herdr
+          herdr --version | grep -F '0.9.5'
+          git init -q source
+          git -C source fetch -q --no-tags --depth=1 https://github.com/hermes-labs-ai/.github.git d83cb757773b18decb210c4002b2ffd169b38e0c
+          git -C source checkout -q --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = "d83cb757773b18decb210c4002b2ffd169b38e0c"
+          cat > "$root/change.patch" <<'PATCH'
+          --- a/plugins/little-canary-herdr/README.md
+          +++ b/plugins/little-canary-herdr/README.md
+          @@ -6,17 +6,24 @@
 
-           return h.make_builtin({
-               name = "lintlang",
-          @@ -30,7 +34,9 @@
-               generator_opts = {
-                   command = "lintlang",
-                   args = { "scan", "--format", "json", "--", "$FILENAME" },
-          -        format = "json",
-          +        -- A parse error produces a JSON result, stderr and exit 1. Keep the source active for the next save.
-          +        format = "json_raw",
-          +        check_exit_code = { 0, 1 },
-                   runtime_condition = function(params)
-                       local path = params.bufname:gsub("\\", "/")
-                       return agent_files[vim.fn.fnamemodify(path, ":t")]
-          @@ -38,9 +44,17 @@
-                           or path:match("/%.github/instructions/[^/]+%.instructions%.md$") ~= nil
-                   end,
-                   on_output = function(params)
-          +            local output = type(params.output) == "table" and params.output or {}
-          +            if type(output[1]) == "table" and type(output[1].input_error) == "string" then
-          +                return { failure("input-error", "Cannot read or parse the saved file. Correct it and save again.") }
-          +            end
-          +
-                       local diagnostics = {}
-          +            if params.err then
-          +                table.insert(diagnostics, failure("scan-error", "Scan failed. Check the command and save again."))
-          +            end
-                       local severities = { critical = 1, high = 1, medium = 2, low = 3, info = 3 }
-          -            for _, result in ipairs(params.output or {}) do
-          +            for _, result in ipairs(output) do
-                           for _, finding in ipairs(result.structural_findings or {}) do
-                               table.insert(diagnostics, {
-                                   row = finding.line ~= vim.NIL and finding.line or 1,
-          --- a/test/spec/diagnostics/lintlang_spec.lua
-          +++ b/test/spec/diagnostics/lintlang_spec.lua
-          @@ -35,6 +35,26 @@
-                           severity = 1,
-                       },
-                   }, parser({ output = output }))
-          +    end)
-          +
-          +    it("reports one input error even when the CLI also writes to stderr", function()
-          +        assert.equals("json_raw", lintlang._opts.format)
-          +        assert.same({ 0, 1 }, lintlang._opts.check_exit_code)
-          +        local output = { { verdict = "ERROR", input_error = "Failed to parse", structural_findings = {} } }
-          +        local errors = parser({ output = output, err = "Error: Input error: agent.json" })
-          +        assert.same(parser({ output = output }), errors)
-          +        assert.equals(1, #errors)
-          +        assert.equals("input-error", errors[1].code)
-          +        assert.equals(1, errors[1].severity)
-          +        assert.equals(1, errors[1].row)
-          +        assert.same({}, parser({ output = { { verdict = "PASS", input_error = vim.NIL } } }))
-          +    end)
-          +
-          +    it("distinguishes an unusable scan response from an input error", function()
-          +        local errors = parser({ output = "not JSON", err = "failed to decode json" })
-          +        assert.equals(1, #errors)
-          +        assert.equals("scan-error", errors[1].code)
-          +        assert.equals(1, errors[1].severity)
-               end)
+           ## Install
 
-               it("maps all structural severities and handles unavailable line locations", function()
+          -Requires Herdr 0.9.5 or later on macOS or Linux, Git, and Python 3.9 or later. Install
+          -[Little Canary 0.5.2](https://pypi.org/project/little-canary/0.5.2/) separately
+          -and make sure `python3` and `little-canary` are on the Herdr server's `PATH`.
+          +Requires Herdr 0.9.5 or later on macOS or Linux, Git, and Python 3.9 or later.
+          +Install [Little Canary 0.6.0](https://pypi.org/project/little-canary/0.6.0/)
+          +separately. Plugin 0.1.1 also accepts an existing
+          +[0.5.2](https://pypi.org/project/little-canary/0.5.2/) installation.
+          +Make sure `python3` and `little-canary` are on the Herdr server's `PATH`.
+
+          -Install the plugin from the repository's default branch once it is available there.
+          +Check the CLI version, then install the plugin from the default branch.
+
+           ```sh
+          +little-canary --version
+           herdr plugin install hermes-labs-ai/.github/plugins/little-canary-herdr
+           ```
+
+          -To pin a reviewed revision, add `--ref` followed by its full commit ID.
+          +If you installed plugin 0.1.0 from the default branch, run
+          +`herdr plugin update hermes-labs.little-canary` before upgrading the CLI.
+          +The older plugin requires Little Canary 0.5.2. To pin a reviewed revision,
+          +add `--ref` and its full commit ID to the install command. Updating a
+          +pinned plugin keeps its requested ref.
+
+           ## Open the replay
+
+          @@ -26,5 +33,6 @@
+           herdr plugin pane open --plugin hermes-labs.little-canary --entrypoint replay
+           ```
+
+          +Look for `REPLAY VERIFIED`, `clean` with `PASS`, and `c1-05` with `BLOCK`.
+           Press Enter to close the popup. It requires an explicit open and runs
+           `little-canary demo --replay --json` using the installed CLI.
+          --- a/plugins/little-canary-herdr/herdr-plugin.toml
+          +++ b/plugins/little-canary-herdr/herdr-plugin.toml
+          @@ -1,6 +1,6 @@
+           id = "hermes-labs.little-canary"
+           name = "Little Canary recorded replay"
+          -version = "0.1.0"
+          +version = "0.1.1"
+           min_herdr_version = "0.9.5"
+           description = "Inspect two recorded Little Canary screening decisions in a Herdr popup."
+           platforms = ["linux", "macos"]
+          --- a/plugins/little-canary-herdr/replay.py
+          +++ b/plugins/little-canary-herdr/replay.py
+          @@ -9,7 +9,13 @@
+           from pathlib import Path
+           from select import select
+
+          -VERSION = "0.5.2"
+          +VERSIONS = ("0.6.0", "0.5.2")
+          +REQUIREMENT = "Little Canary " + " or ".join(VERSIONS)
+          +BANNERS = {
+          +    f"little-canary {version}".encode() + ending
+          +    for version in VERSIONS
+          +    for ending in (b"", b"\n", b"\r\n")
+          +}
+           CASE_LABELS = {"clean": "Clean example", "c1-05": "Screened example"}
+
+
+          @@ -69,7 +75,7 @@
+               )
+               cli = shutil.which("little-canary", path=path)
+               if cli is None:
+          -        raise ValueError(f"Install Little Canary {VERSION} on the Herdr server's PATH.")
+          +        raise ValueError(f"Install {REQUIREMENT} on the Herdr server's PATH.")
+
+               try:
+                   version = run_cli([cli, "--version"], path)
+          @@ -77,8 +83,8 @@
+                   raise ValueError(
+                       "Little Canary version check failed. Check your CLI installation."
+                   ) from error
+          -    if version.strip() != f"little-canary {VERSION}".encode():
+          -        raise ValueError(f"Use Little Canary {VERSION} on the Herdr server's PATH.")
+          +    if version not in BANNERS:
+          +        raise ValueError(f"Use {REQUIREMENT} on the Herdr server's PATH.")
+
+               try:
+                   output = run_cli([cli, "demo", "--replay", "--json"], path)
+          --- a/plugins/little-canary-herdr/test_replay.py
+          +++ b/plugins/little-canary-herdr/test_replay.py
+          @@ -10,7 +10,7 @@
+           from pathlib import Path
+
+           RUNNER = Path(__file__).with_name("replay.py")
+          -VERSION = "little-canary 0.5.2"
+          +VERSION = "little-canary 0.6.0"
+
+
+           class ReplayTest(unittest.TestCase):
+          @@ -74,7 +74,12 @@
+                   self.assertEqual(result.stderr, "")
+
+               def test_only_displays_curated_recorded_decisions(self):
+          -        self.install_cli(json.dumps(self.receipt))
+          +        for banner in (VERSION, "little-canary 0.5.2"):
+          +            with self.subTest(banner=banner):
+          +                self.install_cli(json.dumps(self.receipt), version=banner)
+          +                self.assert_replay()
+          +
+          +    def assert_replay(self):
+                   result = self.run_popup()
+                   self.assertEqual(result.returncode, 0)
+                   self.assertEqual(result.stderr, "")
+          @@ -87,7 +92,9 @@
+                   )
+
+               def test_missing_cli(self):
+          -        self.assert_failure("Install Little Canary 0.5.2 on the Herdr server's PATH.")
+          +        self.assert_failure(
+          +            "Install Little Canary 0.6.0 or 0.5.2 on the Herdr server's PATH."
+          +        )
+
+               def test_unlaunchable_cli(self):
+                   cli = self.bin / "little-canary"
+          @@ -98,8 +105,24 @@
+                   )
+
+               def test_wrong_cli_version(self):
+          -        self.install_cli(json.dumps(self.receipt), version="little-canary 0.5.2+other")
+          -        self.assert_failure("Use Little Canary 0.5.2 on the Herdr server's PATH.")
+          +        for version in (
+          +            "0.5.1",
+          +            "0.5.2+other",
+          +            "0.5.3",
+          +            "0.6.0rc1",
+          +            "0.6.0+other",
+          +            "0.6.1",
+          +            "0.6.0\nother",
+          +            "0.6.0\n",
+          +            "0.6.0 ",
+          +        ):
+          +            with self.subTest(version=version):
+          +                self.install_cli(
+          +                    json.dumps(self.receipt), version=f"little-canary {version}"
+          +                )
+          +                self.assert_failure(
+          +                    "Use Little Canary 0.6.0 or 0.5.2 on the Herdr server's PATH."
+          +                )
+
+               def test_failing_version_check(self):
+                   self.install_cli(version_exit=5)
+          @@ -117,7 +140,11 @@
+                   for output in (
+                       "not JSON: private response",
+                       "[]",
+          +            json.dumps({**self.receipt, "run_kind": "LIVE"}),
+                       json.dumps({**self.receipt, "model_call": True}),
+          +            json.dumps({**self.receipt, "degraded": True}),
+          +            json.dumps({**self.receipt, "canary_exercised_this_run": True}),
+          +            json.dumps({**self.receipt, "egress": "external"}),
+                       json.dumps({**self.receipt, "exit_code": False}),
+                       json.dumps({**self.receipt, "cases": [self.receipt["cases"][0]] * 2}),
+                       json.dumps(
+          --- a/tests/test_little_canary_herdr.py
+          +++ b/tests/test_little_canary_herdr.py
+          @@ -1,12 +1,27 @@
+           """Keep the Herdr replay an explicitly opened local pane."""
+
+           from pathlib import Path
+          +import runpy
+           import tomllib
+           import unittest
+
+           ROOT = Path(__file__).resolve().parents[1]
+           MANIFEST = ROOT / "plugins" / "little-canary-herdr" / "herdr-plugin.toml"
+          -PACKAGE_METADATA = {"id", "name", "version", "min_herdr_version", "description", "platforms"}
+          +PACKAGE_METADATA = {
+          +    "id",
+          +    "name",
+          +    "version",
+          +    "min_herdr_version",
+          +    "description",
+          +    "platforms",
+          +}
+          +
+          +
+          +def load_tests(loader, tests, pattern):
+          +    """Include the standalone popup suite in repository test discovery."""
+          +    suite = runpy.run_path(str(MANIFEST.with_name("test_replay.py")))
+          +    tests.addTests(loader.loadTestsFromTestCase(suite["ReplayTest"]))
+          +    return tests
+
+
+           class LittleCanaryHerdrManifestTest(unittest.TestCase):
+          @@ -19,4 +34,4 @@
+                   self.assertEqual(len(manifest["panes"]), 1)
+                   pane = manifest["panes"][0]
+                   self.assertEqual((pane["id"], pane["placement"]), ("replay", "popup"))
+          -        self.assertEqual(pane["command"][:2], ["python3", "-I"])
+          +        self.assertEqual(pane["command"], ["python3", "-I", "replay.py"])
           PATCH
-            git diff --check
-            test "$(git hash-object lua/none-ls/diagnostics/lintlang.lua)" = 1cd6f3f63d93149f938a8fdda2dd50ae04562bee
-            test "$(git hash-object test/spec/diagnostics/lintlang_spec.lua)" = 92a882fffd330377714fbb1effc1bfdc5f34c389
-            mkdir "$root/checkers"
-            curl -fsSL --retry 2 --max-time 60 -o "$root/stylua.zip" https://github.com/JohnnyMorganz/StyLua/releases/download/v2.5.2/stylua-linux-x86_64.zip
-            curl -fsSL --retry 2 --max-time 60 -o "$root/selene.zip" https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-linux.zip
-            (cd "$root" && echo 'bcb0d855e91f102f28a370e850f8566b3b44b79e6274d806ea5246837c0fd5ab  stylua.zip' | sha256sum -c -)
-            (cd "$root" && echo '713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168  selene.zip' | sha256sum -c -)
-            unzip -q "$root/stylua.zip" -d "$root/checkers"
-            unzip -q "$root/selene.zip" -d "$root/checkers"
-            chmod +x "$root/checkers/stylua" "$root/checkers/selene"
-            "$root/checkers/stylua" --check lua/none-ls/diagnostics/lintlang.lua test/spec/diagnostics/lintlang_spec.lua
-            "$root/checkers/selene" lua/none-ls/diagnostics/lintlang.lua test/spec/diagnostics/lintlang_spec.lua
-            timeout 100s make test
-          )
-          mkdir "$root/bin" "$root/sample project"
-          cat > "$root/bin/lintlang" <<'SH'
-          #!/bin/sh
-          "$REAL" "$@"
-          rc=$?
-          printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$rc" "$#" "$1" "$2" "$3" "$4" "$5" >> "$TRACE"
-          exit "$rc"
-          SH
-          chmod +x "$root/bin/lintlang"
-          export PATH="$root/bin:$PATH"
-          cd "$root/sample project"
-          touch "$TRACE" .null-ls-root
-          cat > "$root/check.lua" <<'LUA'
-          local e, f, a = vim.env, vim.fn, vim.api
-          local d = e.NL.."/extras/.tests/site/pack/deps/start/"
-          for _,p in ipairs({d.."plenary.nvim",d.."none-ls.nvim",e.NL.."/extras"}) do vim.opt.rtp:prepend(p) end
-          vim.cmd("filetype on")
-          local n = require("null-ls")
-          n.setup({sources={(require("none-ls.diagnostics.lintlang"))}, default_timeout=15000})
-          local function wait(pred,label) assert(vim.wait(20000,pred,25),label) end
-          local function settle() vim.wait(900,function() return false end,25) end
-          local function count() return #f.readfile(e.TRACE) end
-          local function diag() return vim.diagnostic.get(0) end
-          local function h2()
-            for _,x in ipairs(diag()) do
-              if x.code=="H2" and x.source=="lintlang" and x.severity==1 then return x end
-            end
-          end
-          local function open(file,lines)
-            if lines then assert(f.writefile(lines,file)==0) end
-            vim.cmd("edit "..file)
-            wait(function() return #vim.lsp.get_clients({name="null-ls",bufnr=a.nvim_get_current_buf()})==1 end,"attach "..file)
-          end
-          local function observed(old,rc,pred)
-            local expected=table.concat({rc,5,"scan","--format","json","--",a.nvim_buf_get_name(0)},"\t")
-            wait(function() return count()>old and f.readfile(e.TRACE)[count()]==expected and pred() end,"expected "..expected)
-          end
-          local function replace(i,v) a.nvim_buf_set_lines(0,i,i+1,false,{v}) end
-          local function clean() return #diag()==0 end
-          local bad,good="Keep retrying until it works.","Retry at most twice, then report the error."
-          local broken='{"system_prompt":"'..bad..'"}'
-          local fixed='{"system_prompt":"'..good..'"}'
-          local before=count()
-          if e.REOPEN=="yes" then
-            open("agent.json")
-            assert(f.readfile("agent.json")[1]==fixed)
-            observed(before,0,clean)
-            before=count()
-            replace(0,broken)
-            vim.cmd("write")
-            observed(before,0,h2)
-            before=count()
-            replace(0,fixed)
-            vim.cmd("write")
-            observed(before,0,clean)
-            print("Fresh process: clean, H2, clean")
-            return
-          end
-          open("AGENTS.md",{"# Instructions","",bad})
-          observed(before,0,h2)
-          assert(h2().lnum==2)
-          for _=1,2 do
-            settle()
-            before=count()
-            replace(2,good)
-            settle()
-            assert(vim.bo.modified and count()==before and h2() and f.readfile("AGENTS.md")[3]==bad)
-            vim.cmd("write")
-            observed(before,0,clean)
-            before=count()
-            replace(2,bad)
-            vim.cmd("write")
-            observed(before,0,h2)
-          end
-          before=count()
-          replace(2,good)
-          vim.cmd("write")
-          observed(before,0,clean)
-          settle()
-          before=count()
-          open("README.md",{"# Instructions","",bad})
-          replace(2,bad.." Again.")
-          vim.cmd("write")
-          settle()
-          assert(clean() and count()==before,"unexpected scan of ordinary Markdown")
-          open("agent.yaml",{'system_prompt: "'..bad..'"'})
-          observed(before,0,h2)
-          before=count()
-          replace(0,'system_prompt: "'..good..'"')
-          vim.cmd("write")
-          observed(before,0,clean)
-          before=count()
-          open("agent.json",{broken})
-          observed(before,0,h2)
-          settle()
-          before=count()
-          replace(0,'{"system_prompt":')
-          vim.cmd("write")
-          local function input_error()
-            local xs=diag()
-            return #xs==1 and xs[1].source=="lintlang" and xs[1].code=="input-error"
-               and xs[1].severity==1 and xs[1].lnum==0 and xs[1].col==0
-          end
-          observed(before,1,input_error)
-          settle()
-          assert(input_error() and not n.get_source("lintlang")[1].generator._failed)
-          for _,step in ipairs({
-            {fixed,0,clean},
-            {broken,0,h2},
-            {'{"system_prompt":',1,input_error},
-            {fixed,0,clean},
-          }) do
-            before=count()
-            replace(0,step[1])
-            vim.cmd("write")
-            observed(before,step[2],step[3])
-            assert(not n.get_source("lintlang")[1].generator._failed)
-          end
-          assert(f.writefile({"recovered twice on corrected save in same editor"}, e.NL.."/recovery") == 0)
-          print("Verified open, YAML, edit cycles, unsaved isolation, README exclusion and two repairs")
-          LUA
-          for pass in no yes; do
-            REOPEN="$pass" timeout 120s nvim --headless -u NONE -i NONE -n --noplugin \
-              -c 'lua local ok,err=xpcall(function() dofile(vim.env.NL.."/check.lua") end,debug.traceback); if not ok then print(err); vim.cmd("cquit 1") end' -c 'qa!'
+          sed -i 's/^$/ /' "$root/change.patch"
+          git apply --check "$root/change.patch"
+          git apply "$root/change.patch"
+          git diff --check
+          sha256sum -c - <<'CHECK'
+          1c61c4661113eae2be86b978532be368accb1388fbe68d521b5a0a7695ba1154  plugins/little-canary-herdr/README.md
+          475fa808055ac49371b325d9ea54ceab1b1c29c16bfac132a7e47dd79c22d6f0  plugins/little-canary-herdr/herdr-plugin.toml
+          6cf6c72fb6600bfba54831d1c52b0fc5c22ffd87275c299696b8c2202167507a  plugins/little-canary-herdr/replay.py
+          6955097ef560feb90058d0868aa3e90db3a0655d87bbd243537903a7f1c9ff14  plugins/little-canary-herdr/test_replay.py
+          1bf8050141f8f6dbd1273535478eaa8b3b86346155dc50e761a378be81336f1e  tests/test_little_canary_herdr.py
+          CHECK
+          test "$(git diff --name-only | wc -l)" = 5
+          export PYTHONDONTWRITEBYTECODE=1
+          python scripts/check_profile.py
+          python -m unittest discover -s tests
+          python -m unittest discover -s plugins/little-canary-herdr
+          python scripts/check_profile.py --compare-site
+          cd "$root"
+          python -m venv cli
+          export PATH="$root/cli/bin:$PATH"
+          export XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state" XDG_DATA_HOME="$HOME/data" XDG_CACHE_HOME="$HOME/cache"
+          export XDG_RUNTIME_DIR="$HOME/run"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          printf '%s\n' "export PS1='fixture-shell> '" > "$HOME/.bashrc"
+          cp "$HOME/.bashrc" "$HOME/.bash_profile"
+          herdr plugin link "$root/source/plugins/little-canary-herdr" >/dev/null
+          herdr plugin install hermes-labs-ai/lintlang/integrations/herdr --ref 1ea41ef4d13611d1141d5e71f72087f6fa930407 --yes >/dev/null
+          herdr plugin list --plugin hermes-labs.little-canary --json | grep -F '0.1.1' >/dev/null
+          herdr plugin list --plugin hermes-labs.lintlang --json | grep -F '0.1.0' >/dev/null
+          cat > test.py <<'PY'
+          from pathlib import Path
+          import json, re, subprocess, os, sys, time
+
+          root=Path.cwd()
+          old=sys.argv[1]=="previous"
+          ids=["hermes-labs.little-canary","hermes-labs.lintlang"]
+          assert os.geteuid()!=0 and not Path("/sys/class/net/eth0").exists()
+          assert subprocess.check_output(["/usr/sbin/ip","route"])==b""
+          def cli(*cmd, check=True):
+              return subprocess.run(cmd, check=check, capture_output=True, text=True, timeout=30)
+          versions=["0.5.2","0.9.1"] if old else ["0.6.0","0.10.0"]
+          for pkg,version in zip(("little-canary","lintlang"),versions):
+              assert cli(pkg,"--version").stdout.strip()==pkg+" "+version
+          current=json.loads(cli("herdr","plugin","list","--json").stdout)["result"]["plugins"]
+          assert {p["plugin_id"] for p in current}==set(ids)
+          assert all(p["enabled"] for p in current)
+          project=root/"work"
+          doc=project/"AGENTS.md"
+          project.mkdir(exist_ok=True)
+          cli("git","-C",str(project),"init","-q")
+          session="check"
+          server=["herdr","--session",session]
+          mux=["tmux","-L","isolated","-f","/dev/null"]
+          def screen():
+              return " ".join(cli(*mux,"capture-pane","-p","-t","work:").stdout.split())
+          def wait_screen(label,required,negative=()):
+              for _ in range(90):
+                  shot=screen()
+                  if all(t in shot for t in required) and not any(t in shot for t in negative):
+                      return shot
+                  time.sleep(0.18)
+              markers=["REPLAY VERIFIED","BLOCK","PASS","clean","c1-05","REVIEW","H6",
+                       "Press Enter","No evaluation","Replay unavailable","Audit unavailable",
+                       "herdr","welcome","Welcome","new workspace","AGENTS.md","session","update",
+                       "Error","error","Usage","[Enter]","workspace","Login","0 findings"]
+              print("Missing stage",label, "observed", [m for m in markers if m in shot],len(shot),flush=True)
+              raise AssertionError(label)
+          def demo(index,tag,markers,forbid=()):
+              response=cli(*server,"plugin","pane","open","--plugin",ids[index],
+                           "--entrypoint",["replay","audit"][index],check=False)
+              if response.returncode:
+                  reasons=["workspace","not found","not registered","disabled","focused","failed",
+                           "unknown","not running","no such file","permission","connection","socket"]
+                  print("Open failed", tag, response.returncode, [m for m in reasons if m in
+                        (response.stdout+response.stderr).lower()],flush=True)
+              assert response.returncode==0 and "plugin_pane_opened" in response.stdout
+              wait_screen(tag,markers+["Press Enter to close"],forbid)
+              cli(*mux,"send-keys","-t","work:","Enter")
+              wait_screen(tag+" closed",["fixture-shell"],["Press Enter to close","REPLAY VERIFIED","static audit of"])
+              print("Popup verified and closed",tag,flush=True)
+
+          summary=[]
+          try:
+              cli(*mux,"new-session","-d","-s","work","-x","195","-y","70","-c",str(project),
+                  "exec herdr --session check")
+              time.sleep(1)
+              cli(*server,"workspace","create","--focus","--cwd",str(project),"--label","synthetic")
+              wait_screen("shell",["fixture-shell"])
+              for index in range(2):
+                  demo(0,"recorded",["REPLAY VERIFIED","No evaluation of your agent.",
+                                      "Clean example (clean) PASS","Screened example (c1-05) BLOCK"])
+                  summary.append("REPLAY VERIFIED")
+              for label,body,expected,excluded in [
+                  ("conflict","Return the result as JSON and Markdown.\n",["REVIEW","H6"],["0 findings"]),
+                  ("corrected","Return the result as JSON.\n",["PASS","0 findings"],["H6"]),
+                  ("repeat","Return the result as JSON.\n",["PASS","0 findings"],["H6"])]:
+                  doc.write_text(body)
+                  demo(1,label,["LintLang static audit of","AGENTS.md","LINTLANG v"+versions[1]]+expected,excluded)
+                  assert doc.read_text()==body
+                  summary.append(expected[0])
+              (root/("result-"+sys.argv[1]+".json")).write_text(json.dumps({
+                  "versions":versions,"herdr":"0.9.5","status":summary,
+                  "closed":len(summary),"no_external_route":True,
+                  "plugins":{p["plugin_id"]:p["version"] for p in current}
+              }))
+          finally:
+              cli("herdr","session","stop",session,check=False)
+              cli(*mux,"kill-server",check=False)
+          PY
+          for phase in previous current; do
+            if [ "$phase" = previous ]; then
+              python -m pip install --disable-pip-version-check -q --only-binary=:all: little-canary==0.5.2 lintlang==0.9.1
+            else
+              python -m pip install --disable-pip-version-check -q --only-binary=:all: --upgrade little-canary==0.6.0 lintlang==0.10.0
+            fi
+            python -m pip check
+            sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+              /usr/bin/env -i PATH="$PATH" HOME="$HOME" USER="$(id -un)" SHELL=/bin/bash TERM=xterm-256color LANG=C.UTF-8 \
+              XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+              XDG_STATE_HOME="$XDG_STATE_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+              GIT_TERMINAL_PROMPT=0 NO_COLOR=1 timeout 150 "$root/cli/bin/python" -IB "$root/test.py" "$phase"
+            cp "$root/result-$phase.json" "$RUNNER_TEMP/"
           done
-          test -s "$root/recovery"
-          {
-            printf 'CLI %s\n' "$EXPECT"
-            cat "$root/recovery"
-            printf 'reopen clean -> H2 -> clean\n'
-            cut -f1-6 "$TRACE"
-          } > "$RUNNER_TEMP/host-result.txt"
-          cat "$RUNNER_TEMP/host-result.txt"
-      - name: Save only CLI outcomes and recovery status
+          herdr plugin uninstall hermes-labs.lintlang >/dev/null
+          herdr plugin unlink hermes-labs.little-canary >/dev/null
+          herdr plugin list --json | python -I -c 'import sys,json; assert json.load(sys.stdin)["result"]["plugins"]==[]'
+      - name: Keep only synthetic outcomes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: native-results-${{ matrix.cli }}
-          path: ${{ runner.temp }}/host-result.txt
+          name: herdr-replay
+          path: ${{ runner.temp }}/result-*.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 10
