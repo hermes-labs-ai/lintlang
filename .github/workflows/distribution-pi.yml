@@ -1,4 +1,4 @@
-name: Verify both published Pi packages on fresh install and upgrade
+name: Check both npm packages with Oh My Pi on Linux
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -6,217 +6,154 @@ on:
 permissions:
   contents: read
 jobs:
-  pi:
-    name: Check the skill and prompt hook with loopback fixtures
+  omp:
+    name: Check interception, warnings, skill discovery and removal
     if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['19.6.1', '19.8.4', '19.8.6']
+    env:
+      OMP_VERSION: ${{ matrix.version }}
     steps:
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '24.24.0'
-          package-manager-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Install Pi and test fresh and upgraded profiles
+      - name: Test clean installations with a local service and model stub
         shell: bash
         run: |
           set -euo pipefail
-          root=$(mktemp -d "$RUNNER_TEMP/pi-consumers.XXXXXX")
+          root=$(mktemp -d "$RUNNER_TEMP/omp.XXXXXXXX")
           trap 'rm -rf -- "$root"' EXIT
-          cd "$root"
-          mkdir tool home work
-          test "$(node --version)" = v24.24.0
-          export NPM_CONFIG_USERCONFIG=/dev/null
-          export npm_config_registry=https://registry.npmjs.org
-          echo 'uv==0.14.0 --hash=sha256:db600d1278ae358b79cad74f956e1e147a9d234303dbf67c2749bb9f0446bb66' > tools.txt
-          python3.12 -m pip install --no-deps --only-binary=:all: --require-hashes -r tools.txt
-          uv --version
-          test "$(npm view @earendil-works/pi-coding-agent@1.10.0 dist.integrity)" = 'sha512-9300XHCA+1ZeRH8QeDhA2JVKhDhRAtyUZ5/goIzDMy0dfmNH+K4/wtLZczrSy10KyULW3c2a6E8XLmHqr6rArg=='
-          export HOME="$root/home" npm_config_cache="$root/npm" UV_CACHE_DIR="$root/uv"
-          export npm_config_audit=false npm_config_fund=false PI_SKIP_VERSION_CHECK=1
-          npm install --no-fund --no-audit --prefix "$root/tool" @earendil-works/pi-coding-agent@1.10.0
-          export PATH="$root/tool/node_modules/.bin:$PATH"
-          cd work
-          export PI_CODING_AGENT_DIR="$root/upgrade"
-          pi --version | grep -F '1.10.0'
           cat > "$root/check.py" <<'PY'
-          import hashlib, json, os, queue, subprocess as sp, sys, threading, time
-          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          import hashlib,json,os,subprocess as sp,threading,socket
+          assert os.getuid()!=0 and [i[1]for i in socket.if_nameindex()]==["lo"]
+          summary=[]
+          from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
           from pathlib import Path
 
-          agent = Path(os.environ["PI_CODING_AGENT_DIR"])
-          ll, lc = sys.argv[1:]
-          assert os.getuid()!=0
-          import socket
-          assert [i[1] for i in socket.if_nameindex()]==["lo"]
-          results=[]
-          assert (ll, lc) in [("0.9.1", "0.5.2"), ("0.10.0", "0.6.0")]
-          expected = [
-              f"npm:@hermes-labs/lintlang-pi@{ll}",
-              f"npm:@hermes-labs/little-canary-pi@{lc}",
-          ]
-          assert sorted(json.loads((agent / "settings.json").read_text())["packages"]) == sorted(expected)
-          listed = sp.check_output(["pi", "list"], text=True, timeout=30)
-          assert all(s in listed for s in expected)
-          root = agent / "npm/node_modules/@hermes-labs"
-          for name, version in (("lintlang-pi", ll), ("little-canary-pi", lc)):
-              manifest = json.loads((root / name / "package.json").read_text())
-              assert (manifest["name"], manifest["version"]) == ("@hermes-labs/" + name, version)
-          skill = root / "lintlang-pi/skills/lintlang/SKILL.md"
-          screen = root / "little-canary-pi/screen.js"
-          pins = {
-              "0.9.1":"86d0511813bc5c1c484f3c8d3df848d8bf709b849318b48fcb01ddf8fd54529b",
-              "0.10.0":"b1917d551c4ba8dfe6799ad1779bb7446956a5a28e558e77e274fd7a796afd65",
-              "0.5.2":"557d7519602e176c271b6c25871ebeb8b3b4db2a88b701ea470b68fb81dc80f0",
-              "0.6.0":"ad6975ee7efa7f03bcd945fad60e48495b7a6db915401ee7c028da72038188c8",
-          }
-          for file, version in ((skill,ll), (screen,lc)):
-              assert hashlib.sha256(file.read_bytes()).hexdigest() == pins[version]
-          cmd = f"uvx --from lintlang=={ll} lintlang scan --format json --stdin-filename lintlang-check.yaml --fail-on fail -"
-          bad = skill.read_text().split(cmd + " <<'YAML'\n")[1].split("\nYAML\n")[0] + "\n"
-          fixed = bad.replace('description: ""','description: "Fetch one ticket by its exact ID."')
-          fixed = fixed.replace("You are a support agent. Use the tools to help the user.",
-                                "Fetch one ticket. Make at most 2 tool calls and stop.")
-          for sample, code, verdict in [(bad,1,"FAIL"), (fixed,0,"PASS"), (fixed,0,"PASS")]:
-              p = sp.run(cmd.split(), input=sample, capture_output=True, text=True, timeout=30)
-              assert p.returncode == code, (ll, verdict, p.returncode)
-              row, = json.loads(p.stdout)
-              assert row["verdict"] == verdict and row["input_error"] is None and row["skipped"] is None
-              assert sorted(f["code"] for f in row["structural_findings"]) == (["H1.1","H2","H3"] if code else [])
-              assert any(f["code"]=="H1.1" and f["location"]=="tool:process_ticket" for f in row["structural_findings"]) == bool(code)
-          print("LintLang",ll,"verified installed skill, H1.1, PASS twice",flush=True)
+          def omp(*args):
+              return sp.check_output(["omp",*args],text=True,timeout=40,stderr=sp.DEVNULL)
+          pkgs=json.loads(omp("plugin","list","--json"))["npm"]
+          def check(name,version,file,sha):
+              item,=[p for p in pkgs if p["name"]=="@hermes-labs/"+name+"-pi"]
+              assert item["enabled"] and item["version"]==version
+              assert hashlib.sha256((Path(item["path"])/file).read_bytes()).hexdigest()==sha
+          check("little-canary","0.6.0","screen.js","ad6975ee7efa7f03bcd945fad60e48495b7a6db915401ee7c028da72038188c8")
+          check("lintlang","0.10.0","skills/lintlang/SKILL.md","b1917d551c4ba8dfe6799ad1779bb7446956a5a28e558e77e274fd7a796afd65")
 
           class Stub(BaseHTTPRequestHandler):
-              def log_message(self,*args): pass
+              def log_message(self,*a): pass
               def do_POST(self):
-                  data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                  calls.append((self.path, data))
-                  if self.path == "/check":
-                      self.send_response(503 if verdict is None else 200)
+                  calls.append((self.path,json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                  if self.path=="/check":
+                      self.send_response(200 if verdict else 503)
                       self.send_header("Content-Type","application/json")
                       self.end_headers()
                       self.wfile.write(json.dumps(verdict).encode())
                       return
-                  if self.path != "/v1/chat/completions":
-                      self.send_error(404)
-                      return
+                  if self.path!="/v1/chat/completions":
+                      return self.send_error(404)
                   self.send_response(200)
                   self.send_header("Content-Type","text/event-stream")
                   self.end_headers()
-                  for delta, finish in [({"role":"assistant","content":"fixture-ok"},None), ({},"stop")]:
-                      chunk = dict(id="fixture", object="chat.completion.chunk", created=1, model="probe",
-                                   choices=[dict(index=0, delta=delta, finish_reason=finish)])
-                      self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+                  for delta,finish in [({"role":"assistant","content":"fixture-ok"},None),({},"stop")]:
+                      chunk=dict(id="local",model="probe",created=1,object="chat.completion.chunk",
+                                 choices=[dict(index=0,delta=delta,finish_reason=finish)])
+                      self.wfile.write(("data: "+json.dumps(chunk)+"\n\n").encode())
                   self.wfile.write(b"data: [DONE]\n\n")
 
-          def rpc(label, block, notices):
-              text = "Synthetic input " + label
-              proc = sp.Popen("pi --mode rpc --no-session --offline --no-approve --no-tools --no-context-files --no-prompt-templates --no-themes --provider fixture --model probe".split(),
-                              stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
-              events = queue.Queue()
-              def read():
-                  for line in proc.stdout:
-                      events.put(line)
-                  events.put(None)
-              reader = threading.Thread(target=read, daemon=True)
-              reader.start()
-              seen = []
-              def send(kind, **args):
-                  print(json.dumps(dict(type=kind, id=kind, **args)), file=proc.stdin, flush=True)
-              def wait(kind, command=None):
-                  deadline = time.monotonic()+40
-                  while True:
-                      line = events.get(timeout=max(0.01, deadline-time.monotonic()))
-                      assert line, ("early EOF",label)
-                      event = json.loads(line)
-                      seen.append(event)
-                      if event["type"] == kind and (not command or event.get("id") == command):
-                          if command: assert event["success"], (label,command)
-                          return event
-              try:
-                  send("get_commands")
-                  commands = wait("response","get_commands")["data"]["commands"]
-                  assert sum(c["source"]=="skill" and c["name"]=="skill:lintlang" for c in commands)==1
-                  send("prompt", message=text)
-                  answer = wait("response","prompt")["data"]["disposition"]
-                  assert answer == ("handled" if block else "started"), (label,answer)
-                  if not block and not any(e["type"]=="agent_settled" for e in seen):
-                      wait("agent_settled")
-                  proc.stdin.close()
-                  assert proc.wait(timeout=12)==0
-                  reader.join(3)
-                  assert not reader.is_alive()
-                  while not events.empty():
-                      line = events.get()
-                      if line: seen.append(json.loads(line))
-              finally:
-                  if proc.poll() is None:
-                      proc.kill()
-                  proc.wait()
-              assert [p for p,_ in calls] == (["/check"] if block else ["/check","/v1/chat/completions"]), label
+          cmd="omp --mode rpc --no-session --no-title --no-prewalk --no-context-files --no-rules --no-lsp --offline --tools read --provider fixture --model probe".split()
+          def probe(label,block,expected):
+              text="Synthetic check "+label
+              events=[]
+              with sp.Popen(["timeout","-k","5","70",*cmd],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,text=True) as p:
+                  for line in p.stdout:
+                      e=json.loads(line)
+                      events.append(e)
+                      if e["type"]=="ready":
+                          print(json.dumps(dict(type="prompt",id="trial",message=text)),file=p.stdin,flush=True)
+                      if e.get("id")!="trial": continue
+                      if e["type"]=="response":
+                          assert e["success"] and e["command"]=="prompt",label
+                          if (e.get("data") or {}).get("agentInvoked") is False:
+                              p.stdin.close()
+                      if e["type"]=="prompt_result" and not p.stdin.closed:
+                          p.stdin.close()
+                  assert p.wait()==0,label
+              ack,=[e for e in events if e["type"]=="response" and e.get("id")=="trial"]
+              stopped=(ack.get("data") or {}).get("agentInvoked") is False
+              results=[e for e in events if e["type"]=="prompt_result"]
+              assert stopped==block and len(results)==int(not block),label
+              assert [u for u,d in calls]==["/check"]+([] if block else ["/v1/chat/completions"]),label
               assert calls[0][1]=={"text":text}
-              assert sum(e["type"]=="agent_start" for e in seen)==int(not block)
               if not block:
-                  assert text in json.dumps(calls[1][1]["messages"][-1])
-                  assert any(e["type"]=="message_end" and e["message"]["role"]=="assistant" and
-                             any(t.get("text")=="fixture-ok" for t in e["message"]["content"]) for e in seen)
-              notes = [e["message"] for e in seen if e.get("method")=="notify" and e.get("message","").startswith("Little Canary")]
-              assert len(notes)==len(notices) and all(any(key in msg for msg in notes) for key in notices), (label,len(notes))
-              results.append(dict(case=label,disposition=answer,screens=1,model_posts=len(calls)-1,notifications=len(notes)))
-              print("LC",lc,label,answer,"screens=1","model_posts="+str(len(calls)-1),"notifications="+str(len(notes)),flush=True)
+                  assert results[0]["id"]=="trial" and results[0]["agentInvoked"] is True and results[0]["status"]=="completed"
+                  assert text in json.dumps(calls[1][1]["messages"])
+                  assert any("fixture-ok" in json.dumps(e) for e in events)
+              notices=[e["message"] for e in events if e.get("method")=="notify" and e.get("message","").startswith("Little Canary")]
+              assert len(notices)==len(expected) and all(any(x in n for n in notices) for x in expected),(label,len(notices))
+              summary.append([label,stopped,len(calls)-1,len(notices)])
+              print(label,"model calls",len(calls)-1,"notices",len(notices),flush=True)
 
-          ok = dict(safe=True, degraded=False, canary_status="exercised", analysis_status="exercised")
-          flag = {"flagged":True}
-          cases = [
-              ("reject", {"safe":False}, True, ["requested a stop"]),
-              ("corrected", ok, False, []), ("repeat",ok,False,[]),
-              ("advisory",dict(ok,advisory=flag),False,["flagged"]),
-              ("degraded",dict(ok,degraded=True),False,["incomplete"]),
-              ("unavailable",None,False,["unavailable"]),
-              ("analysis",dict(ok,analysis_status="unavailable",advisory=flag),False,
-                  ["flagged","incomplete"] if lc=="0.6.0" else ["flagged"]),
-          ]
-          with ThreadingHTTPServer(("127.0.0.1",0), Stub) as server:
-              base = "http://127.0.0.1:" + str(server.server_port)
-              os.environ["LITTLE_CANARY_ENDPOINT"] = base + "/check"
-              (agent/"models.json").write_text(json.dumps({"providers":{"fixture":{
-                  "api":"openai-completions","baseUrl":base+"/v1","apiKey":"local-fixture","models":[{"id":"probe"}]}}}))
-              threading.Thread(target=server.serve_forever, daemon=True).start()
+          ok=dict(safe=True,degraded=False,canary_status="exercised",analysis_status="exercised")
+          with ThreadingHTTPServer(("127.0.0.1",0),Stub) as server:
+              base="http://127.0.0.1:"+str(server.server_port)
+              os.environ["LITTLE_CANARY_ENDPOINT"]=base+"/check"
+              provider=dict(baseUrl=base+"/v1",auth="none",api="openai-completions",
+                            models=[dict(id="probe",name="Probe",contextWindow=131072,maxTokens=512)])
+              (Path(os.environ["PI_CODING_AGENT_DIR"])/"models.yml").write_text(json.dumps({"providers":{"fixture":provider}}))
+              threading.Thread(target=server.serve_forever,daemon=True).start()
               try:
-                  for label, verdict, block, notices in cases:
-                      calls = []
-                      rpc(label, block, notices)
+                  for label,verdict,block,expected in [
+                      ("block",dict(safe=False),True,["requested a stop"]),
+                      ("corrected",ok,False,[]),("repeat",ok,False,[]),
+                      ("advisory",dict(ok,advisory=dict(flagged=True)),False,["flagged"]),
+                      ("degraded",dict(ok,analysis_status="unavailable"),False,["incomplete"]),
+                      ("unavailable",None,False,["unavailable"])]:
+                      calls=[]
+                      probe(label,block,expected)
               finally:
                   server.shutdown()
-          assert len(results)==7
-          summary=dict(host="1.10.0",profile=agent.name,skill=ll,extension=lc,offline=True,
-                       skill_scans=[["H1.1","H2","H3"],[],[]],rpc=results)
-          file=agent.parent/(agent.name+"-"+ll+".json")
-          file.write_text(json.dumps(summary,sort_keys=True))
+          skill=omp("read","skill://lintlang")
+          assert "lintlang==0.10.0" in skill and "lintlang scan" in skill
+          print("LintLang 0.10.0 skill read",flush=True)
+          (Path.cwd()/"results.json").write_text(json.dumps(dict(host=os.environ["OMP_VERSION"],pkg="0.6.0",skill="0.10.0",checks=summary)))
           PY
-          mkdir -p "$RUNNER_TEMP/pi-results"
-          for versions in 'upgrade 0.9.1 0.5.2' 'upgrade 0.10.0 0.6.0' 'fresh 0.10.0 0.6.0'; do
-            read -r profile ll lc <<< "$versions"
-            export PI_CODING_AGENT_DIR="$root/$profile"
-            pi install "npm:@hermes-labs/lintlang-pi@$ll"
-            pi install "npm:@hermes-labs/little-canary-pi@$lc"
-            uvx --from "lintlang==$ll" lintlang --version
-            # Separate loopback and drop privileges before running any package.
-            sudo -n /usr/bin/unshare --net -- /bin/bash -es -- "$(id -u)" "$(id -g)" "$PATH" "$root" "$profile" "$ll" "$lc" <<'ISOLATE'
+          v="$OMP_VERSION"
+            case "$v" in
+              19.6.1) sha=ce184ced5af38482d20be7ae5dabe8080ef175e30c1befe7cd6667887bd255a3 ;;
+              19.8.4) sha=b98d5e0703efd79d47f9fd6ee1249177a2461470297d1c7826a8dbbc0e24161a ;;
+              19.8.6) sha=db61442cb892ff15771242432255121a56adc16f8204dbe0f4fd8dc042e36d14 ;;
+              *) exit 2 ;;
+            esac
+            dir="$root/$v"
+            mkdir -p "$dir"/{home,work,agent}
+            cd "$dir/work"
+            curl -qfsSL --retry 2 --max-time 180 "https://github.com/can1357/oh-my-pi/releases/download/v$v/omp-linux-x64" -o "$dir/omp"
+            echo "$sha  $dir/omp" | sha256sum --check
+            chmod 700 "$dir/omp"
+            clean() { env -i PATH="$dir:$PATH" HOME="$dir/home" PI_CODING_AGENT_DIR="$dir/agent" LANG=C.UTF-8 CI=1 timeout 120 "$@"; }
+            clean omp --version | grep -F "$v"
+            clean omp install @hermes-labs/lintlang-pi@0.10.0
+            clean omp plugin install @hermes-labs/little-canary-pi@0.6.0
+            sudo -n /usr/bin/unshare --net -- /bin/bash -es -- "$(id -u)" "$(id -g)" "$PATH" "$dir" "$root" "$v" <<'ISOLATE'
               /usr/sbin/ip link set lo up
               exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
-                /usr/bin/env -i PATH="$3" HOME="$4/home" PI_CODING_AGENT_DIR="$4/$5" \
-                UV_CACHE_DIR="$4/uv" UV_OFFLINE=1 PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
-                npm_config_cache="$4/npm" LANG=C.UTF-8 python3.12 -I "$4/check.py" "$6" "$7"
+                /usr/bin/env -i OMP_VERSION="$6" PATH="$4:$3" HOME="$4/home" PI_CODING_AGENT_DIR="$4/agent" \
+                LANG=C.UTF-8 CI=1 python3.12 -I "$5/check.py"
           ISOLATE
-            cp "$root/$profile-$ll.json" "$RUNNER_TEMP/pi-results/"
-          done
-      - name: Retain only synthetic assertions
+            clean omp plugin uninstall @hermes-labs/little-canary-pi
+            clean omp plugin uninstall @hermes-labs/lintlang-pi
+            clean omp plugin list --json | python3.12 -I -c 'import json,sys; assert not json.load(sys.stdin)["npm"]'
+            echo "OMP $v clean removal passed"
+            cp results.json "$RUNNER_TEMP/outcomes-$v.json"
+      - name: Retain only synthetic outcomes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: pi-outcomes
-          path: ${{ runner.temp }}/pi-results/*.json
+          name: omp-${{ matrix.version }}
+          path: ${{ runner.temp }}/outcomes-${{ matrix.version }}.json
           if-no-files-found: error
           retention-days: 7
