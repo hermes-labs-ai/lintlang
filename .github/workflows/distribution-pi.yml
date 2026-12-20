@@ -76,12 +76,15 @@ jobs:
               assert hashlib.sha256(file.read_bytes()).hexdigest() == pins[version]
           cmd = f"uvx --from lintlang=={ll} lintlang scan --format json --stdin-filename lintlang-check.yaml --fail-on fail -"
           bad = skill.read_text().split(cmd + " <<'YAML'\n")[1].split("\nYAML\n")[0] + "\n"
-          fixed = bad.replace('description: ""','description: "Get the current status of a support ticket by ticket_id when the user requests a status update."')
+          fixed = bad.replace('description: ""','description: "Fetch one ticket by its exact ID."')
+          fixed = fixed.replace("You are a support agent. Use the tools to help the user.",
+                                "Fetch one ticket. Make at most 2 tool calls and stop.")
           for sample, code, verdict in [(bad,1,"FAIL"), (fixed,0,"PASS"), (fixed,0,"PASS")]:
               p = sp.run(cmd.split(), input=sample, capture_output=True, text=True, timeout=30)
-              assert p.returncode == code, (ll, p.returncode)
+              assert p.returncode == code, (ll, verdict, p.returncode)
               row, = json.loads(p.stdout)
               assert row["verdict"] == verdict and row["input_error"] is None and row["skipped"] is None
+              assert sorted(f["code"] for f in row["structural_findings"]) == (["H1.1","H2","H3"] if code else [])
               assert any(f["code"]=="H1.1" and f["location"]=="tool:process_ticket" for f in row["structural_findings"]) == bool(code)
           print("LintLang",ll,"verified installed skill, H1.1, PASS twice",flush=True)
 
@@ -189,7 +192,7 @@ jobs:
                   server.shutdown()
           assert len(results)==7
           summary=dict(host="1.10.0",profile=agent.name,skill=ll,extension=lc,offline=True,
-                       skill_scans=["H1.1","PASS","PASS"],rpc=results)
+                       skill_scans=[["H1.1","H2","H3"],[],[]],rpc=results)
           file=agent.parent/(agent.name+"-"+ll+".json")
           file.write_text(json.dumps(summary,sort_keys=True))
           PY
