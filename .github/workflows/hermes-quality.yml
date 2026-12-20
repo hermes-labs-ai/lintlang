@@ -171,6 +171,9 @@ jobs:
               await vscode.window.showTextDocument(file);
               const active = () => vscode.extensions.getExtension('hermes-labs-ai.lintlang')?.isActive;
               assert.ok(!active());
+              await assert.rejects(vscode.commands.executeCommand('lintlang.scanActiveFile'),
+                                   /not found|not registered|not available|not supported|untrusted|workspace trust/i);
+              assert.ok(!active());
               assert.ok(!(await vscode.commands.getCommands()).includes('lintlang.scanActiveFile'));
               assert.ok(!vscode.languages.getDiagnostics(file.uri).some(d => d.source === 'LintLang'));
               fs.writeFileSync(marker, JSON.stringify({ host: vscode.version, version, cli, restricted: true }));
@@ -186,7 +189,11 @@ jobs:
             assert.equal(vscode.workspace.workspaceFolders[0].uri.fsPath, workspace);
             assert.equal(vscode.workspace.isTrusted, true);
             assert.equal(vscode.workspace.getConfiguration('lintlang').inspect('pythonPath').globalValue, python);
-            assert.ok((await vscode.commands.getCommands()).includes('lintlang.scanActiveFile'));
+            // Contributions exist before a command's first invocation. Registration is lazy.
+            const [contribution] = ext.packageJSON.contributes.commands;
+            assert.equal(contribution.command, 'lintlang.scanActiveFile');
+            assert.equal(contribution.enablement, 'isWorkspaceTrusted && resourceScheme == file');
+            assert.equal(ext.packageJSON.capabilities.untrustedWorkspaces.supported, false);
             const clean = 'Return the result as JSON.\n';
             const conflict = 'Return the result as JSON and Markdown.\n';
             const notes = [];
@@ -212,6 +219,7 @@ jobs:
                 assert.equal(vscode.window.activeTextEditor.document.uri.toString(), doc.uri.toString());
                 await vscode.commands.executeCommand('lintlang.scanActiveFile');
                 assert.ok(ext.isActive);
+                assert.ok((await vscode.commands.getCommands()).includes('lintlang.scanActiveFile'));
                 await waitCount(h6 ? 1 : 0);
                 assert.ok(hasReport(), 'expected a scan result even for a clean document');
                 if (h6) {
