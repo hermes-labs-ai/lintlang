@@ -20,7 +20,14 @@ jobs:
         run: |
           set -euo pipefail
           root=$(mktemp -d "$RUNNER_TEMP/buildkite-test.XXXXXX")
-          trap 'rm -rf -- "$root"' EXIT
+          cleanup_fixture() {
+            if [[ -d "$root/home/go/pkg/mod" ]]; then
+              chmod -R u+w -- "$root/home/go/pkg/mod"
+            fi
+            rm -rf -- "$root"
+            test ! -e "$root"
+          }
+          trap cleanup_fixture EXIT
           cd "$root"
           mkdir bin project cache tmp home
           git init -q project
@@ -30,6 +37,7 @@ jobs:
           export PATH="$root/bin:$PATH"
           env -i PATH="$PATH" HOME="$root/home" buildkite-agent --version | grep -F '4.23.0'
           export HOME="$root/home" GOTOOLCHAIN=go1.27.3 GOTELEMETRY=off
+          export GOMODCACHE="$root/home/go/pkg/mod"
           go version
           cat > pipeline.go <<'GO'
           package main
@@ -66,7 +74,7 @@ jobs:
                     BUILDKITE_BUILD_CHECKOUT_PATH=str(repo),BUILDKITE_NO_COLOR="true",PIP_DISABLE_PIP_VERSION_CHECK="1")
           def run(args,stage,extra=None):
               p=sp.run(args,env={**base,**(extra or {})},cwd=repo,capture_output=True,timeout=160,text=True)
-              if p.returncode:
+              if p.returncode and (stage=="resolve" or "Running: lintlang" not in p.stdout+p.stderr):
                   s=p.stdout+p.stderr
                   words=["unknown flag","flag provided but not defined","required flag","dry-run","missing",
                          "plugins-enabled","could not","unexpected","plugin failed","invalid","unknown",
@@ -133,9 +141,9 @@ jobs:
           for label in ("corrected","repeat"):
               trial("v1.0.1",label,named,0,["PASS","0 findings"])
               assert doc.read_text()==good
-          trial("v1.0.1","missing",{"path":"lost.yaml"},1,["lost.yaml"])
+          trial("v1.0.1","missing",{"path":"lost.yaml"},1,["lost.yaml","ERROR"])
           (repo/"tools.py").write_bytes(b"\xff\n")
-          trial("v1.0.1","mixed",{"path":["agent.yaml","tools.py"]},1,["tools.py","agent.yaml"])
+          trial("v1.0.1","mixed",{"path":["agent.yaml","tools.py"]},1,["tools.py","agent.yaml","ERROR"])
           (repo/"tools.py").write_text("def fetch_order(order_id: str):\n    \"\"\"Look up a single order by its ID.\"\"\"\n    return order_id\n")
           trial("v1.0.1","mixed-corrected",{"path":["agent.yaml","tools.py"]},0,["agent.yaml"])
           (repo/"AGENTS.md").write_text("Return the result as JSON and Markdown.\n")
