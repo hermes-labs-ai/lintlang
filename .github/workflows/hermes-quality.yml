@@ -138,12 +138,14 @@ jobs:
             curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' --max-time 150 -o "$1" "$2"
             printf '%s  %s\n' "$3" "$1" | sha256sum --check -
           }
-          get editor.tar.gz 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/code-stable-x64-1797643138.tar.gz' 'c1deb877948ed2fc6245ed022871e965c75111387ca7a379006008d5386e8255'
+          get editor.deb 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/code_1.151.1-1797643246_amd64.deb' 'a640c30d7111d6d0bddf9e8aa3ebec9a9a541a43d2299453eb75ad77123f7d93'
           get ms.vsix 'https://hermes-labs-ai.gallery.vsassets.io/_apis/public/gallery/publisher/hermes-labs-ai/extension/lintlang/0.9.4/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage' '807623eccc5d5e5a380b41d1a9176a5abffeb8d42adbaf0d980ac49f3b3cf15a'
           get open.vsix 'https://open-vsx.org/api/hermes-labs-ai/lintlang/0.9.5/file/download' '843a0104d353b54b429a9583a332c4cd00c9c0b22a4880df4def22be10807fcb'
-          tar -xzf editor.tar.gz
-          bin="$work/VSCode-linux-x64/bin/code"
-          host="$work/VSCode-linux-x64/code"
+          printf '%s\n' 'code code/add-microsoft-repo boolean false' | sudo debconf-set-selections
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./editor.deb
+          bin=/usr/bin/code
+          host=/usr/share/code/code
+          test -x "$bin" && test -x "$host"
           "$bin" --version
           mkdir verification
           cat > verification/package.json <<'JSON'
