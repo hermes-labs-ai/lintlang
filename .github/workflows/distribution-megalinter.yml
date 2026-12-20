@@ -1,0 +1,109 @@
+name: Verify LintLang in the multi-linter container
+on:
+  push:
+    branches: ["codex/distribution-host-proof-20261220"]
+    paths: [".github/workflows/distribution-megalinter.yml"]
+permissions:
+  contents: read
+jobs:
+  docker:
+    name: Keep an existing linter enabled through LintLang failures and repairs
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check plugin installation, scope, thresholds and both reporters
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          image=ghcr.io/oxsecurity/megalinter-ci_light:v10.2.0@sha256:c8a03e7c1aa68460ae7cf5f943447f5ccb51410f400d394b96e085e8d49e7cb8
+          docker pull --platform linux/amd64 "$image"
+          test "$(docker image inspect -f '{{.Architecture}}' "$image")" = amd64
+          release=https://raw.githubusercontent.com/hermes-labs-ai/lintlang/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+          descriptor="$release/mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml"
+          curl -fsSL --retry 2 --max-time 45 "$descriptor" -o plugin.yaml
+          curl -fsSL --retry 2 --max-time 45 "$release/samples/fixtures/frontmatter-boundary/missing-trigger/SKILL.md" -o review.md
+          echo 'c01b3662426030c287e8eca54de6dccbd3f9e6feb1f8a856d96306eb88605507  plugin.yaml' | sha256sum -c -
+          echo 'dd2e3ab6120d1222f12b4cf5fb08bb88bab749eebc498e96be7ffc0cd4f5233a  review.md' | sha256sum -c -
+          mkdir evidence
+          printf 'tools:\n  - name: run shell\n    command: "run"\n' > bad.yaml
+          printf 'tools:\n  - name: fetch_order\n    description: Fetch an order by its exact identifier.\n' > fixed.yaml
+          for scenario in bad fixed repeat review; do
+            work="$RUNNER_TEMP/ml-$scenario"
+            mkdir "$work"
+            cp bad.yaml "$work/metadata.yaml"
+            cp fixed.yaml "$work/agent.yaml"
+            if [[ "$scenario" == bad ]]; then cp bad.yaml "$work/agent.yaml"; fi
+            if [[ "$scenario" == review ]]; then cp review.md "$work/SKILL.md"; fi
+            printf '#!/bin/sh\nexit 0\n' > "$work/check.sh"
+            cat > "$work/.mega-linter.yml" <<CFG
+          PLUGINS:
+            - $descriptor
+          ENABLE_LINTERS:
+            - BASH_SHELLCHECK
+            - AI_LINTLANG
+          VALIDATE_ALL_CODEBASE: true
+          JSON_REPORTER: true
+          SARIF_REPORTER: true
+          LOG_LEVEL: INFO
+          CFG
+            (cd "$work" && sha256sum .mega-linter.yml check.sh agent.yaml metadata.yaml) > "$scenario.sha256"
+            rc=0
+            timeout 270 docker run --rm --platform linux/amd64 --mount "type=bind,src=$work,dst=/tmp/lint" \
+              -e DEFAULT_WORKSPACE=/tmp/lint "$image" > "$scenario.log" 2>&1 || rc=$?
+            echo "Scenario $scenario ended with $rc"
+            (cd "$work" && sha256sum -c "$RUNNER_TEMP/$scenario.sha256")
+            python -I - "$work" "$scenario" "$rc" "$image" <<'PY'
+          from pathlib import Path
+          import json,re,sys
+          root,case,rc,image=sys.argv[1:]
+          folder=Path(root)/"megalinter-reports"
+          report=folder/"mega-linter-report.json"
+          sarif=folder/"megalinter-report.sarif"
+          if not report.is_file() or not sarif.is_file():
+              log=Path(case+".log").read_text(errors="replace")
+              for marker in ("[Plugins]", "Successfully installed", "Error while running install", "failed to install",
+                             "Unable to find", "AI_LINTLANG", "BASH_SHELLCHECK","No files", "Traceback",
+                             "ERROR", "JSON Reporter", "SARIF Reporter", "ModuleNotFoundError"):
+                  print(marker,log.count(marker))
+              raise RuntimeError("Missing required JSON and SARIF reports")
+          r=json.loads(report.read_bytes())
+          sr=json.loads(sarif.read_bytes())
+          linters={entry["name"]:entry for entry in r["linters"] if entry.get("is_active")}
+          print("Active", sorted(linters))
+          assert set(linters)=={"AI_LINTLANG","BASH_SHELLCHECK"}
+          def names(linter):
+              return sorted(Path(f).name for f in linters[linter]["files"])
+          files=names("AI_LINTLANG")
+          print("Selected",files,names("BASH_SHELLCHECK"))
+          assert files==(["SKILL.md","agent.yaml"] if case=="review" else ["agent.yaml"])
+          assert names("BASH_SHELLCHECK")==["check.sh"] and int(linters["BASH_SHELLCHECK"]["return_code"])==0
+          assert int(rc)==int(r["return_code"])==int(linters["AI_LINTLANG"]["return_code"])==int(case=="bad")
+          assert sr["version"]=="2.1.0"
+          run,=[q for q in sr["runs"] if q["tool"]["driver"]["name"].lower()=="lintlang"]
+          driver=run["tool"]["driver"]
+          assert driver["semanticVersion"]=="0.10.0" and run["invocations"][0]["executionSuccessful"]
+          seen=[]
+          for item in run["results"]:
+              loc=item["locations"][0]["physicalLocation"]
+              seen.append([item["ruleId"],Path(loc["artifactLocation"]["uri"]).name,loc["region"]["startLine"],item["level"]])
+          print("Findings",seen)
+          if case=="bad":
+              assert seen==[["H1.1","agent.yaml",2,"error"]]
+          elif case=="review":
+              assert sorted(tuple(x[:3]) for x in seen)==[("H1.8","SKILL.md",3),("H1.9","SKILL.md",2)]
+          else:
+              assert not seen
+          summary=dict(scenario=case,exit=int(rc),files=files,results=seen,cli=driver["semanticVersion"],
+                       shellcheck=names("BASH_SHELLCHECK"),image=image,docker=sr["properties"]["dockerImage"])
+          Path("evidence/"+case+".json").write_text(json.dumps(summary,sort_keys=True))
+          PY
+          done
+      - name: Retain sanitized fixture results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: megalinter-outcomes
+          path: ${{ runner.temp }}/evidence/*.json
+          if-no-files-found: error
+          retention-days: 7
