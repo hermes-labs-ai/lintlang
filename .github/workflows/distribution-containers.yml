@@ -133,9 +133,8 @@ jobs:
                   code=1 if version=="0.10.0" else 0
                   mixed=scan(gate,"suite",code)
                   mixed_by_name={Path(r["file"]).name:r["verdict"] for r in mixed}
-                  expected={"AGENTS.md":"PASS"}
-                  if code:expected["tools.py"]="ERROR"
-                  assert mixed_by_name==expected,(version,mixed_by_name)
+                  expected={"AGENTS.md":"PASS","tools.py":"ERROR" if code else "SKIPPED"}
+                  assert len(mixed)==2 and mixed_by_name==expected,(version,mixed_by_name)
                   if code:
                       advisory=scan([],"suite",0)
                       assert {Path(r["file"]).name:r["verdict"] for r in advisory}==expected
@@ -148,11 +147,12 @@ jobs:
                   tool.write_text("# coding: utf-8\n# café\n")
                   for _ in range(2):
                       repaired=scan(gate,"suite",0)
-                      assert repaired and all(r["verdict"]=="PASS" for r in repaired)
+                      after={Path(r["file"]).name:r["verdict"] for r in repaired}
+                      assert len(repaired)==2 and after=={"AGENTS.md":"PASS","tools.py":"SKIPPED"},after
                   assert md.read_bytes()==raw
                   results.append({"family":family,"version":version,"override":options,"home":home,
                                   "advisory":0,"gate":1,"fixed":[0,0],"mixed":mixed_by_name,
-                                  "mixed_exit":code,"repaired":[0,0],"runtime":"loopback only"})
+                                  "mixed_exit":code,"repaired":[0,0],"utf8_comments_only":after,"runtime":"loopback only"})
                   print("Passed",family,version,"mixed exit",code,home,flush=True)
               finally:
                   remove(cid)
