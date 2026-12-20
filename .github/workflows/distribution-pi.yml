@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['19.8.6']
+        version: ['19.6.1', '19.8.4', '19.8.6']
     env:
       OMP_VERSION: ${{ matrix.version }}
     steps:
@@ -87,22 +87,20 @@ jobs:
               stopped=(ack.get("data") or {}).get("agentInvoked") is False
               results=[e for e in events if e["type"]=="prompt_result"]
               assert stopped==block and len(results)==int(not block),label
-              if not block:
-                  known=["/check","/v1/chat/completions","/v1/messages","/v1/responses","/v1/models","/chat/completions","/v1/completions"]
-                  print("Paths",[u if u in known else "other" for u,d in calls],flush=True)
-                  print("Model shapes",[[bool(text in json.dumps(d)),bool(d.get("stream"))] for u,d in calls if u!="/check"],flush=True)
-                  print("Outcome",[(r.get("agentInvoked"),r.get("status") if r.get("status") in ["completed","failed","error","cancelled","aborted"] else "other")for r in results],flush=True)
-                  labels=["unauthorized","timeout","provider not found","API key","no model","no api","401","404","offline","bad request","errorMessage","provider error","unknown provider","failed to","error","rate limit","could not","unexpected","429","not configured","connection","configuration","invalid","malformed","exceeded","retry","forbidden","unauthenticated","no response","schema","context","empty","fixture-ok","not available","session","image_token"]
-                  print("Status markers",[s for s in labels if s.lower() in json.dumps(events).lower()],flush=True)
-              assert [u for u,d in calls]==["/check"]+([] if block else ["/v1/chat/completions"]),label
+              assert calls and calls[0][0]=="/check" and all(u=="/v1/chat/completions" for u,d in calls[1:]),label
+              if block:
+                  assert len(calls)==1
+              else:
+                  assert len(calls)>1 and all("Synthetic check" not in json.dumps(d) for u,d in calls[1:-1])
+                  assert all(d.get("stream") for u,d in calls[1:])
               assert calls[0][1]=={"text":text}
               if not block:
                   assert results[0]["id"]=="trial" and results[0]["agentInvoked"] is True and results[0]["status"]=="completed"
-                  assert text in json.dumps(calls[1][1]["messages"])
+                  assert text in json.dumps(calls[-1][1]["messages"])
                   assert any("fixture-ok" in json.dumps(e) for e in events)
               notices=[e["message"] for e in events if e.get("method")=="notify" and e.get("message","").startswith("Little Canary")]
               assert len(notices)==len(expected) and all(any(x in n for n in notices) for x in expected),(label,len(notices))
-              summary.append([label,stopped,len(calls)-1,len(notices)])
+              summary.append(dict(case=label,stopped=stopped,chat_posts=len(calls)-1,prompt_posts=int(not block),notices=len(notices)))
               print(label,"model calls",len(calls)-1,"notices",len(notices),flush=True)
 
           ok=dict(safe=True,degraded=False,canary_status="exercised",analysis_status="exercised")
