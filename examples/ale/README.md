@@ -62,8 +62,9 @@ Reply only in Markdown.
 ```
 
 Run `:ALELint`, then `:llist` to see the H6 warning. Go to line 1 with
-`:1` and run `:ALEDetail` to see the suggested rewrite. Remove the last
-line without saving and run `:ALELint` again. The warning should clear.
+`:1` and run `:ALEDetail` to see the suggested rewrite. Close the preview with
+`:pclose` to return to `AGENTS.md`. Remove the last line without saving and
+run `:ALELint` again. The warning should clear.
 
 Use `:ALEInfo` to inspect a missing executable or command failure.
 A CLI scan error appears as an editor diagnostic.
