@@ -23,6 +23,7 @@ jobs:
           trap 'rm -rf -- "$root"' EXIT
           cd "$root"
           mkdir bin project cache tmp home
+          git init -q project
           curl -fsSL --retry 2 --max-time 130 -o agent.tgz https://github.com/buildkite/agent/releases/download/v4.23.0/buildkite-agent-linux-amd64-4.23.0.tar.gz
           echo 'c2f69cd9572b3ca9b304a967e08001af058ab2ce780f12017844e722cda06c44  agent.tgz' | sha256sum -c -
           tar -xzf agent.tgz -C bin ./buildkite-agent
@@ -36,7 +37,7 @@ jobs:
           repo=root/"project"
           cache=root/"cache"
           base=dict(PATH=os.environ["PATH"],HOME=str(root/"home"),TMPDIR=str(root/"tmp"),LANG="C.UTF-8",
-                    GIT_TERMINAL_PROMPT="0",NO_COLOR="1",BUILDKITE_AGENT_ENDPOINT="http://127.0.0.1:1",
+                    GIT_TERMINAL_PROMPT="0",NO_COLOR="1",
                     BUILDKITE_BUILD_CHECKOUT_PATH=str(repo),BUILDKITE_NO_COLOR="true",PIP_DISABLE_PIP_VERSION_CHECK="1")
           def run(args,stage,extra=None):
               p=sp.run(args,env={**base,**(extra or {})},cwd=repo,capture_output=True,timeout=160,text=True)
@@ -49,6 +50,16 @@ jobs:
                          "plugin-validation","no such file","plugins path","not available","skipping","checkout",
                          "Running: lintlang","LintLang scan","FAIL","REVIEW","ERROR","H1.1","H6","agent.yaml",
                          "input error","file does not exist","unrecognized","already exists","bad format","unable"]
+                  categories=["agent-access-token","BUILDKITE_AGENT_ACCESS_TOKEN","job parameter","job ID",
+                              "required","configuration","environment","token","credentials","no command",
+                              "plugin","agent","missing","repository","branch","checkout","phase","pipeline",
+                              "BUILDKITE_JOB_ID","BUILDKITE_BUILD_CHECKOUT_PATH","BUILDKITE_COMMIT",
+                              "flag","unknown","argument","found","not configured","file","dry","format",
+                              "bootstrap","option","missing value","invalid","configuration file","root","parse",
+                              "path","permission","job","upload","Workspace","YAML","JSON","commit","git",
+                              "unexpected","endpoint","deprecated","not supported","step","must be","include",
+                              "does not exist","absolute","not a","malformed","agent","specified","variable"]
+                  print("Trial diagnostics",stage,[(len(line),[i for i,w in enumerate(categories) if w.lower() in line.lower()])for line in s.splitlines()[-5:]],flush=True)
                   print("Trial status",stage,p.returncode,[w for w in words if w.lower() in s.lower()],flush=True)
               return p
           pin={"v1.0.0":"dc9664f2e08bc9d4141af2be88741aa9d42559ff",
@@ -58,7 +69,7 @@ jobs:
               version=cfg.get("version",{"v1.0.1":"0.10.0","v1.0.0":"0.9.0"}[tag])
               path=root/"pipeline.yml"
               path.write_text("steps:\n  - label: Evaluate\n    plugins:\n      - hermes-labs-ai/lintlang#"+tag+": "+(json.dumps(cfg) if cfg else "~")+"\n")
-              data=run([agent,"pipeline","upload","--dry-run","--format","json",str(path)],"resolve")
+              data=run([agent,"pipeline","upload","--dry-run=true","--format=json",str(path)],"resolve")
               assert data.returncode==0
               job=json.loads(data.stdout)["steps"][0]
               plugins=job["plugins"]
@@ -69,7 +80,7 @@ jobs:
                     "--commit","HEAD","--branch","main","--agent","fixture","--organization","fixture",
                     "--pipeline","fixture","--pipeline-provider","github","--plugins-path",str(cache),
                     "--phases","plugin","--phases","command","--plugin-validation","--pty=false","--no-job-api"]
-              p=run(args,name,{"BUILDKITE_PLUGINS":json.dumps(plugins)})
+              p=run(args,name,{"BUILDKITE_AGENT_ENDPOINT":"http://127.0.0.1:1","BUILDKITE_PLUGINS":json.dumps(plugins)})
               s=p.stdout+p.stderr
               assert "Running: lintlang "+version+" " in s, (name,"scanner command")
               assert p.returncode==status, (name,p.returncode)
