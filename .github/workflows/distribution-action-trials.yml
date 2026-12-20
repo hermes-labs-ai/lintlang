@@ -1,0 +1,230 @@
+name: Check both supported LintLang Action pins
+on:
+  push:
+    branches: ["codex/distribution-host-proof-20261220"]
+    paths: [".github/workflows/distribution-action-trials.yml"]
+permissions:
+  contents: read
+jobs:
+  action_091:
+    name: LintLang Action 0.9.1 on a fresh runner
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Prepare two synthetic inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'tools:\n  - name: run shell\n    command: "run"\n' > tool.yaml
+          printf '%s\n' '---' 'name: [' '---' '# Test' '' 'Always check configuration.' > SKILL.md
+          sha256sum tool.yaml SKILL.md > inputs.sha256
+      - name: 0.9.1 advisory
+        id: advisory
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
+        with:
+          path: tool.yaml
+          sarif-file: results/advisory.sarif
+      - name: 0.9.1 blocking
+        id: blocking
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
+        with:
+          path: tool.yaml
+          fail-on: fail
+          sarif-file: results/blocking.sarif
+      - name: 0.9.1 invalid
+        id: invalid
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
+        with:
+          path: SKILL.md
+          sarif-file: results/invalid.sarif
+      - name: 0.9.1 invalid_strict
+        id: invalid_strict
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
+        with:
+          path: SKILL.md
+          fail-on: fail
+          sarif-file: results/invalid_strict.sarif
+      - name: Confirm unchanged input and fix the tool description
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c inputs.sha256
+          printf 'tools:\n  - name: fetch_order\n    description: Fetch an order by its exact identifier.\n' > tool.yaml
+          sha256sum tool.yaml SKILL.md > corrected.sha256
+      - name: 0.9.1 fixed
+        id: fixed
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
+        with:
+          path: tool.yaml
+          fail-on: fail
+          sarif-file: results/fixed.sarif
+      - name: 0.9.1 repeat
+        id: repeat
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
+        with:
+          path: tool.yaml
+          fail-on: fail
+          sarif-file: results/repeat.sarif
+      - name: Verify exit outcomes, six SARIF reports and correction
+        shell: bash
+        env:
+          ADVISORY: ${{ steps.advisory.outcome }}
+          BLOCKING: ${{ steps.blocking.outcome }}
+          INVALID: ${{ steps.invalid.outcome }}
+          INVALID_STRICT: ${{ steps.invalid_strict.outcome }}
+          FIXED: ${{ steps.fixed.outcome }}
+          REPEAT: ${{ steps.repeat.outcome }}
+        run: |
+          set -euo pipefail
+          sha256sum -c corrected.sha256
+          python -I - <<'PY'
+          import json, os
+          from pathlib import Path
+          version = "0.9.1"
+          for example in ("advisory", "blocking", "invalid", "invalid_strict", "fixed", "repeat"):
+              rejected = example.startswith("invalid") and version == "0.10.0"
+              outcome = "failure" if example == "blocking" or rejected else "success"
+              assert os.environ[example.upper()] == outcome, (example, outcome)
+              sarif = json.loads((Path("results") / (example + ".sarif")).read_bytes())
+              assert sarif["version"] == "2.1.0"
+              run, = sarif["runs"]
+              assert run["tool"]["driver"]["semanticVersion"] == version
+              invocation, = run["invocations"]
+              assert invocation["executionSuccessful"] == (not rejected)
+              if rejected:
+                  note, = invocation["toolExecutionNotifications"]
+                  assert note["level"] == "error" and note["descriptor"]["id"] == "LL_INPUT_ERROR"
+              if example in ("advisory", "blocking"):
+                  result, = run["results"]
+                  assert result["ruleId"] == "H1.1" and result["level"] == "error"
+                  loc = result["locations"][0]["physicalLocation"]
+                  assert loc["artifactLocation"]["uri"] == "tool.yaml" and loc["region"]["startLine"] == 2
+              else:
+                  assert run["results"] == []
+              print(version, example, outcome, "input error" if rejected else "scan completed")
+          PY
+      - name: Retain only the six synthetic reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: lintlang-sarif-0.9.1
+          if-no-files-found: error
+          path: results/*.sarif
+          retention-days: 7
+  action_0100:
+    name: LintLang Action 0.10.0 on a fresh runner
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Prepare two synthetic inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'tools:\n  - name: run shell\n    command: "run"\n' > tool.yaml
+          printf '%s\n' '---' 'name: [' '---' '# Test' '' 'Always check configuration.' > SKILL.md
+          sha256sum tool.yaml SKILL.md > inputs.sha256
+      - name: 0.10.0 advisory
+        id: advisory
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+        with:
+          path: tool.yaml
+          sarif-file: results/advisory.sarif
+      - name: 0.10.0 blocking
+        id: blocking
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+        with:
+          path: tool.yaml
+          fail-on: fail
+          sarif-file: results/blocking.sarif
+      - name: 0.10.0 invalid
+        id: invalid
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+        with:
+          path: SKILL.md
+          sarif-file: results/invalid.sarif
+      - name: 0.10.0 invalid_strict
+        id: invalid_strict
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+        with:
+          path: SKILL.md
+          fail-on: fail
+          sarif-file: results/invalid_strict.sarif
+      - name: Confirm unchanged input and fix the tool description
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c inputs.sha256
+          printf 'tools:\n  - name: fetch_order\n    description: Fetch an order by its exact identifier.\n' > tool.yaml
+          sha256sum tool.yaml SKILL.md > corrected.sha256
+      - name: 0.10.0 fixed
+        id: fixed
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+        with:
+          path: tool.yaml
+          fail-on: fail
+          sarif-file: results/fixed.sarif
+      - name: 0.10.0 repeat
+        id: repeat
+        continue-on-error: true
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
+        with:
+          path: tool.yaml
+          fail-on: fail
+          sarif-file: results/repeat.sarif
+      - name: Verify exit outcomes, six SARIF reports and correction
+        shell: bash
+        env:
+          ADVISORY: ${{ steps.advisory.outcome }}
+          BLOCKING: ${{ steps.blocking.outcome }}
+          INVALID: ${{ steps.invalid.outcome }}
+          INVALID_STRICT: ${{ steps.invalid_strict.outcome }}
+          FIXED: ${{ steps.fixed.outcome }}
+          REPEAT: ${{ steps.repeat.outcome }}
+        run: |
+          set -euo pipefail
+          sha256sum -c corrected.sha256
+          python -I - <<'PY'
+          import json, os
+          from pathlib import Path
+          version = "0.10.0"
+          for example in ("advisory", "blocking", "invalid", "invalid_strict", "fixed", "repeat"):
+              rejected = example.startswith("invalid") and version == "0.10.0"
+              outcome = "failure" if example == "blocking" or rejected else "success"
+              assert os.environ[example.upper()] == outcome, (example, outcome)
+              sarif = json.loads((Path("results") / (example + ".sarif")).read_bytes())
+              assert sarif["version"] == "2.1.0"
+              run, = sarif["runs"]
+              assert run["tool"]["driver"]["semanticVersion"] == version
+              invocation, = run["invocations"]
+              assert invocation["executionSuccessful"] == (not rejected)
+              if rejected:
+                  note, = invocation["toolExecutionNotifications"]
+                  assert note["level"] == "error" and note["descriptor"]["id"] == "LL_INPUT_ERROR"
+              if example in ("advisory", "blocking"):
+                  result, = run["results"]
+                  assert result["ruleId"] == "H1.1" and result["level"] == "error"
+                  loc = result["locations"][0]["physicalLocation"]
+                  assert loc["artifactLocation"]["uri"] == "tool.yaml" and loc["region"]["startLine"] == 2
+              else:
+                  assert run["results"] == []
+              print(version, example, outcome, "input error" if rejected else "scan completed")
+          PY
+      - name: Retain only the six synthetic reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: lintlang-sarif-0.10.0
+          if-no-files-found: error
+          path: results/*.sarif
+          retention-days: 7
