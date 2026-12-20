@@ -1,4 +1,4 @@
-name: Test current LintLang through native Neovim plugins
+name: Verify recovery after malformed files in none-ls
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -6,130 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  mason:
-    name: Neovim 0.12.7 and Mason 2.3.1
-    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Install a verified editor and verify the submitted registry version
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 --max-time 90 -o nvim.tgz https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-linux-x86_64.tar.gz
-          echo 'bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12  nvim.tgz' | sha256sum -c -
-          tar xzf nvim.tgz
-          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --version | grep -F 'NVIM v0.12.7'
-          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-          curl -fsSL --retry 2 --max-time 25 -o current-mason https://api.github.com/repos/mason-org/mason-registry/pulls/18490
-          test "$(jq -r .head.sha current-mason)" = f59738b4b3646e688c06229bc07394202f22d933
-          test "$(jq -r .state current-mason)" = open
-      - name: Validate the registry and test fresh install, upgrade, uninstall and reinstall
-        shell: bash
-        run: |
-          set -euo pipefail
-          T="$RUNNER_TEMP/registry-test"
-          mkdir "$T"
-          export T XDG_CONFIG_HOME="$T/cfg" XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/state" PIP_DISABLE_PIP_VERSION_CHECK=1
-          cd "$T"
-          fetch_mason() {
-            curl -fsSL --retry 3 --max-time 90 "$1" -o "$2"
-            printf '%s  %s\n' "$3" "$2" | sha256sum -c -
-          }
-          fetch_mason https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64 yq 6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
-          chmod +x yq
-          export PATH="$T:$PATH"
-          fetch_mason https://codeload.github.com/mason-org/mason.nvim/tar.gz/2a6940af80375532e5e9e7c1f2fc6319a1b7a69d mason.tgz f903a4c9b77baec85ed007f4c9a31d84bd09709ba90b9911013f678b3589d764
-          mkdir -p mason.nvim registry/packages/lintlang
-          tar -xzf mason.tgz --strip-components=1 -C mason.nvim
-          R=https://raw.githubusercontent.com/roli-lpci/mason-registry
-          fetch_mason "$R/d3cafeda470902707438879f66bafe808ae9c337/packages/lintlang/package.yaml" 0.9.0.yaml 7e774555cfcb35687ca069fc343450a60cc8b95f6f124e26591c86515f554efe
-          fetch_mason "$R/f59738b4b3646e688c06229bc07394202f22d933/packages/lintlang/package.yaml" 0.10.0.yaml 64a958ce779f179b70b57f9b38febe7a3bf82f514474428b53ca79ba72194bce
-          sed 's/@0\.9\.0$/@0.10.0/' 0.9.0.yaml | cmp - 0.10.0.yaml
-          fetch_mason https://github.com/mason-org/registry-schema/releases/download/v1.2.0/package.schema.json package.schema.json 10b5ec58ee6b30395541f970080a2042d11adf6d239901298376300ecaadb343
-          npm install --prefix "$T/schema" --ignore-scripts --no-fund --no-audit ajv@8.17.1 ajv-cli@5.0.0 ajv-formats@3.0.1
-          (cd "$T/schema" && node_modules/.bin/ajv validate -s ../package.schema.json -d ../0.10.0.yaml -c ajv-formats)
-          cat > check.lua <<'LUA'
-          local t,root,v,prior=vim.env.T,vim.env.ROOT,vim.env.VER,vim.env.PRIOR
-          vim.opt.rtp:prepend(t..'/mason.nvim')
-          require('mason').setup({install_root_dir=root,registries={'file:'..t..'/registry'},providers={'mason.providers.client'}})
-          local reg=require('mason-registry')
-          assert(reg.refresh())
-          local p=reg.get_package('lintlang')
-          assert(p.spec.source.id=='pkg:pypi/lintlang@'..v and p.spec.bin.lintlang=='pypi:lintlang')
-          local bin=root..'/bin/lintlang'
-          local function check(version)
-            assert(p:is_installed() and p:get_installed_version()==version)
-            local receipt=vim.json.decode(table.concat(vim.fn.readfile(p:get_receipt_path()),'\n'))
-            assert(receipt.registry.proto=='file' and receipt.source.id=='pkg:pypi/lintlang@'..version)
-            assert(vim.uv.fs_realpath(vim.fn.exepath('lintlang'))==vim.uv.fs_realpath(bin))
-            local q=vim.system({bin,'--version'},{text=true}):wait(30000)
-            assert(q.code==0 and vim.trim(q.stdout)=='lintlang '..version)
-          end
-          if prior=='none' then assert(not p:is_installed() and not vim.uv.fs_lstat(bin)) else check(prior) end
-          if vim.env.REMOVE=='1' then
-            local ok
-            p:uninstall({}, function(success) ok=success end)
-            assert(vim.wait(30000,function() return ok~=nil end,30) and ok)
-            assert(not p:is_installed() and not vim.uv.fs_lstat(bin) and not vim.uv.fs_stat(p:get_receipt_path()))
-          else
-            vim.cmd('MasonInstall --quiet lintlang')
-            check(v)
-          end
-          LUA
-          cat > scan.py <<'PY'
-          import hashlib, io, json, pathlib, subprocess, sys, urllib.request, zipfile
-          from pathlib import Path
-          binary, v, site=sys.argv[1:]
-          expected_hash = {"0.9.0":"588cf1129e914a9bdf47a1abb162a29847c5a670c78a0e59ab0fa4806a13037d",
-                           "0.10.0":"d3cacc7166a24d8e449a9ba761a39f43afae8ea5777db9a3b0227c78a039fd6c"}[v]
-          meta=json.loads(urllib.request.urlopen("https://pypi.org/pypi/lintlang/"+v+"/json",timeout=20).read())
-          whl,=[w for w in meta["urls"] if w["packagetype"]=="bdist_wheel" and not w["yanked"]]
-          assert whl["url"].startswith("https://files.pythonhosted.org/")
-          payload=urllib.request.urlopen(whl["url"],timeout=20).read()
-          assert whl["digests"]["sha256"]==hashlib.sha256(payload).hexdigest()==expected_hash
-          with zipfile.ZipFile(io.BytesIO(payload)) as z:
-              paths=[name for name in z.namelist() if name.startswith("lintlang/") and name.endswith(".py")]
-              assert paths and all((Path(site)/file).read_bytes()==z.read(file) for file in paths)
-          p=pathlib.Path('agent project/AGENTS.md')
-          p.parent.mkdir(exist_ok=True)
-          clean='# Instructions\n\nReply only in JSON.\n'
-          def scan(path, expected):
-              q=subprocess.run([binary,'scan','--format','json','--fail-on','review',str(path)],capture_output=True,timeout=20)
-              assert q.returncode==expected, (v, q.returncode, expected)
-              row,=json.loads(q.stdout)
-              return row
-          p.write_text(clean+'Reply only in Markdown.\n')
-          r=scan(p,1)
-          assert [f['pattern_id'] for f in r['structural_findings']]==['H6']
-          p.write_text(clean)
-          for _ in range(2):
-              r=scan(p,0)
-              assert r['verdict']=='PASS' and not r['structural_findings']
-          r=scan(p.with_name('missing.yaml'),1)
-          assert r['verdict']=='ERROR' and r['input_error']=='File not found'
-          assert p.read_text()==clean
-          print('Mason',v,'wheel files verified',len(paths),'H6, repaired, repeat, missing file: 1,0,0,1')
-          PY
-          mason_case() {
-            cp "$2.yaml" registry/packages/lintlang/package.yaml
-            ROOT="$T/$1" VER="$2" PRIOR="$3" REMOVE="${4:-0}" timeout 200 nvim --headless -u NONE -i NONE -n -l check.lua
-            if [[ ${4:-0} == 0 ]]; then
-              envdir="$T/$1/packages/lintlang/venv"
-              "$envdir/bin/python" -m pip check
-              python -I scan.py "$T/$1/bin/lintlang" "$2" "$envdir/lib/python3.12/site-packages"
-            fi
-            printf 'Local Mason registry %s %s -> %s remove=%s\n' "$1" "$3" "$2" "${4:-0}"
-          }
-          mason_case clean 0.10.0 none
-          mason_case up 0.9.0 none
-          mason_case up 0.10.0 0.9.0
-          mason_case up 0.10.0 0.10.0 1
-          mason_case up 0.10.0 none
   nonels:
     name: Saved-file checks via none-ls with LintLang ${{ matrix.cli }}
     if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
@@ -155,7 +31,7 @@ jobs:
           tar xzf nvim.tgz
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --version | grep -F 'NVIM v0.12.7'
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      - name: Run upstream tests and verify real diagnostics, malformed input and recovery
+      - name: Test the two-file change against the full suite and real saves
         shell: bash
         run: |
           set -euo pipefail
@@ -180,7 +56,99 @@ jobs:
           host=838f6f9df491bf0d3e5afc91866a052ed5d6e680
           checked_source "$dep/plenary.nvim" nvim-lua/plenary.nvim "$pl" "$pl"
           checked_source "$dep/none-ls.nvim" nvimtools/none-ls.nvim "$host" "$host"
-          timeout 90s make -C "$root/extras" test-file FILE=test/spec/diagnostics/lintlang_spec.lua
+          (
+            cd "$root/extras"
+            test "$(git hash-object lua/none-ls/diagnostics/lintlang.lua)" = 017a5f282f01274cb1580b5d2efba17cb061c08c
+            test "$(git hash-object test/spec/diagnostics/lintlang_spec.lua)" = 095baef1ea741d3f8f2316355df6fb5c686709b6
+            sed 's/^$/ /' <<'PATCH' | git apply --whitespace=error
+          --- a/lua/none-ls/diagnostics/lintlang.lua
+          +++ b/lua/none-ls/diagnostics/lintlang.lua
+          @@ -12,6 +12,10 @@
+               [".mcp.json"] = true,
+               ["mcp.json"] = true,
+           }
+          +
+          +local function failure(code, message)
+          +    return { row = 1, col = 1, code = code, message = message, severity = 1 }
+          +end
+
+           return h.make_builtin({
+               name = "lintlang",
+          @@ -30,7 +34,9 @@
+               generator_opts = {
+                   command = "lintlang",
+                   args = { "scan", "--format", "json", "--", "$FILENAME" },
+          -        format = "json",
+          +        -- A parse error produces a JSON result, stderr and exit 1. Keep the source active for the next save.
+          +        format = "json_raw",
+          +        check_exit_code = { 0, 1 },
+                   runtime_condition = function(params)
+                       local path = params.bufname:gsub("\\", "/")
+                       return agent_files[vim.fn.fnamemodify(path, ":t")]
+          @@ -38,9 +44,17 @@
+                           or path:match("/%.github/instructions/[^/]+%.instructions%.md$") ~= nil
+                   end,
+                   on_output = function(params)
+          +            local output = type(params.output) == "table" and params.output or {}
+          +            if type(output[1]) == "table" and type(output[1].input_error) == "string" then
+          +                return { failure("input-error", "Cannot read or parse the saved file. Correct it and save again.") }
+          +            end
+          +
+                       local diagnostics = {}
+          +            if params.err then
+          +                table.insert(diagnostics, failure("scan-error", "Scan failed. Check the command and save again."))
+          +            end
+                       local severities = { critical = 1, high = 1, medium = 2, low = 3, info = 3 }
+          -            for _, result in ipairs(params.output or {}) do
+          +            for _, result in ipairs(output) do
+                           for _, finding in ipairs(result.structural_findings or {}) do
+                               table.insert(diagnostics, {
+                                   row = finding.line ~= vim.NIL and finding.line or 1,
+          --- a/test/spec/diagnostics/lintlang_spec.lua
+          +++ b/test/spec/diagnostics/lintlang_spec.lua
+          @@ -35,6 +35,26 @@
+                           severity = 1,
+                       },
+                   }, parser({ output = output }))
+          +    end)
+          +
+          +    it("reports one input error even when the CLI also writes to stderr", function()
+          +        assert.equals("json_raw", lintlang._opts.format)
+          +        assert.same({ 0, 1 }, lintlang._opts.check_exit_code)
+          +        local output = { { verdict = "ERROR", input_error = "Failed to parse", structural_findings = {} } }
+          +        local errors = parser({ output = output, err = "Error: Input error: agent.json" })
+          +        assert.same(parser({ output = output }), errors)
+          +        assert.equals(1, #errors)
+          +        assert.equals("input-error", errors[1].code)
+          +        assert.equals(1, errors[1].severity)
+          +        assert.equals(1, errors[1].row)
+          +        assert.same({}, parser({ output = { { verdict = "PASS", input_error = vim.NIL } } }))
+          +    end)
+          +
+          +    it("distinguishes an unusable scan response from an input error", function()
+          +        local errors = parser({ output = "not JSON", err = "failed to decode json" })
+          +        assert.equals(1, #errors)
+          +        assert.equals("scan-error", errors[1].code)
+          +        assert.equals(1, errors[1].severity)
+               end)
+
+               it("maps all structural severities and handles unavailable line locations", function()
+          PATCH
+            git diff --check
+            test "$(git hash-object lua/none-ls/diagnostics/lintlang.lua)" = 1cd6f3f63d93149f938a8fdda2dd50ae04562bee
+            test "$(git hash-object test/spec/diagnostics/lintlang_spec.lua)" = 92a882fffd330377714fbb1effc1bfdc5f34c389
+            mkdir "$root/checkers"
+            curl -fsSL --retry 2 --max-time 60 -o "$root/stylua.zip" https://github.com/JohnnyMorganz/StyLua/releases/download/v2.5.2/stylua-linux-x86_64.zip
+            curl -fsSL --retry 2 --max-time 60 -o "$root/selene.zip" https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-linux.zip
+            (cd "$root" && echo 'bcb0d855e91f102f28a370e850f8566b3b44b79e6274d806ea5246837c0fd5ab  stylua.zip' | sha256sum -c -)
+            (cd "$root" && echo '713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168  selene.zip' | sha256sum -c -)
+            unzip -q "$root/stylua.zip" -d "$root/checkers"
+            unzip -q "$root/selene.zip" -d "$root/checkers"
+            chmod +x "$root/checkers/stylua" "$root/checkers/selene"
+            "$root/checkers/stylua" --check lua/none-ls/diagnostics/lintlang.lua test/spec/diagnostics/lintlang_spec.lua
+            "$root/checkers/selene" lua/none-ls/diagnostics/lintlang.lua test/spec/diagnostics/lintlang_spec.lua
+            timeout 100s make test
+          )
           mkdir "$root/bin" "$root/sample project"
           cat > "$root/bin/lintlang" <<'SH'
           #!/bin/sh
@@ -279,22 +247,28 @@ jobs:
           before=count()
           replace(0,'{"system_prompt":')
           vim.cmd("write")
-          observed(before,1,h2)
-          settle()
-          assert(h2(),"input error silently cleared prior diagnostic")
-          before=count()
-          replace(0,fixed)
-          vim.cmd("write")
-          local generator=n.get_source("lintlang")[1].generator
-          if generator._failed then
-            settle()
-            assert(count()==before and h2())
-            assert(f.writefile({"retained diagnostic; corrected save skipped; restart needed"}, e.NL.."/recovery") == 0)
-          else
-            observed(before,0,clean)
-            assert(f.writefile({"recovered on corrected save"}, e.NL.."/recovery") == 0)
+          local function input_error()
+            local xs=diag()
+            return #xs==1 and xs[1].source=="lintlang" and xs[1].code=="input-error"
+               and xs[1].severity==1 and xs[1].lnum==0 and xs[1].col==0
           end
-          print("Verified open, YAML, edit cycles, unsaved isolation, README exclusion and input error retention")
+          observed(before,1,input_error)
+          settle()
+          assert(input_error() and not n.get_source("lintlang")[1].generator._failed)
+          for _,step in ipairs({
+            {fixed,0,clean},
+            {broken,0,h2},
+            {'{"system_prompt":',1,input_error},
+            {fixed,0,clean},
+          }) do
+            before=count()
+            replace(0,step[1])
+            vim.cmd("write")
+            observed(before,step[2],step[3])
+            assert(not n.get_source("lintlang")[1].generator._failed)
+          end
+          assert(f.writefile({"recovered twice on corrected save in same editor"}, e.NL.."/recovery") == 0)
+          print("Verified open, YAML, edit cycles, unsaved isolation, README exclusion and two repairs")
           LUA
           for pass in no yes; do
             REOPEN="$pass" timeout 120s nvim --headless -u NONE -i NONE -n --noplugin \
