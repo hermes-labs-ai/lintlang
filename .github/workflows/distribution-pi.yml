@@ -1,4 +1,4 @@
-name: Check both npm packages with Oh My Pi on Linux
+name: Verify Pi removal and identify local Oh My Pi model probes
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -93,6 +93,16 @@ jobs:
               else:
                   assert len(calls)>1 and all("Synthetic check" not in json.dumps(d) for u,d in calls[1:-1])
                   assert all(d.get("stream") for u,d in calls[1:])
+                  assert len(calls)==(9 if label=="corrected" else 2)
+                  for u,payload in calls[1:-1]:
+                      assert payload["model"]=="probe"
+                      user,=[x for x in payload["messages"] if x["role"]=="user"]
+                      content=user["content"]
+                      if isinstance(content,list):
+                          part,=content
+                          assert part["type"]=="text"
+                          content=part["text"]
+                      assert hashlib.sha256(content.strip().encode()).hexdigest()=="f47e8a384c77cf13c5ad5ae65c71a22ba10440a37bc7620d6f225eb16555fd51"
               assert calls[0][1]=={"text":text}
               if not block:
                   assert results[0]["id"]=="trial" and results[0]["agentInvoked"] is True and results[0]["status"]=="completed"
@@ -125,7 +135,7 @@ jobs:
           skill=omp("read","skill://lintlang")
           assert "lintlang==0.10.0" in skill and "lintlang scan" in skill
           print("LintLang 0.10.0 skill read",flush=True)
-          (Path.cwd()/"results.json").write_text(json.dumps(dict(host=os.environ["OMP_VERSION"],pkg="0.6.0",skill="0.10.0",checks=summary)))
+          (Path.cwd()/"results.json").write_text(json.dumps(dict(host=os.environ["OMP_VERSION"],pkg="0.6.0",skill="0.10.0",checks=summary,known_probe_requests=7)))
           PY
           v="$OMP_VERSION"
             case "$v" in
@@ -162,3 +172,59 @@ jobs:
           path: ${{ runner.temp }}/outcomes-${{ matrix.version }}.json
           if-no-files-found: error
           retention-days: 7
+  personal:
+    name: Verify that removing a pinned Pi package leaves its sibling in place
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Install, remove each package in turn and reinstall
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/pi-consumers.XXXXXX")
+          trap 'rm -rf -- "$root"' EXIT
+          cd "$root"
+          mkdir tool home work
+          test "$(node --version)" = v24.24.0
+          export NPM_CONFIG_USERCONFIG=/dev/null
+          export npm_config_registry=https://registry.npmjs.org
+          test "$(npm view @earendil-works/pi-coding-agent@1.10.0 dist.integrity)" = 'sha512-9300XHCA+1ZeRH8QeDhA2JVKhDhRAtyUZ5/goIzDMy0dfmNH+K4/wtLZczrSy10KyULW3c2a6E8XLmHqr6rArg=='
+          export HOME="$root/home" npm_config_cache="$root/npm" UV_CACHE_DIR="$root/uv"
+          export npm_config_audit=false npm_config_fund=false PI_SKIP_VERSION_CHECK=1
+          npm install --no-fund --no-audit --prefix "$root/tool" @earendil-works/pi-coding-agent@1.10.0
+          export PATH="$root/tool/node_modules/.bin:$PATH"
+          cd work
+          export PI_CODING_AGENT_DIR="$root/upgrade"
+          pi --version | grep -F '1.10.0'
+          pi install npm:@hermes-labs/lintlang-pi@0.10.0
+          pi install npm:@hermes-labs/little-canary-pi@0.6.0
+          cat > "$root/expect.py" <<'PY'
+          from pathlib import Path
+          import os,sys,json,subprocess
+          root=Path(os.environ["PI_CODING_AGENT_DIR"])
+          settings=json.loads((root/"settings.json").read_text())
+          current=set(sys.argv[1:])
+          keys={"lintlang":"0.10.0","little-canary":"0.6.0"}
+          assert sorted(settings.get("packages",[]))==sorted("npm:@hermes-labs/"+p+"-pi@"+keys[p] for p in current)
+          listed=subprocess.check_output(["pi","list"],text=True,timeout=45)
+          for name,version in keys.items():
+              pkg="@hermes-labs/"+name+"-pi"
+              file=root/"npm/node_modules"/pkg/"package.json"
+              assert (pkg in listed)==file.is_file()==(name in current)
+              if file.is_file():assert json.loads(file.read_text())["version"]==version
+          print("Registered packages",sorted(current))
+          PY
+          python3 -I "$root/expect.py" lintlang little-canary
+          pi remove npm:@hermes-labs/lintlang-pi
+          python3 -I "$root/expect.py" little-canary
+          pi install npm:@hermes-labs/lintlang-pi@0.10.0
+          python3 -I "$root/expect.py" lintlang little-canary
+          pi remove npm:@hermes-labs/little-canary-pi
+          python3 -I "$root/expect.py" lintlang
+          pi remove npm:@hermes-labs/lintlang-pi
+          python3 -I "$root/expect.py"
