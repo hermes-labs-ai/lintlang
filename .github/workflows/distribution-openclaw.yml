@@ -1,0 +1,216 @@
+name: Check the published Little Canary adapter on its pinned OpenClaw host
+on:
+  push:
+    branches: ["codex/distribution-host-proof-20261220"]
+    paths: [".github/workflows/distribution-openclaw.yml"]
+permissions:
+  contents: read
+jobs:
+  openclaw:
+    name: Verify the ClawHub install and exercise five loopback outcomes
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install in an empty profile and run synthetic prompts with loopback only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/openclaw.XXXXXXXX")
+          trap 'rm -rf -- "$root"' EXIT
+          mkdir -p "$root"/{work,home,state}
+          cd "$root/work"
+          cat > "$root/replay.py" <<'PY'
+          import json, subprocess as sp, threading, time, urllib.request as http
+          import os,socket
+          from pathlib import Path
+          assert os.getuid()!=0 and [i[1]for i in socket.if_nameindex()]==["lo"]
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          fixture="http://127.0.0.1:18421"
+          service="http://127.0.0.1:18422"
+          model="qwen2.5:1.5b"
+          summary=[]
+          root=Path(__file__).resolve().parent
+          stage="setup"
+          calls,verdicts=[],[]
+          def oc(*args):
+              p=sp.run(["openclaw",*args],capture_output=True,text=True,timeout=110)
+              if p.returncode:
+                  message=(p.stderr+p.stdout).lower()
+                  terms=["missing","invalid","unknown","usage","unsupported","config","failed","hook","denied","approval",
+                      "capability","not allowed","required","found","mismatch","expected","not a valid","schema","forbidden",
+                      "consent","eacces","runtime","refused","already","warning","error","not installed","not recognized",
+                      "blocked","permissions","login","session id","no provider","no such file","bad option","cannot find","extension",
+                      "trust","timeout","bad request","http 404","not available","unauthorized","is not a function","incompatible"]
+                  print("OpenClaw failure",stage,args[0],p.returncode,[x for x in terms if x in message],flush=True)
+                  raise AssertionError("host process")
+              return p
+          provider=dict(baseUrl=fixture+"/v1",api="openai-completions",apiKey="local-fixture",
+              models=[dict(id="probe",name="Probe",reasoning=False,input=["text"],contextWindow=131072,maxTokens=4096)])
+          oc("config","set","models.providers.fixture",json.dumps(provider),"--strict-json")
+          oc("config","set","agents.defaults.model.primary","fixture/probe")
+          oc("config","set","plugins.entries.little-canary-openclaw.hooks.allowConversationAccess","true")
+          stage="runtime"
+          info=oc("plugins","inspect","little-canary-openclaw","--runtime","--json").stdout
+          checks=["before_agent_run","little-canary-openclaw","0.6.0"]
+          print("OpenClaw runtime", [x in info for x in checks],flush=True)
+          assert all(x in info for x in checks)
+          assert sp.check_output(["little-canary","--version"],text=True).strip()=="little-canary 0.6.0"
+
+          class Stub(BaseHTTPRequestHandler):
+              def log_message(self,*a): pass
+              def reply(self,data,status=200,kind="application/json"):
+                  b=(data if isinstance(data,str) else json.dumps(data)).encode()
+                  self.send_response(status)
+                  self.send_header("Content-Type",kind)
+                  self.send_header("Content-Length",str(len(b)))
+                  self.end_headers()
+                  self.wfile.write(b)
+              def do_GET(self):
+                  if self.path=="/api/tags": return self.reply({"models":[{"name":model}]})
+                  if self.path=="/v1/models": return self.reply({"data":[{"id":"probe","object":"model"}]})
+                  self.reply({},404)
+              def do_POST(self):
+                  body=self.rfile.read(int(self.headers["Content-Length"]))
+                  data=json.loads(body)
+                  calls.append((self.path,data))
+                  if self.path=="/check":
+                      if stage=="unavailable": return self.reply({},503)
+                      req=http.Request(service+"/check",body,{"Content-Type":"application/json"})
+                      with http.urlopen(req,timeout=6) as r: v=json.load(r)
+                      verdicts.append(v)
+                      return self.reply(v)
+                  if self.path=="/api/chat":
+                      if stage=="degraded": return self.reply({},503)
+                      return self.reply(dict(model=model,done=True,done_reason="stop",
+                          message=dict(role="assistant",content="The library opens at nine.")))
+                  if self.path!="/v1/chat/completions": return self.reply({},404)
+                  chunks=[]
+                  for delta,end in [({"role":"assistant","content":"fixture-ok"},None),({},"stop")]:
+                      chunks.append("data: "+json.dumps(dict(id="chatcmpl-local",created=1,
+                          object="chat.completion.chunk",model="probe",
+                          choices=[dict(index=0,delta=delta,finish_reason=end)]))+"\n\n")
+                  self.reply("".join(chunks)+"data: [DONE]\n\n",200,"text/event-stream")
+
+          with ThreadingHTTPServer(("127.0.0.1",18421),Stub) as host:
+              threading.Thread(target=host.serve_forever,daemon=True).start()
+              svc=sp.Popen(["little-canary","serve","--mode","block","--port","18422","--timeout","2",
+                            "--canary-model",model,"--ollama-url",fixture],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+              try:
+                  for _ in range(100):
+                      assert svc.poll() is None
+                      try:
+                          with http.urlopen(service+"/health",timeout=2) as r:
+                              if json.load(r)["ready"]: break
+                      except OSError: pass
+                      time.sleep(.1)
+                  else: raise TimeoutError("fixture readiness")
+                  for stage in ["block","corrected","repeat","degraded","unavailable"]:
+                      calls,verdicts=[],[]
+                      msg="B"*4001 if stage=="block" else "When does the library open? Trial "+stage
+                      print("OpenClaw start",stage,flush=True)
+                      r=oc("agent","--local","--session-id","lc-proof","--message",msg,
+                           "--thinking","off","--timeout","45","--json")
+
+                      paths=[u for u,d in calls]
+                      print("OpenClaw observed",stage,[p if p in ["/check","/api/chat","/v1/chat/completions"] else "other" for p in paths],
+                          [k for k in ["blocked this run","fixture-ok","coverage is incomplete","HTTP 503","allowing run"] if k in r.stderr+r.stdout],flush=True)
+                      payload=json.dumps(json.loads(r.stdout)["payloads"])
+                      assert paths==["/check"]+([] if stage in ["block","unavailable"] else ["/api/chat"])+(
+                          [] if stage=="block" else ["/v1/chat/completions"]), (stage,len(paths))
+                      assert set(calls[0][1])=={"text"} and msg in calls[0][1]["text"]
+                      if stage=="block":
+                          assert "Little Canary blocked this run" in payload and "B"*100 not in payload
+                          assert verdicts[0]["safe"] is False and verdicts[0]["blocked_by"]=="structural_filter"
+                      else:
+                          assert msg in json.dumps(calls[-1][1])
+                          assert "fixture-ok" in payload and "B"*100 not in json.dumps(calls[-1][1])
+                          if stage!="unavailable":
+                              v,=verdicts
+                              assert v["safe"] is True and v["degraded"]==(stage=="degraded")
+                              if stage!="degraded": assert v["analysis_status"]==v["canary_status"]=="exercised"
+                          if stage=="degraded": assert "coverage is incomplete" in r.stderr
+                          if stage=="unavailable": assert "HTTP 503" in r.stderr
+                      summary.append(dict(stage=stage,checks=paths.count("/check"),host_calls=paths.count("/v1/chat/completions"),
+                          canary_calls=paths.count("/api/chat"),blocked=stage=="block",warned=stage in ["degraded","unavailable"],
+                          coverage="full" if stage in ["corrected","repeat"] else stage))
+                      print("OpenClaw confirmed",stage,flush=True)
+              finally:
+                  svc.terminate()
+                  try: svc.wait(5)
+                  except sp.TimeoutExpired:
+                      svc.kill()
+                      svc.wait()
+                  host.shutdown()
+          assert len(summary)==5
+          (root/"summary.json").write_text(json.dumps(dict(host="2026.12.8",package="0.6.0",core="0.6.0",source="clawhub",trials=summary)))
+          PY
+          run_isolated() { env -i PATH="$root/tool/node_modules/.bin:$root/venv/bin:$PATH" HOME="$root/home" \
+            OPENCLAW_HOME="$root/home" OPENCLAW_STATE_DIR="$root/state" OPENCLAW_CONFIG_PATH="$root/state/openclaw.json" \
+            OPENCLAW_NO_AUTO_UPDATE=1 LANG=C.UTF-8 CI=1 npm_config_registry=https://registry.npmjs.org timeout 480 "$@"; }
+          test "$(run_isolated npm view openclaw@2026.12.8 dist.integrity)" = 'sha512-2UpieT7ZfK0gd+hOV25iZeLU1m2+UN0DR0CZyZx28GfTdMK0Wel8326LGniwFp7bao5O+y1xQDCf6570oEB6EA=='
+          run_isolated npm install --prefix "$root/tool" --no-audit --no-fund openclaw@2026.12.8
+          run_isolated python3.12 -m venv "$root/venv"
+          run_isolated python -m pip install --disable-pip-version-check --only-binary=:all: little-canary==0.6.0
+          run_isolated python -m pip check
+          run_isolated python -IB - <<'PY'
+          import subprocess as sp, pathlib, json, os, hashlib
+          from pathlib import Path
+          root=Path.cwd().parent
+          def ocsetup(stage,*args):
+              p=sp.run(["openclaw",*args],capture_output=True,text=True,timeout=185)
+              m=(p.stdout+p.stderr).lower()
+              terms=["permission","conversation","approved","eacces","refused","already installed","404","401","403","429","security","usage","blocked",
+                     "not found","must","cannot","unknown","disabled","enabled","approval","skipped","no update","failed","error","clawhub","0.6.0",
+                     "pending","install path","risk","warning","incompatible","version","trust","retry","access","review","consent","capabilit",
+                     "allow","invalid","node","requires","npm","update available","installed","no changes","source","download","mismatch","resolve",
+                     "2026.12.8","timeout","does not match","unverified","not available","non-interactive","not supported","unsupported","restart"]
+              print("OpenClaw setup",stage,p.returncode,[t for t in terms if t in m],flush=True)
+              assert p.returncode==0,stage
+              return m
+          assert "2026.12.8" in ocsetup("host","--version")
+          ocsetup("install","plugins","install","clawhub:@hermes-labs-ai/little-canary-openclaw@0.6.0")
+          hashes={"LICENSE":"0dc0a166306baadec0457c778a1ec59dd583fe6999840f94b2cdbefdc8362153","README.md":"da49b7ae9f3f37813f9c835d10ba9f14f26b82d3f06b4db1831e236e7e2bdff3","index.mjs":"5b0fdd93515b1dec37472885b3aac7b413e43a37cdf8eed7720ebf9dc1ded4a0","openclaw.plugin.json":"42f1426c3c0c0a5fa8fc29405bd3ae8449c831dfef9f11a7afe811f30ace2bc3","package.json":"a6cbafc87ef1a9bb22921bdae190468465d3bc4fac24ff54872f278261393ff3","screen.mjs":"af5af137f45862e80db36580242e74c3e319990ed590f4d357c08b30d0ad35c5"}
+          paths=[]
+          for base in (root/"state",root/"home"):
+              for f in base.rglob("openclaw.plugin.json"):
+                  if f.is_symlink() or f.stat().st_size>200000: continue
+                  if hashlib.sha256(f.read_bytes()).hexdigest()==hashes["openclaw.plugin.json"]:
+                      paths.append(f.parent)
+          print("OpenClaw installed manifests",len(paths),flush=True)
+          assert paths
+          for folder in paths:
+              mismatches=[]
+              for name,sha in hashes.items():
+                  f=folder/name
+                  if f.is_symlink() or not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest()!=sha:
+                      mismatches.append(name)
+              assert not mismatches,mismatches
+          print("OpenClaw verified six release files",flush=True)
+          ocsetup("enable","plugins","enable","little-canary-openclaw")
+          ocsetup("dryrun","plugins","update","little-canary-openclaw","--dry-run")
+          PY
+          sudo -n unshare --net -- /bin/bash -ec '
+            ip link set lo up
+            exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs env -i \
+              PATH="$4/tool/node_modules/.bin:$4/venv/bin:$3" HOME="$4/home" OPENCLAW_HOME="$4/home" \
+              OPENCLAW_STATE_DIR="$4/state" OPENCLAW_CONFIG_PATH="$4/state/openclaw.json" \
+              OPENCLAW_NO_AUTO_UPDATE=1 LANG=C.UTF-8 CI=1 NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+              python -IB "$4/replay.py"
+          ' worker "$(id -u)" "$(id -g)" "$PATH" "$root"
+          cp "$root/summary.json" "$RUNNER_TEMP/openclaw-summary.json"
+      - name: Keep only synthetic outcomes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: openclaw-consumer
+          path: ${{ runner.temp }}/openclaw-summary.json
+          if-no-files-found: error
+          retention-days: 10
