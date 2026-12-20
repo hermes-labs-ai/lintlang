@@ -271,7 +271,10 @@ jobs:
           root=Path.cwd()
           old=sys.argv[1]=="previous"
           ids=["hermes-labs.little-canary","hermes-labs.lintlang"]
-          assert os.geteuid()!=0 and not Path("/sys/class/net/eth0").exists()
+          # The sysfs mount may still belong to the parent network namespace.
+          import socket
+          assert os.geteuid()!=0 and [name for idx,name in socket.if_nameindex()]==["lo"]
+          assert subprocess.check_output(["/usr/sbin/ip","-6","route"])==b""
           assert subprocess.check_output(["/usr/sbin/ip","route"])==b""
           def cli(*cmd, check=True):
               return subprocess.run(cmd, check=check, capture_output=True, text=True, timeout=30)
