@@ -21,3 +21,307 @@ jobs:
         run: python3 -m pip install -e '.[dev]'
       - name: Run declared full gate
         run: python3 .hermes/hermes_gate_runner.py full
+
+  candidate-checks:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hermes-labs-ai/lintlang' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 504c3acaec2abc0472b81bee3722e16c797927be
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Test and build the distribution guide revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '504c3acaec2abc0472b81bee3722e16c797927be'
+          python3 -m pip install -e '.[dev]' build
+          ruff check src/ tests/
+          pytest -q
+          lintlang scan samples/clean_config.yaml
+          printf '%s' 'Is it true that X?' | lintlang preflight - --format json > "$RUNNER_TEMP/preflight-notice.json"
+          grep -F '"NOTICE"' "$RUNNER_TEMP/preflight-notice.json"
+          bash evals/sample-detection-rate.sh
+          python -m build
+          python -I - <<'PY'
+          from pathlib import Path
+          import tarfile, zipfile
+          sdist, = Path("dist").glob("lintlang-0.10.0.tar.gz")
+          wheel, = Path("dist").glob("lintlang-0.10.0-*.whl")
+          with tarfile.open(sdist) as archive:
+              assert "lintlang-0.10.0/pyproject.toml" in archive.getnames()
+          with zipfile.ZipFile(wheel) as package:
+              assert package.testzip() is None
+              assert "lintlang/__init__.py" in package.namelist()
+          print("PASS sdist and wheel contents checked")
+          PY
+
+  ale-consumer:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hermes-labs-ai/lintlang' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 504c3acaec2abc0472b81bee3722e16c797927be
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Scan unsaved buffers in Vim and Neovim with native and fallback ALE
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v nvim || ! command -v vim; then
+            sudo apt-get -qq update
+            sudo apt-get install -y --no-install-recommends neovim vim
+          fi
+          vim --version | sed -n '1,2p'
+          nvim --version | sed -n '1,2p'
+          work="$(mktemp -d "$RUNNER_TEMP/ale.XXXXXXXX")"
+          load_ale() {
+            mkdir "$work/$1"
+            curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 -o "$work/$1.tgz" "$2"
+            printf '%s  %s\n' "$3" "$work/$1.tgz" | sha256sum --check -
+            tar -xzf "$work/$1.tgz" --strip-components=1 -C "$work/$1"
+          }
+          load_ale native 'https://codeload.github.com/dense-analysis/ale/tar.gz/19c7c28dc8bad3e6077f78443081e708b1bb7910' '13ec8501b4287ce434a2ded940e7ade82db146db711a9c151b6b92b076dcb16f'
+          load_ale fallback 'https://codeload.github.com/dense-analysis/ale/tar.gz/1c91102112ac5addbdbf178268c61a2ead64fb2a' '9c905103231445370d30b78f62a82e908fc47c581dcb96f76054c299e3f0f779'
+          test -f "$work/native/ale_linters/markdown/lintlang.vim"
+          test ! -e "$work/fallback/ale_linters/markdown/lintlang.vim"
+          python3 -m venv "$work/cli"
+          "$work/cli/bin/python" -m pip install --no-cache-dir 'lintlang==0.10.0'
+          export LINTLANG_BIN="$work/cli/bin/lintlang"
+          "$LINTLANG_BIN" --version | grep -Fx 'lintlang 0.10.0'
+          for mode in native fallback; do
+            export LINTLANG_ALE_DIR="$work/$mode"
+            for editor in vim nvim; do
+              export LINTLANG_REPLAY_RESULT="$work/result-$editor-$mode.txt"
+              echo "$editor $mode"
+              if [ "$editor" = vim ]; then
+                args=(vim -Nu NONE -i NONE -n -es)
+              else
+                args=(nvim --headless -u NONE -i NONE -n)
+              fi
+              timeout 80s "${args[@]}" -S examples/ale/replay.vim || { cat "$LINTLANG_REPLAY_RESULT"; exit 1; }
+              cat "$LINTLANG_REPLAY_RESULT"
+              grep -qx "ALE linter: $mode" "$LINTLANG_REPLAY_RESULT"
+              grep -q '^PASS: unsaved conflict, clear after fix and repeat' "$LINTLANG_REPLAY_RESULT"
+            done
+          done
+
+  vscode-consumer:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hermes-labs-ai/lintlang' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Install published extensions and scan with the editor command
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/editor.XXXXXXXX")"
+          cd "$work"
+          get() {
+            curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' --max-time 150 -o "$1" "$2"
+            printf '%s  %s\n' "$3" "$1" | sha256sum --check -
+          }
+          get editor.tar.gz 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/code-stable-x64-1797643138.tar.gz' 'c1deb877948ed2fc6245ed022871e965c75111387ca7a379006008d5386e8255'
+          get ms.vsix 'https://hermes-labs-ai.gallery.vsassets.io/_apis/public/gallery/publisher/hermes-labs-ai/extension/lintlang/0.9.4/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage' '807623eccc5d5e5a380b41d1a9176a5abffeb8d42adbaf0d980ac49f3b3cf15a'
+          get open.vsix 'https://open-vsx.org/api/hermes-labs-ai/lintlang/0.9.5/file/download' '843a0104d353b54b429a9583a332c4cd00c9c0b22a4880df4def22be10807fcb'
+          tar -xzf editor.tar.gz
+          bin="$work/VSCode-linux-x64/bin/code"
+          host="$work/VSCode-linux-x64/code"
+          "$bin" --version
+          mkdir verification
+          cat > verification/package.json <<'JSON'
+          {"name":"install-check","publisher":"local-tests","version":"0.0.1","engines":{"vscode":"^1.96.0"},"main":"./driver.js","activationEvents":[],"capabilities":{"untrustedWorkspaces":{"supported":true}}}
+          JSON
+          printf 'exports.activate = () => {}\n' > verification/driver.js
+          cat > verification/run.js <<'EOT'
+          'use strict';
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const vscode = require('vscode');
+          const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+          exports.run = async function run() {
+            const { version, cli, python, workspace, extensions, scan, marker } =
+              JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture.json'), 'utf8'));
+            assert.equal(vscode.version, '1.151.1');
+            if (path.basename(workspace) === 'case-restricted') {
+              assert.equal(vscode.workspace.isTrusted, false);
+              assert.equal(vscode.workspace.workspaceFolders[0].uri.fsPath, workspace);
+              const file = await vscode.workspace.openTextDocument(path.join(workspace, 'AGENTS.md'));
+              await vscode.window.showTextDocument(file);
+              const active = () => vscode.extensions.getExtension('hermes-labs-ai.lintlang')?.isActive;
+              assert.ok(!active());
+              assert.ok(!(await vscode.commands.getCommands()).includes('lintlang.scanActiveFile'));
+              assert.ok(!vscode.languages.getDiagnostics(file.uri).some(d => d.source === 'LintLang'));
+              fs.writeFileSync(marker, JSON.stringify({ host: vscode.version, version, cli, restricted: true }));
+              return;
+            }
+            const ext = vscode.extensions.getExtension('hermes-labs-ai.lintlang');
+            assert.ok(ext);
+            assert.equal(ext.packageJSON.version, version);
+            assert.equal(path.dirname(ext.extensionPath), extensions);
+            const bytes = fs.readFileSync(path.join(ext.extensionPath, 'scan.js'));
+            assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), scan);
+            assert.equal(vscode.workspace.workspaceFolders.length, 1);
+            assert.equal(vscode.workspace.workspaceFolders[0].uri.fsPath, workspace);
+            assert.equal(vscode.workspace.isTrusted, true);
+            assert.equal(vscode.workspace.getConfiguration('lintlang').inspect('pythonPath').globalValue, python);
+            assert.ok((await vscode.commands.getCommands()).includes('lintlang.scanActiveFile'));
+            const clean = 'Return the result as JSON.\n';
+            const conflict = 'Return the result as JSON and Markdown.\n';
+            const notes = [];
+            async function exercise(file, prefix) {
+              const name = path.join(workspace, file);
+              const disk = fs.readFileSync(name, 'utf8');
+              const doc = await vscode.workspace.openTextDocument(name);
+              const editor = await vscode.window.showTextDocument(doc, { preview: false });
+              const issues = () => vscode.languages.getDiagnostics(doc.uri).filter(d => d.source === 'LintLang');
+              const hasReport = () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === doc.uri.toString());
+              async function waitCount(n) {
+                for (let i = 0; i < 100 && issues().length !== n; i++) await delay(30);
+                assert.equal(issues().length, n);
+              }
+              async function replace(s) {
+                const ok = await editor.edit(e => e.replace(new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), s));
+                assert.ok(ok);
+                assert.equal(doc.getText(), s);
+                await waitCount(0);
+                assert.ok(!hasReport(), 'expected edit to clear previous diagnostic collection entry');
+              }
+              async function check(h6) {
+                assert.equal(vscode.window.activeTextEditor.document.uri.toString(), doc.uri.toString());
+                await vscode.commands.executeCommand('lintlang.scanActiveFile');
+                assert.ok(ext.isActive);
+                await waitCount(h6 ? 1 : 0);
+                assert.ok(hasReport(), 'expected a scan result even for a clean document');
+                if (h6) {
+                  const [d] = issues();
+                  assert.match(String(d.code), /^H6(?:\.|$)/);
+                  assert.equal(d.severity, vscode.DiagnosticSeverity.Warning);
+                  if (!prefix) assert.equal(d.range.start.line, 0);
+                }
+              }
+              if (prefix) {
+                assert.equal(disk, clean);
+                await replace(prefix + conflict);
+                assert.ok(doc.isDirty);
+              } else {
+                assert.equal(disk, conflict);
+              }
+              await check(true);
+              await replace(prefix + clean);
+              assert.ok(doc.isDirty);
+              await check(false);
+              await check(false);
+              await replace(prefix + conflict);
+              await check(true);
+              await replace(prefix + clean);
+              await check(false);
+              assert.equal(fs.readFileSync(name, 'utf8'), disk);
+              notes.push(file);
+            }
+            await exercise('AGENTS.md', '');
+            if (version === '0.9.5' && cli === '0.10.0') {
+              await exercise('.claude/agents/release.md', '---\nname: release\ndescription: Summarize the release notes for a named package when a reviewer asks which installation commands changed.\n---\n\n');
+            }
+            fs.writeFileSync(marker, JSON.stringify({ host: vscode.version, version, cli, notes }));
+          };
+          EOT
+          cat > fixture.py <<'PY'
+          import json, sys, hashlib, zipfile
+          from importlib.metadata import version
+          from pathlib import Path
+          profile, release, cli, archive, sequence = sys.argv[1:]
+          work = Path.cwd()
+          user = work / profile / 'data' / 'User'
+          ext = work / profile / 'extensions'
+          root = work / ('case-' + sequence)
+          python = work / profile / 'venv/bin/python'
+          assert version('lintlang') == cli and Path(sys.executable) == python
+          p = [x for x in ext.iterdir() if x.name.lower() == 'hermes-labs-ai.lintlang-' + release]
+          assert len(p) == 1
+          with zipfile.ZipFile(archive) as z:
+              for name in ['scan.js', 'extension.js']:
+                  assert z.read('extension/'+name) == (p[0]/name).read_bytes()
+              scan = hashlib.sha256(z.read('extension/scan.js')).hexdigest()
+          cfg = json.loads((user/'settings.json').read_text())
+          assert cfg['lintlang.pythonPath'] == str(python)
+          (root/'.claude/agents').mkdir(parents=True)
+          (root/'AGENTS.md').write_text('Return the result as JSON and Markdown.\n')
+          (root/'.claude/agents/release.md').write_text('Return the result as JSON.\n')
+          marker = work / ('result-' + sequence + '.json')
+          assert not marker.exists()
+          (work/'verification/fixture.json').write_text(json.dumps(dict(version=release, cli=cli,
+              workspace=str(root), python=str(python), extensions=str(ext), scan=scan, marker=str(marker))))
+          PY
+          profile_init() {
+            base="$work/$1"
+            mkdir -p "$base/extensions" "$base/data/User"
+            python3 -m venv "$base/venv"
+            py="$base/venv/bin/python"
+            options=(--user-data-dir "$base/data" --extensions-dir "$base/extensions")
+            "$py" - "$base/data/User/settings.json" <<'PY'
+          import json, pathlib, sys
+          settings={'telemetry.telemetryLevel':'off', 'extensions.autoCheckUpdates':False,
+                    'extensions.autoUpdate':False, 'files.hotExit':'off', 'update.mode':'none',
+                    'lintlang.pythonPath':sys.executable, 'workbench.startupEditor':'none'}
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(settings))
+          PY
+            test -z "$(find "$base/extensions" -mindepth 1 -print -quit)"
+          }
+          verify_run() {
+            printf 'Checking install %s CLI %s extension %s\n' "$5" "$3" "$2"
+            "$py" -m pip check
+            "$py" -I -m lintlang --version
+            "$bin" "${options[@]}" --list-extensions --show-versions | grep -Fxi "hermes-labs-ai.lintlang@$2"
+            "$py" fixture.py "$@"
+            # Match the official VS Code test harness for trusted, generated fixtures only.
+            # The restricted control retains the host's normal workspace trust policy.
+            test -f "$work/case-$5/AGENTS.md"
+            trust=()
+            if [ "$5" != restricted ]; then trust=(--disable-workspace-trust); fi
+            timeout 110s xvfb-run -a "$host" "${options[@]}" "${trust[@]}" --skip-welcome --skip-release-notes --disable-gpu \
+              --extensionDevelopmentPath="$work/verification" --extensionTestsPath="$work/verification/run.js" "$work/case-$5"
+            "$py" - "result-$5.json" "$2" "$3" "$5" <<'PY'
+          import json, sys, pathlib
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          v, cli, scenario = sys.argv[2:]
+          if scenario == 'restricted':
+              assert payload == dict(host='1.151.1',version=v,cli=cli,restricted=True)
+              print("PASS restricted workspace command unavailable", payload)
+              raise SystemExit(0)
+          assert payload == dict(host='1.151.1',version=v,cli=cli,notes=['AGENTS.md']+(['.claude/agents/release.md'] if v=='0.9.5' else []))
+          print('PASS real host H6, unsaved correction, repeat, second H6, correction, unchanged disk', payload)
+          PY
+          }
+          profile_init upgrade
+          "$py" -m pip install --no-cache-dir 'lintlang==0.9.1'
+          "$bin" "${options[@]}" --install-extension hermes-labs-ai.lintlang@0.9.4
+          verify_run upgrade 0.9.4 0.9.1 ms.vsix ms-initial
+          "$py" -m pip install --no-cache-dir --upgrade 'lintlang==0.10.0'
+          verify_run upgrade 0.9.4 0.10.0 ms.vsix ms-cli-upgrade
+          "$bin" "${options[@]}" --install-extension "$work/open.vsix"
+          verify_run upgrade 0.9.5 0.10.0 open.vsix open-upgrade
+          profile_init clean
+          "$py" -m pip install --no-cache-dir 'lintlang==0.10.0'
+          "$bin" "${options[@]}" --install-extension "$work/open.vsix"
+          verify_run clean 0.9.5 0.10.0 open.vsix open-clean
+          verify_run clean 0.9.5 0.10.0 open.vsix restricted
