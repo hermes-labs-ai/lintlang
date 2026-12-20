@@ -255,9 +255,12 @@ jobs:
           cd "$root"
           python -m venv cli
           export PATH="$root/cli/bin:$PATH"
-          export XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state" XDG_DATA_HOME="$HOME/data" XDG_CACHE_HOME="$HOME/cache"
+          export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/state" XDG_DATA_HOME="$HOME/data" XDG_CACHE_HOME="$HOME/cache"
           export XDG_RUNTIME_DIR="$HOME/run"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
+          # Use an initialized profile. First-run notification setup consumes terminal keys.
+          mkdir -p "$XDG_CONFIG_HOME/herdr"
+          printf '%s\n' 'onboarding = false' > "$XDG_CONFIG_HOME/herdr/config.toml"
           printf '%s\n' "export PS1='fixture-shell> '" > "$HOME/.bashrc"
           cp "$HOME/.bashrc" "$HOME/.bash_profile"
           herdr plugin link "$root/source/plugins/little-canary-herdr" >/dev/null
@@ -302,7 +305,7 @@ jobs:
               markers=["REPLAY VERIFIED","BLOCK","PASS","clean","c1-05","REVIEW","H6",
                        "Press Enter","No evaluation","Replay unavailable","Audit unavailable",
                        "herdr","welcome","Welcome","new workspace","AGENTS.md","session","update",
-                       "Error","error","Usage","[Enter]","workspace","Login","0 findings"]
+                       "Error","error","Usage","[Enter]","workspace","Login","0 findings","setup","notifications","Continue","work","fiction","Replay","Enter"]
               print("Missing stage",label, "observed", [m for m in markers if m in shot],len(shot),flush=True)
               raise AssertionError(label)
           def demo(index,tag,markers,forbid=()):
@@ -316,6 +319,7 @@ jobs:
               # Herdr 0.9.5 returns Ok for popup placement, PluginPaneOpened for a normal pane.
               assert response.returncode==0 and json.loads(response.stdout)["result"]["type"]=="ok"
               wait_screen(tag,markers+["Press Enter to close"],forbid)
+              time.sleep(0.35)
               cli(*mux,"send-keys","-t","work:","Enter")
               wait_screen(tag+" closed",["fixture-shell"],["Press Enter to close","REPLAY VERIFIED","static audit of"])
               print("Popup verified and closed",tag,flush=True)
@@ -363,7 +367,7 @@ jobs:
             cp "$root/result-$phase.json" "$RUNNER_TEMP/"
           done
           herdr plugin uninstall hermes-labs.lintlang >/dev/null
-          herdr plugin unlink hermes-labs.little-canary >/dev/null
+          herdr plugin uninstall hermes-labs.little-canary >/dev/null
           herdr plugin list --json | python -I -c 'import sys,json; assert json.load(sys.stdin)["result"]["plugins"]==[]'
       - name: Keep only synthetic outcomes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
