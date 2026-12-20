@@ -1,4 +1,4 @@
-name: Check both supported LintLang Action pins
+name: Exercise the Buildkite plugin and released scanner pins
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -6,225 +6,114 @@ on:
 permissions:
   contents: read
 jobs:
-  action_091:
-    name: LintLang Action 0.9.1 on a fresh runner
+  buildkite:
+    name: Run the local Buildkite agent bootstrap on both plugin release tags
     if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 16
     steps:
-      - name: Prepare two synthetic inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Resolve short refs in dry run and use local plugin and command phases
         shell: bash
         run: |
           set -euo pipefail
-          printf 'tools:\n  - name: run shell\n    command: "run"\n' > tool.yaml
-          printf '%s\n' '---' 'name: [' '---' '# Test' '' 'Always check configuration.' > SKILL.md
-          sha256sum tool.yaml SKILL.md > inputs.sha256
-      - name: 0.9.1 advisory
-        id: advisory
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
-        with:
-          path: tool.yaml
-          sarif-file: results/advisory.sarif
-      - name: 0.9.1 blocking
-        id: blocking
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
-        with:
-          path: tool.yaml
-          fail-on: fail
-          sarif-file: results/blocking.sarif
-      - name: 0.9.1 invalid
-        id: invalid
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
-        with:
-          path: SKILL.md
-          sarif-file: results/invalid.sarif
-      - name: 0.9.1 invalid_strict
-        id: invalid_strict
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
-        with:
-          path: SKILL.md
-          fail-on: fail
-          sarif-file: results/invalid_strict.sarif
-      - name: Confirm unchanged input and fix the tool description
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha256sum -c inputs.sha256
-          printf 'tools:\n  - name: fetch_order\n    description: Fetch an order by its exact identifier.\n' > tool.yaml
-          sha256sum tool.yaml SKILL.md > corrected.sha256
-      - name: 0.9.1 fixed
-        id: fixed
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
-        with:
-          path: tool.yaml
-          fail-on: fail
-          sarif-file: results/fixed.sarif
-      - name: 0.9.1 repeat
-        id: repeat
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@b00b6070226fadfab5919a0646c022aeec787091
-        with:
-          path: tool.yaml
-          fail-on: fail
-          sarif-file: results/repeat.sarif
-      - name: Verify exit outcomes, six SARIF reports and correction
-        shell: bash
-        env:
-          ADVISORY: ${{ steps.advisory.outcome }}
-          BLOCKING: ${{ steps.blocking.outcome }}
-          INVALID: ${{ steps.invalid.outcome }}
-          INVALID_STRICT: ${{ steps.invalid_strict.outcome }}
-          FIXED: ${{ steps.fixed.outcome }}
-          REPEAT: ${{ steps.repeat.outcome }}
-        run: |
-          set -euo pipefail
-          sha256sum -c corrected.sha256
-          python -I - <<'PY'
-          import json, os
+          root=$(mktemp -d "$RUNNER_TEMP/buildkite-test.XXXXXX")
+          trap 'rm -rf -- "$root"' EXIT
+          cd "$root"
+          mkdir bin project cache tmp home
+          curl -fsSL --retry 2 --max-time 130 -o agent.tgz https://github.com/buildkite/agent/releases/download/v4.23.0/buildkite-agent-linux-amd64-4.23.0.tar.gz
+          echo 'c2f69cd9572b3ca9b304a967e08001af058ab2ce780f12017844e722cda06c44  agent.tgz' | sha256sum -c -
+          tar -xzf agent.tgz -C bin ./buildkite-agent
+          export PATH="$root/bin:$PATH"
+          env -i PATH="$PATH" HOME="$root/home" buildkite-agent --version | grep -F '4.23.0'
+          python -IB - <<'PY'
+          import subprocess as sp,os,pathlib,json,uuid,sys,re
           from pathlib import Path
-          version = "0.9.1"
-          for example in ("advisory", "blocking", "invalid", "invalid_strict", "fixed", "repeat"):
-              rejected = example.startswith("invalid") and version == "0.10.0"
-              outcome = "failure" if example == "blocking" or rejected else "success"
-              assert os.environ[example.upper()] == outcome, (example, outcome)
-              sarif = json.loads((Path("results") / (example + ".sarif")).read_bytes())
-              assert sarif["version"] == "2.1.0"
-              run, = sarif["runs"]
-              assert run["tool"]["driver"]["semanticVersion"] == version
-              invocation, = run["invocations"]
-              assert invocation["executionSuccessful"] == (not rejected)
-              if rejected:
-                  note, = invocation["toolExecutionNotifications"]
-                  assert note["level"] == "error" and note["descriptor"]["id"] == "LL_INPUT_ERROR"
-              if example in ("advisory", "blocking"):
-                  result, = run["results"]
-                  assert result["ruleId"] == "H1.1" and result["level"] == "error"
-                  loc = result["locations"][0]["physicalLocation"]
-                  assert loc["artifactLocation"]["uri"] == "tool.yaml" and loc["region"]["startLine"] == 2
-              else:
-                  assert run["results"] == []
-              print(version, example, outcome, "input error" if rejected else "scan completed")
+          root=Path.cwd()
+          agent=str(root/"bin/buildkite-agent")
+          repo=root/"project"
+          cache=root/"cache"
+          base=dict(PATH=os.environ["PATH"],HOME=str(root/"home"),TMPDIR=str(root/"tmp"),LANG="C.UTF-8",
+                    GIT_TERMINAL_PROMPT="0",NO_COLOR="1",BUILDKITE_AGENT_ENDPOINT="http://127.0.0.1:1",
+                    BUILDKITE_BUILD_CHECKOUT_PATH=str(repo),BUILDKITE_NO_COLOR="true",PIP_DISABLE_PIP_VERSION_CHECK="1")
+          def run(args,stage,extra=None):
+              p=sp.run(args,env={**base,**(extra or {})},cwd=repo,capture_output=True,timeout=160,text=True)
+              if p.returncode:
+                  s=p.stdout+p.stderr
+                  words=["unknown flag","flag provided but not defined","required flag","dry-run","missing",
+                         "plugins-enabled","could not","unexpected","plugin failed","invalid","unknown",
+                         "failed to","fatal:","phase","fetch","clone","config","not found","validation","error",
+                         "not set","deprecated","not allowed","must specify","status","hooks","configured",
+                         "plugin-validation","no such file","plugins path","not available","skipping","checkout",
+                         "Running: lintlang","LintLang scan","FAIL","REVIEW","ERROR","H1.1","H6","agent.yaml",
+                         "input error","file does not exist","unrecognized","already exists","bad format","unable"]
+                  print("Trial status",stage,p.returncode,[w for w in words if w.lower() in s.lower()],flush=True)
+              return p
+          pin={"v1.0.0":"dc9664f2e08bc9d4141af2be88741aa9d42559ff",
+               "v1.0.1":"c030195d06237aa2530d6f9a726b841ec78b664c"}
+          records=[]
+          def trial(tag,name,cfg,status,checks):
+              version=cfg.get("version",{"v1.0.1":"0.10.0","v1.0.0":"0.9.0"}[tag])
+              path=root/"pipeline.yml"
+              path.write_text("steps:\n  - label: Evaluate\n    plugins:\n      - hermes-labs-ai/lintlang#"+tag+": "+(json.dumps(cfg) if cfg else "~")+"\n")
+              data=run([agent,"pipeline","upload","--dry-run","--format","json",str(path)],"resolve")
+              assert data.returncode==0
+              job=json.loads(data.stdout)["steps"][0]
+              plugins=job["plugins"]
+              url="github.com/hermes-labs-ai/lintlang-buildkite-plugin#"+tag
+              assert len(plugins)==1 and url in plugins[0] and (plugins[0][url] or {})==cfg
+              assert "command" not in job or not job["command"]
+              args=[agent,"bootstrap","--job",str(uuid.uuid4()),"--repository","https://github.com/hermes-labs-ai/lintlang",
+                    "--commit","HEAD","--branch","main","--agent","fixture","--organization","fixture",
+                    "--pipeline","fixture","--pipeline-provider","github","--plugins-path",str(cache),
+                    "--phases","plugin","--phases","command","--plugin-validation","--pty=false","--no-job-api"]
+              p=run(args,name,{"BUILDKITE_PLUGINS":json.dumps(plugins)})
+              s=p.stdout+p.stderr
+              assert "Running: lintlang "+version+" " in s, (name,"scanner command")
+              assert p.returncode==status, (name,p.returncode)
+              assert all(w in s for w in checks), (name, [w for w in checks if w not in s])
+              checkout=[]
+              for hook in cache.glob("**/hooks/command"):
+                  h=sp.check_output(["git","-C",str(hook.parent.parent),"rev-parse","HEAD"],env=base,text=True).strip()
+                  assert h in pin.values()
+                  checkout.append(h)
+              assert pin[tag] in checkout
+              records.append(dict(tag=tag,checked_out=pin[tag],scanner=version,case=name,exit=status,expected=checks))
+              print("Bootstrapped",name,tag,version,status,flush=True)
+
+          bad="tools:\n  - name: run shell\n    command: \"run\"\n"
+          good="tools:\n  - name: fetch_order\n    description: Fetch an order by its exact identifier.\n"
+          named={"path":"agent.yaml","fail-on":"fail"}
+          doc=repo/"agent.yaml"
+          doc.write_text(bad)
+          trial("v1.0.0","legacy",named,1,["H1.1","FAIL"])
+          trial("v1.0.1","upgrade",named,1,["H1.1","FAIL"])
+          trial("v1.0.1","override",{**named,"version":"0.9.0"},1,["H1.1","FAIL"])
+          trial("v1.0.1","advisory",{"path":"agent.yaml"},0,["H1.1","FAIL"])
+          assert doc.read_text()==bad
+          doc.write_text(good)
+          for label in ("corrected","repeat"):
+              trial("v1.0.1",label,named,0,["PASS","0 findings"])
+              assert doc.read_text()==good
+          trial("v1.0.1","missing",{"path":"lost.yaml"},1,["lost.yaml"])
+          (repo/"tools.py").write_bytes(b"\xff\n")
+          trial("v1.0.1","mixed",{"path":["agent.yaml","tools.py"]},1,["tools.py","agent.yaml"])
+          (repo/"tools.py").write_text("def fetch_order(order_id: str):\n    \"\"\"Look up a single order by its ID.\"\"\"\n    return order_id\n")
+          trial("v1.0.1","mixed-corrected",{"path":["agent.yaml","tools.py"]},0,["agent.yaml"])
+          (repo/"AGENTS.md").write_text("Return the result as JSON and Markdown.\n")
+          trial("v1.0.1","default",{},0,["H6","REVIEW"])
+          (repo/"AGENTS.md").write_text("Return the result as JSON.\n")
+          trial("v1.0.1","default-fixed",{},0,["PASS"])
+          assert not list((root/"tmp").glob("lintlang-buildkite.*"))
+          (root/"evidence.json").write_text(json.dumps(dict(agent="4.23.0",cases=records)))
           PY
-      - name: Retain only the six synthetic reports
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+          cp "$root/evidence.json" "$RUNNER_TEMP/buildkite-steps.json"
+      - name: Keep only synthetic outcomes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: lintlang-sarif-0.9.1
+          name: buildkite-consumer
+          path: ${{ runner.temp }}/buildkite-steps.json
           if-no-files-found: error
-          path: results/*.sarif
-          retention-days: 7
-  action_0100:
-    name: LintLang Action 0.10.0 on a fresh runner
-    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Prepare two synthetic inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf 'tools:\n  - name: run shell\n    command: "run"\n' > tool.yaml
-          printf '%s\n' '---' 'name: [' '---' '# Test' '' 'Always check configuration.' > SKILL.md
-          sha256sum tool.yaml SKILL.md > inputs.sha256
-      - name: 0.10.0 advisory
-        id: advisory
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
-        with:
-          path: tool.yaml
-          sarif-file: results/advisory.sarif
-      - name: 0.10.0 blocking
-        id: blocking
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
-        with:
-          path: tool.yaml
-          fail-on: fail
-          sarif-file: results/blocking.sarif
-      - name: 0.10.0 invalid
-        id: invalid
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
-        with:
-          path: SKILL.md
-          sarif-file: results/invalid.sarif
-      - name: 0.10.0 invalid_strict
-        id: invalid_strict
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
-        with:
-          path: SKILL.md
-          fail-on: fail
-          sarif-file: results/invalid_strict.sarif
-      - name: Confirm unchanged input and fix the tool description
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha256sum -c inputs.sha256
-          printf 'tools:\n  - name: fetch_order\n    description: Fetch an order by its exact identifier.\n' > tool.yaml
-          sha256sum tool.yaml SKILL.md > corrected.sha256
-      - name: 0.10.0 fixed
-        id: fixed
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
-        with:
-          path: tool.yaml
-          fail-on: fail
-          sarif-file: results/fixed.sarif
-      - name: 0.10.0 repeat
-        id: repeat
-        continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9
-        with:
-          path: tool.yaml
-          fail-on: fail
-          sarif-file: results/repeat.sarif
-      - name: Verify exit outcomes, six SARIF reports and correction
-        shell: bash
-        env:
-          ADVISORY: ${{ steps.advisory.outcome }}
-          BLOCKING: ${{ steps.blocking.outcome }}
-          INVALID: ${{ steps.invalid.outcome }}
-          INVALID_STRICT: ${{ steps.invalid_strict.outcome }}
-          FIXED: ${{ steps.fixed.outcome }}
-          REPEAT: ${{ steps.repeat.outcome }}
-        run: |
-          set -euo pipefail
-          sha256sum -c corrected.sha256
-          python -I - <<'PY'
-          import json, os
-          from pathlib import Path
-          version = "0.10.0"
-          for example in ("advisory", "blocking", "invalid", "invalid_strict", "fixed", "repeat"):
-              rejected = example.startswith("invalid") and version == "0.10.0"
-              outcome = "failure" if example == "blocking" or rejected else "success"
-              assert os.environ[example.upper()] == outcome, (example, outcome)
-              sarif = json.loads((Path("results") / (example + ".sarif")).read_bytes())
-              assert sarif["version"] == "2.1.0"
-              run, = sarif["runs"]
-              assert run["tool"]["driver"]["semanticVersion"] == version
-              invocation, = run["invocations"]
-              assert invocation["executionSuccessful"] == (not rejected)
-              if rejected:
-                  note, = invocation["toolExecutionNotifications"]
-                  assert note["level"] == "error" and note["descriptor"]["id"] == "LL_INPUT_ERROR"
-              if example in ("advisory", "blocking"):
-                  result, = run["results"]
-                  assert result["ruleId"] == "H1.1" and result["level"] == "error"
-                  loc = result["locations"][0]["physicalLocation"]
-                  assert loc["artifactLocation"]["uri"] == "tool.yaml" and loc["region"]["startLine"] == 2
-              else:
-                  assert run["results"] == []
-              print(version, example, outcome, "input error" if rejected else "scan completed")
-          PY
-      - name: Retain only the six synthetic reports
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: lintlang-sarif-0.10.0
-          if-no-files-found: error
-          path: results/*.sarif
-          retention-days: 7
+          retention-days: 10
