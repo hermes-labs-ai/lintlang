@@ -1,4 +1,4 @@
-name: Verify Herdr GitHub installs and explicit ref upgrades
+name: Verify default Herdr installs from both public main branches
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Install the previous ref, update deliberately and verify a fresh install
+      - name: Check anonymous install, targeted update and both offline panes
         shell: bash
         run: |
           set -euo pipefail
@@ -48,7 +48,7 @@ jobs:
           assert len(items)==1
           info,=items
           assert info["enabled"] and info["version"]==sys.argv[1]
-          assert info["source"]["requested_ref"]==sys.argv[2]==info["source"]["resolved_commit"]
+          assert not info["source"].get("requested_ref") and sys.argv[2]==info["source"]["resolved_commit"]
           if info["version"]=="0.1.1":
               checks={"README.md":"1c61c4661113eae2be86b978532be368accb1388fbe68d521b5a0a7695ba1154","herdr-plugin.toml":"475fa808055ac49371b325d9ea54ceab1b1c29c16bfac132a7e47dd79c22d6f0","replay.py":"6cf6c72fb6600bfba54831d1c52b0fc5c22ffd87275c299696b8c2202167507a","test_replay.py":"6955097ef560feb90058d0868aa3e90db3a0655d87bbd243537903a7f1c9ff14"}
               installed_dir=Path(info["plugin_root"])
@@ -57,18 +57,12 @@ jobs:
           print("Installed files match release",info["version"])
           PY
           package='hermes-labs-ai/.github/plugins/little-canary-herdr'
-          old=d83cb757773b18decb210c4002b2ffd169b38e0c
-          new=aa8465247e883f56b5d8481f67acd7fb15e82d55
-          herdr plugin install "$package" --ref "$old" --yes >/dev/null
-          python -I inspect-installed.py 0.1.0 "$old"
+          new=75a277cef8a24a5ea39d21b1b821dd5a009d6078
+          herdr plugin install "$package" --yes >/dev/null
+          python -I inspect-installed.py 0.1.1 "$new"
           herdr plugin update hermes-labs.little-canary --yes >/dev/null
-          python -I inspect-installed.py 0.1.0 "$old"
-          herdr plugin install "$package" --ref "$new" --yes >/dev/null
           python -I inspect-installed.py 0.1.1 "$new"
-          herdr plugin uninstall hermes-labs.little-canary >/dev/null
-          herdr plugin install "$package" --ref "$new" --yes >/dev/null
-          python -I inspect-installed.py 0.1.1 "$new"
-          herdr plugin install hermes-labs-ai/lintlang/integrations/herdr --ref 1ea41ef4d13611d1141d5e71f72087f6fa930407 --yes >/dev/null
+          herdr plugin install hermes-labs-ai/lintlang/integrations/herdr --yes >/dev/null
           herdr plugin list --plugin hermes-labs.little-canary --json | grep -F '0.1.1' >/dev/null
           herdr plugin list --plugin hermes-labs.lintlang --json | grep -F '0.1.0' >/dev/null
           cat > test.py <<'PY'
@@ -90,7 +84,9 @@ jobs:
               assert cli(pkg,"--version").stdout.strip()==pkg+" "+version
           current=json.loads(cli("herdr","plugin","list","--json").stdout)["result"]["plugins"]
           assert {p["plugin_id"] for p in current}==set(ids)
-          assert all(p["enabled"] for p in current)
+          assert all(p["enabled"] and not p["source"].get("requested_ref") for p in current)
+          assert {p["plugin_id"]:p["source"]["resolved_commit"] for p in current}=={
+              ids[0]:"75a277cef8a24a5ea39d21b1b821dd5a009d6078",ids[1]:"1ea41ef4d13611d1141d5e71f72087f6fa930407"}
           project=root/"work"
           doc=project/"AGENTS.md"
           project.mkdir(exist_ok=True)
