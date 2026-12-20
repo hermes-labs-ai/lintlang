@@ -1,0 +1,168 @@
+name: Verify both public LintLang Feature installers on native Linux
+on:
+  push:
+    branches: ["codex/distribution-host-proof-20261220"]
+    paths: [".github/workflows/distribution-containers.yml"]
+permissions:
+  contents: read
+jobs:
+  consumer:
+    name: ${{ matrix.family }} on ${{ matrix.runner }}
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.event_name == 'push' && github.ref == 'refs/heads/codex/distribution-host-proof-20261220'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        family: [https, ghcr]
+    env:
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Verify anonymous installs, explicit pins and offline scanner behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/devcontainers.XXXXXX")
+          trap 'rm -rf -- "$root"' EXIT
+          cd "$root"
+          mkdir -p home/.docker
+          USER="$(id -un)"
+          export HOME="$root/home" USER NPM_CONFIG_USERCONFIG=/dev/null npm_config_registry=https://registry.npmjs.org
+          test "$(npm view @devcontainers/cli@0.89.0 dist.integrity)" = 'sha512-LzaoOGKQ/Zql6PsiZ4hVIYVZagzWkD65aG/1ou5/Kly5Y1PtjLg1yn7qu+LZCzVoAl6DZZ/pbz8qOO4RLNlqMg=='
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$root/tool" @devcontainers/cli@0.89.0
+          export PATH="$root/tool/node_modules/.bin:$PATH"
+          python3 -IB - <<'PY'
+          import hashlib, json, os, platform, re, subprocess
+          from pathlib import Path
+
+          root=Path.cwd()
+          work=root/"fixture"
+          dc=work/".devcontainer"/"devcontainer.json"
+          dc.parent.mkdir(parents=True)
+          environment=dict(PATH=os.environ["PATH"],HOME=str(root/"home"),LANG="C.UTF-8",
+                           USER=os.environ["USER"],GIT_TERMINAL_PROMPT="0",DOCKER_CONFIG=str(root/"home"/".docker"))
+          def invoke(argv,stage,allow=(0,),wait=120,body=None):
+              r=subprocess.run(argv,cwd=work,capture_output=True,text=True,input=body,env=environment,timeout=wait)
+              if r.returncode not in allow:
+                  detail=(r.stderr+r.stdout).lower()
+                  indicators=["not found","missing","unauthorized","unexpected","digest","permission denied","404","403","401","410","429",
+                              "access denied","invalid","cannot connect","no space","not supported","cli","docker","no such","timeout",
+                              "certificate","debian","failed to fetch","interpreter","could not resolve","rate limit","no module named",
+                              "packaging","python3","platform","failed to solve","apt-get","invalid user","exec format","401 unauthorized",
+                              "no matching distribution","invalid reference","proxy","not a git repository","socket","manifest unknown",
+                              "could not be resolved","unable to pull","no matching manifest","temporary failure","schema","error running",
+                              "module not found","failed to retrieve","failed to install"]
+                  print("Container step",stage,r.returncode,[w for w in indicators if w in detail],flush=True)
+                  raise AssertionError(stage)
+              return r
+
+          cli=["devcontainer"]
+          folder=["--workspace-folder",str(work)]
+          def inside(*args,expected=0):
+              return invoke(cli+["exec",*folder,*args],args[0],allow=(expected,)).stdout.strip()
+
+          def scan(mode, path, status):
+              out=inside("lintlang","scan","--format","json",*mode,"--",path,expected=status)
+              return json.loads(out)
+
+          def remove(cid):
+              assert re.fullmatch("[a-f0-9]{64}",cid)
+              checked=json.loads(invoke(["docker","inspect","--format",'{{json .Config.Labels}}',cid],"own").stdout)
+              assert checked["devcontainer.local_folder"]==str(work)
+              invoke(["docker","rm","-f",cid],"remove")
+
+          family=os.environ["FAMILY"]
+          assert platform.machine() in ("x86_64","aarch64")
+          archive="https://github.com/hermes-labs-ai/lintlang/releases/download/devcontainer-v1.1.0/devcontainer-feature-lintlang.tgz"
+          registry="ghcr.io/hermes-labs-ai/lintlang/lintlang:1"
+          url=archive if family=="https" else registry
+          if family=="https":
+              data=subprocess.check_output(["curl","--proto","=https","--proto-redir","=https","-fsSL","--max-time","75",url],env=environment)
+              assert hashlib.sha256(data).hexdigest()=="fd5ed803332778844a66e3c5ddc4f88a9282b7e6a3f594a8c43a43b6883ac19b"
+          else:
+              ref="ghcr.io/hermes-labs-ai/lintlang/lintlang:1"
+              # Anonymous Docker manifest retrieval checks which public tag will be consumed.
+              manifest=json.loads(invoke(["docker","buildx","imagetools","inspect",ref,"--raw"],"manifest").stdout)
+              assert [x["digest"]for x in manifest["layers"]]==["sha256:f268ce47c21f902238864a513ff5dbd478ed412a5a27c2c0a91024ba3e65ceb7"]
+          base="mcr.microsoft.com/devcontainers/python@sha256:810cf704128b9d4fa64dc14576335655340871e7a2c046bb08f7952549cb92c5"
+          assert invoke(cli+["--version"],"version").stdout.strip()=="0.89.0"
+          original="0.9.0" if family=="https" else "0.7.0"
+          versions=[original,"0.10.0"] if family=="https" else [original,"0.9.0","0.10.0"]
+          results=[]
+          for i,version in enumerate(versions):
+              print("Install",family,version,flush=True)
+              options={"version":version} if i else {}
+              conf={"image":base,"remoteUser":"vscode","features":{url:options},"runArgs":["--network=none"]}
+              dc.write_text(json.dumps(conf))
+              response=invoke(cli+["up",*folder,"--no-lockfile"],"up",wait=500)
+              setup=json.loads(response.stdout.splitlines()[-1])
+              assert setup["outcome"]=="success"
+              cid=setup["containerId"]
+              try:
+                  assert inside("id","-un")=="vscode"
+                  assert inside("python3","-c","import socket; print([x[1] for x in socket.if_nameindex()])")=="['lo']"
+                  assert inside("lintlang","--version")=="lintlang "+version
+                  assert inside("readlink","-f","/usr/local/bin/lintlang")=="/opt/lintlang-"+version+"/bin/lintlang"
+                  home=inside("python3","-c","from pathlib import Path;print(Path('/opt/lintlang-"+version+"/pyvenv.cfg').read_text().splitlines()[0])")
+                  assert home.startswith("home = ")
+                  if family=="https":
+                      assert home=="home = /usr/bin"
+                      for exe in ["python3","/usr/bin/python3"]:
+                          inside(exe,"-c","import importlib.util; assert importlib.util.find_spec('lintlang') is None")
+                  folder_path=work/"suite"
+                  folder_path.mkdir(exist_ok=True)
+                  md=folder_path/"AGENTS.md"
+                  tool=folder_path/"tools.py"
+                  header="# Instructions\n\nYou are a ticket summary agent. "
+                  md.write_text(header+"Keep trying until you succeed.\n")
+                  gate=["--fail-on","fail"]
+                  for flags,expected in [([],0),(gate,1)]:
+                      row,=scan(flags,"suite/AGENTS.md",expected)
+                      assert row["verdict"]=="FAIL" and [f["code"]for f in row["structural_findings"]]==["H2"]
+                  md.write_text(header+"If the lookup fails, stop and report the error.\n")
+                  for _ in range(2):
+                      row,=scan(gate,"suite/AGENTS.md",0)
+                      assert row["verdict"]=="PASS" and not row["structural_findings"]
+                  raw=md.read_bytes()
+                  tool.write_bytes(b"# coding: latin-1\n# caf\xe9\n")
+                  code=1 if version=="0.10.0" else 0
+                  mixed=scan(gate,"suite",code)
+                  mixed_by_name={Path(r["file"]).name:r["verdict"] for r in mixed}
+                  expected={"AGENTS.md":"PASS"}
+                  if code:expected["tools.py"]="ERROR"
+                  assert mixed_by_name==expected,(version,mixed_by_name)
+                  if code:
+                      advisory=scan([],"suite",0)
+                      assert {Path(r["file"]).name:r["verdict"] for r in advisory}==expected
+                      assert "UTF-8" in next(r["input_error"] for r in mixed if r["verdict"]=="ERROR")
+                      malformed=folder_path/"malformed.yaml"
+                      malformed.write_text("tools: [\n")
+                      row,=scan(gate,"suite/malformed.yaml",1)
+                      assert row["verdict"]=="ERROR" and row["input_error"] and not row["structural_findings"]
+                      malformed.unlink()
+                  tool.write_text("# coding: utf-8\n# café\n")
+                  for _ in range(2):
+                      repaired=scan(gate,"suite",0)
+                      assert repaired and all(r["verdict"]=="PASS" for r in repaired)
+                  assert md.read_bytes()==raw
+                  results.append({"family":family,"version":version,"override":options,"home":home,
+                                  "advisory":0,"gate":1,"fixed":[0,0],"mixed":mixed_by_name,
+                                  "mixed_exit":code,"repaired":[0,0],"runtime":"loopback only"})
+                  print("Passed",family,version,"mixed exit",code,home,flush=True)
+              finally:
+                  remove(cid)
+          (root/"report.json").write_text(json.dumps({"arch":platform.machine(),"base":base,"cases":results}))
+          PY
+          cp report.json "$RUNNER_TEMP/output-$FAMILY.json"
+      - name: Keep only synthetic scanner outcomes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: feature-${{ matrix.runner }}-${{ matrix.family }}
+          path: ${{ runner.temp }}/output-${{ matrix.family }}.json
+          if-no-files-found: error
+          retention-days: 10
