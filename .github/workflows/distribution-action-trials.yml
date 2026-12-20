@@ -1,4 +1,4 @@
-name: Exercise the Buildkite plugin and released scanner pins
+name: Verify Buildkite tags with the official parser and local agent
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Resolve short refs in dry run and use local plugin and command phases
+      - name: Use the released agent parser and run bootstrap locally
         shell: bash
         run: |
           set -euo pipefail
@@ -29,6 +29,31 @@ jobs:
           tar -xzf agent.tgz -C bin ./buildkite-agent
           export PATH="$root/bin:$PATH"
           env -i PATH="$PATH" HOME="$root/home" buildkite-agent --version | grep -F '4.23.0'
+          export HOME="$root/home" GOTOOLCHAIN=go1.27.3 GOTELEMETRY=off
+          go version
+          cat > pipeline.go <<'GO'
+          package main
+
+          import (
+              "encoding/json"
+              "os"
+              "github.com/buildkite/go-pipeline"
+          )
+
+          func main() {
+              f, err := os.Open(os.Args[1])
+              if err != nil { panic(err) }
+              defer f.Close()
+              p, err := pipeline.Parse(f)
+              if err != nil { panic(err) }
+              if err := json.NewEncoder(os.Stdout).Encode(p); err != nil { panic(err) }
+          }
+          GO
+          go mod init local.example/buildkite-steps
+          go get github.com/buildkite/go-pipeline@v0.21.0
+          go mod verify
+          go build -o bin/resolve pipeline.go
+          go version -m bin/resolve | grep -F 'github.com/buildkite/go-pipeline' | grep -F 'v0.21.0'
           python -IB - <<'PY'
           import subprocess as sp,os,pathlib,json,uuid,sys,re
           from pathlib import Path
@@ -69,7 +94,7 @@ jobs:
               version=cfg.get("version",{"v1.0.1":"0.10.0","v1.0.0":"0.9.0"}[tag])
               path=root/"pipeline.yml"
               path.write_text("steps:\n  - label: Evaluate\n    plugins:\n      - hermes-labs-ai/lintlang#"+tag+": "+(json.dumps(cfg) if cfg else "~")+"\n")
-              data=run([agent,"pipeline","upload","--dry-run=true","--format=json",str(path)],"resolve")
+              data=run([str(root/"bin/resolve"),str(path)],"resolve")
               assert data.returncode==0
               job=json.loads(data.stdout)["steps"][0]
               plugins=job["plugins"]
