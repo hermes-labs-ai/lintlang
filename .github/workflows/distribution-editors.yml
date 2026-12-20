@@ -310,7 +310,8 @@ jobs:
                            "unknown","not running","no such file","permission","connection","socket"]
                   print("Open failed", tag, response.returncode, [m for m in reasons if m in
                         (response.stdout+response.stderr).lower()],flush=True)
-              assert response.returncode==0 and "plugin_pane_opened" in response.stdout
+              # Herdr 0.9.5 returns Ok for popup placement, PluginPaneOpened for a normal pane.
+              assert response.returncode==0 and json.loads(response.stdout)["result"]["type"]=="ok"
               wait_screen(tag,markers+["Press Enter to close"],forbid)
               cli(*mux,"send-keys","-t","work:","Enter")
               wait_screen(tag+" closed",["fixture-shell"],["Press Enter to close","REPLAY VERIFIED","static audit of"])
