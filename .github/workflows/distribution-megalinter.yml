@@ -81,8 +81,9 @@ jobs:
           assert names("BASH_SHELLCHECK")==["check.sh"] and int(linters["BASH_SHELLCHECK"]["return_code"])==0
           assert int(rc)==int(r["return_code"])==int(linters["AI_LINTLANG"]["return_code"])==int(case=="bad")
           assert sr["version"]=="2.1.0"
-          run,=[q for q in sr["runs"] if q["tool"]["driver"]["name"].lower()=="lintlang"]
+          run,=[q for q in sr["runs"] if q.get("properties",{}).get("megalinter",{}).get("linterKey")=="AI_LINTLANG"]
           driver=run["tool"]["driver"]
+          assert driver["name"]=="LintLang (MegaLinter AI_LINTLANG)"
           assert driver["semanticVersion"]=="0.10.0" and run["invocations"][0]["executionSuccessful"]
           seen=[]
           for item in run["results"]:
@@ -95,7 +96,7 @@ jobs:
               assert sorted(tuple(x[:3]) for x in seen)==[("H1.8","SKILL.md",3),("H1.9","SKILL.md",2)]
           else:
               assert not seen
-          summary=dict(scenario=case,exit=int(rc),files=files,results=seen,cli=driver["semanticVersion"],
+          summary=dict(scenario=case,exit=int(rc),files=files,results=seen,driver=driver["name"],cli=driver["semanticVersion"],
                        shellcheck=names("BASH_SHELLCHECK"),image=image,docker=sr["properties"]["dockerImage"])
           Path("evidence/"+case+".json").write_text(json.dumps(summary,sort_keys=True))
           PY
