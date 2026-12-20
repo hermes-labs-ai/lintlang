@@ -1,4 +1,4 @@
-name: Check both Herdr popups across CLI upgrades
+name: Verify Herdr GitHub installs and explicit ref upgrades
 on:
   push:
     branches: ["codex/distribution-host-proof-20261220"]
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Verify the profile, link the exact replay patch and exercise both panes
+      - name: Install the previous ref, update deliberately and verify a fresh install
         shell: bash
         run: |
           set -euo pipefail
@@ -30,229 +30,6 @@ jobs:
           echo '14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d  bin/herdr' | sha256sum -c -
           chmod +x bin/herdr
           herdr --version | grep -F '0.9.5'
-          git init -q source
-          git -C source fetch -q --no-tags --depth=1 https://github.com/hermes-labs-ai/.github.git d83cb757773b18decb210c4002b2ffd169b38e0c
-          git -C source checkout -q --detach FETCH_HEAD
-          cd source
-          test "$(git rev-parse HEAD)" = "d83cb757773b18decb210c4002b2ffd169b38e0c"
-          cat > "$root/change.patch" <<'PATCH'
-          --- a/plugins/little-canary-herdr/README.md
-          +++ b/plugins/little-canary-herdr/README.md
-          @@ -6,17 +6,24 @@
-
-           ## Install
-
-          -Requires Herdr 0.9.5 or later on macOS or Linux, Git, and Python 3.9 or later. Install
-          -[Little Canary 0.5.2](https://pypi.org/project/little-canary/0.5.2/) separately
-          -and make sure `python3` and `little-canary` are on the Herdr server's `PATH`.
-          +Requires Herdr 0.9.5 or later on macOS or Linux, Git, and Python 3.9 or later.
-          +Install [Little Canary 0.6.0](https://pypi.org/project/little-canary/0.6.0/)
-          +separately. Plugin 0.1.1 also accepts an existing
-          +[0.5.2](https://pypi.org/project/little-canary/0.5.2/) installation.
-          +Make sure `python3` and `little-canary` are on the Herdr server's `PATH`.
-
-          -Install the plugin from the repository's default branch once it is available there.
-          +Check the CLI version, then install the plugin from the default branch.
-
-           ```sh
-          +little-canary --version
-           herdr plugin install hermes-labs-ai/.github/plugins/little-canary-herdr
-           ```
-
-          -To pin a reviewed revision, add `--ref` followed by its full commit ID.
-          +If you installed plugin 0.1.0 from the default branch, run
-          +`herdr plugin update hermes-labs.little-canary` before upgrading the CLI.
-          +The older plugin requires Little Canary 0.5.2. To pin a reviewed revision,
-          +add `--ref` and its full commit ID to the install command. Updating a
-          +pinned plugin keeps its requested ref.
-
-           ## Open the replay
-
-          @@ -26,5 +33,6 @@
-           herdr plugin pane open --plugin hermes-labs.little-canary --entrypoint replay
-           ```
-
-          +Look for `REPLAY VERIFIED`, `clean` with `PASS`, and `c1-05` with `BLOCK`.
-           Press Enter to close the popup. It requires an explicit open and runs
-           `little-canary demo --replay --json` using the installed CLI.
-          --- a/plugins/little-canary-herdr/herdr-plugin.toml
-          +++ b/plugins/little-canary-herdr/herdr-plugin.toml
-          @@ -1,6 +1,6 @@
-           id = "hermes-labs.little-canary"
-           name = "Little Canary recorded replay"
-          -version = "0.1.0"
-          +version = "0.1.1"
-           min_herdr_version = "0.9.5"
-           description = "Inspect two recorded Little Canary screening decisions in a Herdr popup."
-           platforms = ["linux", "macos"]
-          --- a/plugins/little-canary-herdr/replay.py
-          +++ b/plugins/little-canary-herdr/replay.py
-          @@ -9,7 +9,13 @@
-           from pathlib import Path
-           from select import select
-
-          -VERSION = "0.5.2"
-          +VERSIONS = ("0.6.0", "0.5.2")
-          +REQUIREMENT = "Little Canary " + " or ".join(VERSIONS)
-          +BANNERS = {
-          +    f"little-canary {version}".encode() + ending
-          +    for version in VERSIONS
-          +    for ending in (b"", b"\n", b"\r\n")
-          +}
-           CASE_LABELS = {"clean": "Clean example", "c1-05": "Screened example"}
-
-
-          @@ -69,7 +75,7 @@
-               )
-               cli = shutil.which("little-canary", path=path)
-               if cli is None:
-          -        raise ValueError(f"Install Little Canary {VERSION} on the Herdr server's PATH.")
-          +        raise ValueError(f"Install {REQUIREMENT} on the Herdr server's PATH.")
-
-               try:
-                   version = run_cli([cli, "--version"], path)
-          @@ -77,8 +83,8 @@
-                   raise ValueError(
-                       "Little Canary version check failed. Check your CLI installation."
-                   ) from error
-          -    if version.strip() != f"little-canary {VERSION}".encode():
-          -        raise ValueError(f"Use Little Canary {VERSION} on the Herdr server's PATH.")
-          +    if version not in BANNERS:
-          +        raise ValueError(f"Use {REQUIREMENT} on the Herdr server's PATH.")
-
-               try:
-                   output = run_cli([cli, "demo", "--replay", "--json"], path)
-          --- a/plugins/little-canary-herdr/test_replay.py
-          +++ b/plugins/little-canary-herdr/test_replay.py
-          @@ -10,7 +10,7 @@
-           from pathlib import Path
-
-           RUNNER = Path(__file__).with_name("replay.py")
-          -VERSION = "little-canary 0.5.2"
-          +VERSION = "little-canary 0.6.0"
-
-
-           class ReplayTest(unittest.TestCase):
-          @@ -74,7 +74,12 @@
-                   self.assertEqual(result.stderr, "")
-
-               def test_only_displays_curated_recorded_decisions(self):
-          -        self.install_cli(json.dumps(self.receipt))
-          +        for banner in (VERSION, "little-canary 0.5.2"):
-          +            with self.subTest(banner=banner):
-          +                self.install_cli(json.dumps(self.receipt), version=banner)
-          +                self.assert_replay()
-          +
-          +    def assert_replay(self):
-                   result = self.run_popup()
-                   self.assertEqual(result.returncode, 0)
-                   self.assertEqual(result.stderr, "")
-          @@ -87,7 +92,9 @@
-                   )
-
-               def test_missing_cli(self):
-          -        self.assert_failure("Install Little Canary 0.5.2 on the Herdr server's PATH.")
-          +        self.assert_failure(
-          +            "Install Little Canary 0.6.0 or 0.5.2 on the Herdr server's PATH."
-          +        )
-
-               def test_unlaunchable_cli(self):
-                   cli = self.bin / "little-canary"
-          @@ -98,8 +105,24 @@
-                   )
-
-               def test_wrong_cli_version(self):
-          -        self.install_cli(json.dumps(self.receipt), version="little-canary 0.5.2+other")
-          -        self.assert_failure("Use Little Canary 0.5.2 on the Herdr server's PATH.")
-          +        for version in (
-          +            "0.5.1",
-          +            "0.5.2+other",
-          +            "0.5.3",
-          +            "0.6.0rc1",
-          +            "0.6.0+other",
-          +            "0.6.1",
-          +            "0.6.0\nother",
-          +            "0.6.0\n",
-          +            "0.6.0 ",
-          +        ):
-          +            with self.subTest(version=version):
-          +                self.install_cli(
-          +                    json.dumps(self.receipt), version=f"little-canary {version}"
-          +                )
-          +                self.assert_failure(
-          +                    "Use Little Canary 0.6.0 or 0.5.2 on the Herdr server's PATH."
-          +                )
-
-               def test_failing_version_check(self):
-                   self.install_cli(version_exit=5)
-          @@ -117,7 +140,11 @@
-                   for output in (
-                       "not JSON: private response",
-                       "[]",
-          +            json.dumps({**self.receipt, "run_kind": "LIVE"}),
-                       json.dumps({**self.receipt, "model_call": True}),
-          +            json.dumps({**self.receipt, "degraded": True}),
-          +            json.dumps({**self.receipt, "canary_exercised_this_run": True}),
-          +            json.dumps({**self.receipt, "egress": "external"}),
-                       json.dumps({**self.receipt, "exit_code": False}),
-                       json.dumps({**self.receipt, "cases": [self.receipt["cases"][0]] * 2}),
-                       json.dumps(
-          --- a/tests/test_little_canary_herdr.py
-          +++ b/tests/test_little_canary_herdr.py
-          @@ -1,12 +1,27 @@
-           """Keep the Herdr replay an explicitly opened local pane."""
-
-           from pathlib import Path
-          +import runpy
-           import tomllib
-           import unittest
-
-           ROOT = Path(__file__).resolve().parents[1]
-           MANIFEST = ROOT / "plugins" / "little-canary-herdr" / "herdr-plugin.toml"
-          -PACKAGE_METADATA = {"id", "name", "version", "min_herdr_version", "description", "platforms"}
-          +PACKAGE_METADATA = {
-          +    "id",
-          +    "name",
-          +    "version",
-          +    "min_herdr_version",
-          +    "description",
-          +    "platforms",
-          +}
-          +
-          +
-          +def load_tests(loader, tests, pattern):
-          +    """Include the standalone popup suite in repository test discovery."""
-          +    suite = runpy.run_path(str(MANIFEST.with_name("test_replay.py")))
-          +    tests.addTests(loader.loadTestsFromTestCase(suite["ReplayTest"]))
-          +    return tests
-
-
-           class LittleCanaryHerdrManifestTest(unittest.TestCase):
-          @@ -19,4 +34,4 @@
-                   self.assertEqual(len(manifest["panes"]), 1)
-                   pane = manifest["panes"][0]
-                   self.assertEqual((pane["id"], pane["placement"]), ("replay", "popup"))
-          -        self.assertEqual(pane["command"][:2], ["python3", "-I"])
-          +        self.assertEqual(pane["command"], ["python3", "-I", "replay.py"])
-          PATCH
-          sed -i 's/^$/ /' "$root/change.patch"
-          git apply --check "$root/change.patch"
-          git apply "$root/change.patch"
-          git diff --check
-          sha256sum -c - <<'CHECK'
-          1c61c4661113eae2be86b978532be368accb1388fbe68d521b5a0a7695ba1154  plugins/little-canary-herdr/README.md
-          475fa808055ac49371b325d9ea54ceab1b1c29c16bfac132a7e47dd79c22d6f0  plugins/little-canary-herdr/herdr-plugin.toml
-          6cf6c72fb6600bfba54831d1c52b0fc5c22ffd87275c299696b8c2202167507a  plugins/little-canary-herdr/replay.py
-          6955097ef560feb90058d0868aa3e90db3a0655d87bbd243537903a7f1c9ff14  plugins/little-canary-herdr/test_replay.py
-          1bf8050141f8f6dbd1273535478eaa8b3b86346155dc50e761a378be81336f1e  tests/test_little_canary_herdr.py
-          CHECK
-          test "$(git diff --name-only | wc -l)" = 5
-          export PYTHONDONTWRITEBYTECODE=1
-          python scripts/check_profile.py
-          python -m unittest discover -s tests
-          python -m unittest discover -s plugins/little-canary-herdr
-          python scripts/check_profile.py --compare-site
-          cd "$root"
           python -m venv cli
           export PATH="$root/cli/bin:$PATH"
           export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/state" XDG_DATA_HOME="$HOME/data" XDG_CACHE_HOME="$HOME/cache"
@@ -263,7 +40,34 @@ jobs:
           printf '%s\n' 'onboarding = false' > "$XDG_CONFIG_HOME/herdr/config.toml"
           printf '%s\n' "export PS1='fixture-shell> '" > "$HOME/.bashrc"
           cp "$HOME/.bashrc" "$HOME/.bash_profile"
-          herdr plugin link "$root/source/plugins/little-canary-herdr" >/dev/null
+          cat > inspect-installed.py <<'PY'
+          from pathlib import Path
+          import json,sys,hashlib,subprocess
+          installed=json.loads(subprocess.check_output(["herdr","plugin","list","--json"]))["result"]["plugins"]
+          items=[p for p in installed if p["plugin_id"]=="hermes-labs.little-canary"]
+          assert len(items)==1
+          info,=items
+          assert info["enabled"] and info["version"]==sys.argv[1]
+          assert info["source"]["requested_ref"]==sys.argv[2]==info["source"]["resolved_commit"]
+          if info["version"]=="0.1.1":
+              checks={"README.md":"1c61c4661113eae2be86b978532be368accb1388fbe68d521b5a0a7695ba1154","herdr-plugin.toml":"475fa808055ac49371b325d9ea54ceab1b1c29c16bfac132a7e47dd79c22d6f0","replay.py":"6cf6c72fb6600bfba54831d1c52b0fc5c22ffd87275c299696b8c2202167507a","test_replay.py":"6955097ef560feb90058d0868aa3e90db3a0655d87bbd243537903a7f1c9ff14"}
+              installed_dir=Path(info["plugin_root"])
+              for filename,digest in checks.items():
+                  assert hashlib.sha256((installed_dir/filename).read_bytes()).hexdigest()==digest
+          print("Installed files match release",info["version"])
+          PY
+          package='hermes-labs-ai/.github/plugins/little-canary-herdr'
+          old=d83cb757773b18decb210c4002b2ffd169b38e0c
+          new=aa8465247e883f56b5d8481f67acd7fb15e82d55
+          herdr plugin install "$package" --ref "$old" --yes >/dev/null
+          python -I inspect-installed.py 0.1.0 "$old"
+          herdr plugin update hermes-labs.little-canary --yes >/dev/null
+          python -I inspect-installed.py 0.1.0 "$old"
+          herdr plugin install "$package" --ref "$new" --yes >/dev/null
+          python -I inspect-installed.py 0.1.1 "$new"
+          herdr plugin uninstall hermes-labs.little-canary >/dev/null
+          herdr plugin install "$package" --ref "$new" --yes >/dev/null
+          python -I inspect-installed.py 0.1.1 "$new"
           herdr plugin install hermes-labs-ai/lintlang/integrations/herdr --ref 1ea41ef4d13611d1141d5e71f72087f6fa930407 --yes >/dev/null
           herdr plugin list --plugin hermes-labs.little-canary --json | grep -F '0.1.1' >/dev/null
           herdr plugin list --plugin hermes-labs.lintlang --json | grep -F '0.1.0' >/dev/null
