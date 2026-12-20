@@ -142,7 +142,8 @@ jobs:
           get ms.vsix 'https://hermes-labs-ai.gallery.vsassets.io/_apis/public/gallery/publisher/hermes-labs-ai/extension/lintlang/0.9.4/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage' '807623eccc5d5e5a380b41d1a9176a5abffeb8d42adbaf0d980ac49f3b3cf15a'
           get open.vsix 'https://open-vsx.org/api/hermes-labs-ai/lintlang/0.9.5/file/download' '843a0104d353b54b429a9583a332c4cd00c9c0b22a4880df4def22be10807fcb'
           printf '%s\n' 'code code/add-microsoft-repo boolean false' | sudo debconf-set-selections
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./editor.deb
+          sudo apt-get -qq update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./editor.deb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0
           bin=/usr/bin/code
           host=/usr/share/code/code
           test -x "$bin" && test -x "$host"
@@ -158,6 +159,7 @@ jobs:
           const fs = require('node:fs');
           const path = require('node:path');
           const vscode = require('vscode');
+          const executeFile = require('node:util').promisify(require('node:child_process').execFile);
           const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
           exports.run = async function run() {
@@ -213,10 +215,11 @@ jobs:
                 assert.ok(ok);
                 assert.equal(doc.getText(), s);
                 await waitCount(0);
-                assert.ok(!hasReport(), 'expected edit to clear previous diagnostic collection entry');
+                assert.equal(issues().length, 0, 'editor must clear LintLang diagnostics on edit');
               }
               async function check(h6) {
                 assert.equal(vscode.window.activeTextEditor.document.uri.toString(), doc.uri.toString());
+                if (!h6) await vscode.commands.executeCommand('notifications.clearAll');
                 await vscode.commands.executeCommand('lintlang.scanActiveFile');
                 assert.ok(ext.isActive);
                 assert.ok((await vscode.commands.getCommands()).includes('lintlang.scanActiveFile'));
@@ -227,6 +230,19 @@ jobs:
                   assert.match(String(d.code), /^H6(?:\.|$)/);
                   assert.equal(d.severity, vscode.DiagnosticSeverity.Warning);
                   if (!prefix) assert.equal(d.range.start.line, 0);
+                } else {
+                  // Other extensions may keep empty diagnostic entries for this URI.
+                  // Confirm our own success message in the isolated test desktop.
+                  await delay(200);
+                  await vscode.commands.executeCommand('notifications.showList');
+                  try {
+                    const observed = await executeFile('/usr/bin/python3',
+                      ['-IB', path.join(__dirname, 'notification.py')], { timeout: 12000 });
+                    assert.equal(observed.stdout.trim(), 'confirmed');
+                  } finally {
+                    await vscode.commands.executeCommand('notifications.hideList');
+                    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+                  }
                 }
               }
               if (prefix) {
@@ -255,6 +271,37 @@ jobs:
             fs.writeFileSync(marker, JSON.stringify({ host: vscode.version, version, cli, notes }));
           };
           EOT
+          cat > verification/notification.py <<'PY'
+          import collections
+          import sys
+          import time
+          import gi
+          gi.require_version("Atspi", "2.0")
+          from gi.repository import Atspi
+          Atspi.init()
+          desktop = Atspi.get_desktop(0)
+          message = "LintLang found no issues in the active instruction file."
+          deadline = time.monotonic() + 8
+          while time.monotonic() < deadline:
+              queue = collections.deque([desktop])
+              count = 0
+              while queue and count < 5000:
+                  item = queue.popleft()
+                  count += 1
+                  try:
+                      label = item.get_name() or ""
+                      if message in label and ", notification" in label.lower():
+                          print("confirmed")
+                          sys.exit(0)
+                      for index in range(min(item.get_child_count(), 180)):
+                          child = item.get_child_at_index(index)
+                          if child:
+                              queue.append(child)
+                  except Exception:
+                      continue
+              time.sleep(0.2)
+          sys.exit(f"Clean notification missing, visited {count} accessible nodes")
+          PY
           cat > fixture.py <<'PY'
           import json, sys, hashlib, zipfile
           from importlib.metadata import version
@@ -308,7 +355,7 @@ jobs:
             test -f "$work/case-$5/AGENTS.md"
             trust=()
             if [ "$5" != restricted ]; then trust=(--disable-workspace-trust); fi
-            timeout 110s xvfb-run -a "$host" "${options[@]}" "${trust[@]}" --skip-welcome --skip-release-notes --disable-gpu \
+            timeout 145s xvfb-run -a dbus-run-session -- "$host" --force-renderer-accessibility "${options[@]}" "${trust[@]}" --skip-welcome --skip-release-notes --disable-gpu \
               --extensionDevelopmentPath="$work/verification" --extensionTestsPath="$work/verification/run.js" "$work/case-$5"
             "$py" - "result-$5.json" "$2" "$3" "$5" <<'PY'
           import json, sys, pathlib
