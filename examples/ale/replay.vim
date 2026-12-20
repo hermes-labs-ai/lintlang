@@ -45,7 +45,12 @@ try
 
     silent $delete _
     call assert_equal([], s:LintCurrentBuffer(), 'fixed buffer clears the warning')
+    " An empty location list alone cannot distinguish a repeat from a skipped scan.
+    let s:before = len(ale#history#Get(bufnr('')))
     call assert_equal([], s:LintCurrentBuffer(), 'repeat lint stays clear')
+    let s:repeat = ale#history#Get(bufnr(''))[s:before :]
+    call filter(s:repeat, 'v:val.status is# "finished"')
+    call assert_equal([0], map(s:repeat, 'v:val.exit_code'), 'repeat scan ran and passed')
 
     silent %delete _
     let s:diagnostics = s:LintCurrentBuffer()
@@ -67,7 +72,7 @@ if !empty(v:errors)
     call writefile(v:errors, $LINTLANG_REPLAY_RESULT)
     cquit
 endif
-call writefile(['PASS: unsaved conflict, clear after fix, empty input, ordinary Markdown, disk preservation',
+call writefile(['PASS: unsaved conflict, clear after fix and repeat, empty input, ordinary Markdown, disk preservation',
 \   'ALE linter: ' . s:source],
 \   $LINTLANG_REPLAY_RESULT)
 qa!

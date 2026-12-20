@@ -405,8 +405,10 @@ def test_catalog_quickstart_pins_scanner_with_mixed_input_error_fix():
 
     for name in ("llms.txt", "llms-full.txt"):
         reference = (ROOT / name).read_text(encoding="utf-8")
-        assert f"`{component}`" in reference, name
-        assert '`lintlang-version: "0.10.0"`' in reference, name
+        paragraph = next((p for p in reference.split("\n\n") if f"`{component}`" in p), "")
+        text = " ".join(paragraph.split())
+        assert "default scanner is 0.10.0." in text, name
+        assert 'component 1.0.0, set `lintlang-version: "0.10.0"`' in text, name
 
 
 def test_guide_documents_every_input_and_a_fixed_revision():

@@ -61,10 +61,12 @@ Reply only in JSON.
 Reply only in Markdown.
 ```
 
-Run `:ALELint` and check the location list for H6. Remove the last line
-without saving and run `:ALELint` again to clear the warning. Use `:ALEDetail`
-for the suggested rewrite and `:ALEInfo` to inspect a missing executable or
-command failure. A CLI scan error appears as an editor diagnostic.
+Run `:ALELint`, then `:llist` to see the H6 warning. Go to line 1 with
+`:1` and run `:ALEDetail` to see the suggested rewrite. Remove the last
+line without saving and run `:ALELint` again. The warning should clear.
+
+Use `:ALEInfo` to inspect a missing executable or command failure.
+A CLI scan error appears as an editor diagnostic.
 
 ## Replay
 
