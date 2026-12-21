@@ -72,9 +72,15 @@ def format_gitlab(
             # line. Neither belongs in a fingerprint that tracks an unchanged
             # violation after preceding source lines move.
             location = finding.location
-            if finding.code == "O1":
-                # Baseline mode already resolved both paths against the
-                # repository root. Do not interpret them relative to cwd.
+            if finding.ci_locations:
+                # A rejected peer cannot contribute even its quoted directive.
+                if any(peer not in paths for peer, _ in finding.ci_locations):
+                    continue
+                peers = sorted(paths[peer] for peer, _ in finding.ci_locations)
+                # Keep the existing O1 identity (one path, without a line).
+                location = peers[0] if finding.code == "O1" else json.dumps(peers)
+            elif finding.code == "O1":
+                # Older callers may supply only the display location.
                 if repository_relative_conflicts:
                     location = _conflict_peer(finding, path, {})
                 else:
@@ -108,6 +114,10 @@ def format_gitlab(
             separators=(",", ":"),
         ).encode("utf-8")
         description = finding.description
+        if finding.ci_locations:
+            references = sorted((paths[peer], number) for peer, number in finding.ci_locations)
+            label = " Opposing directive at " if finding.code == "O1" else " Also in "
+            description += label + ", ".join(f"{peer}:{number}" for peer, number in references) + "."
         if show_suggestions and finding.suggestion:
             description += f" Suggested action: {finding.suggestion}"
         entries.append({

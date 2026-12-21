@@ -8,11 +8,19 @@ branding:
 
 inputs:
   path:
-    description: One literal file or directory to scan. Set either path or paths.
+    description: One literal file or directory to scan. Set exactly one of path, paths or workspace-roots.
     required: false
     default: ""
   paths:
     description: Files or directories to scan together, one literal path per line. Blank lines are ignored.
+    required: false
+    default: ""
+  workspace-roots:
+    description: "Discover instructions independently in each directory, one literal root per line. Cross-file checks and required directives apply separately to each root. Replaces path and paths."
+    required: false
+    default: ""
+  also-discover:
+    description: "With workspace-roots, add exact case-sensitive instruction filenames such as SOUL.md, one per line. Paths and globs are rejected."
     required: false
     default: ""
   exclude:
@@ -31,6 +39,18 @@ inputs:
     description: "Set to 'true' to also check scanned Markdown and plain-text instruction files for exact opposite directives across files (O1, MEDIUM severity: fail-on 'review' blocks on it; min-severity 'high' or 'critical' hides it). Accepts only 'true' or 'false' (the default)."
     required: false
     default: "false"
+  repeated-directives:
+    description: "Set to 'true' to report an identical directive in three or more instruction files (O2, INFO). Does not block on its own."
+    required: false
+    default: "false"
+  priority-claims:
+    description: "Set to 'true' to report competing highest-priority claims across instruction files (O3, MEDIUM)."
+    required: false
+    default: "false"
+  required-directives:
+    description: "Require each standalone instruction in at least one eligible document, one rule per line (O4, MEDIUM). Empty disables the check. Use only text suitable for reports."
+    required: false
+    default: ""
   baseline:
     description: Optional existing baseline file. Only unmatched findings affect the verdict; CI never creates a baseline.
     required: false
@@ -39,6 +59,10 @@ inputs:
     description: Python version used to run LintLang.
     required: false
     default: "3.12"
+  job-summary:
+    description: "Show counts and at most one public rule example for terminal findings in the Actions summary. Set to 'false' to omit. Ignored with sarif-file."
+    required: false
+    default: "true"
   sarif-file:
     description: Optional path for SARIF 2.1.0 output. When omitted, terminal output is unchanged.
     required: false
@@ -168,11 +192,17 @@ runs:
         LINTLANG_PYTHON: ${{ steps.install.outputs.python }}
         LINTLANG_PATH: ${{ inputs.path }}
         LINTLANG_PATHS: ${{ inputs.paths }}
+        LINTLANG_WORKSPACE_ROOTS: ${{ inputs.workspace-roots }}
+        LINTLANG_ALSO_DISCOVER: ${{ inputs.also-discover }}
         LINTLANG_EXCLUDE: ${{ inputs.exclude }}
         LINTLANG_MIN_SEVERITY: ${{ inputs.min-severity }}
         LINTLANG_FAIL_ON: ${{ inputs.fail-on }}
         LINTLANG_ORCHESTRATION: ${{ inputs.orchestration }}
+        LINTLANG_REPEATED_DIRECTIVES: ${{ inputs.repeated-directives }}
+        LINTLANG_PRIORITY_CLAIMS: ${{ inputs.priority-claims }}
+        LINTLANG_REQUIRED_DIRECTIVES: ${{ inputs.required-directives }}
         LINTLANG_BASELINE: ${{ inputs.baseline }}
+        LINTLANG_JOB_SUMMARY: ${{ inputs.job-summary }}
         LINTLANG_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
         "$LINTLANG_PYTHON" -I -X utf8 - <<'PY'
@@ -180,24 +210,46 @@ runs:
         import os
         from pathlib import Path
         import shutil
+        import sys
         import tempfile
 
         from lintlang.cli import main
 
         source = os.environ["LINTLANG_PATH"]
         paths = [line for line in os.environ["LINTLANG_PATHS"].splitlines() if line.strip()]
-        if bool(source) == bool(paths):
-            raise SystemExit("Error: set exactly one of path or paths.")
-        if source:
-            paths = [source]
-
-        orchestration = os.environ["LINTLANG_ORCHESTRATION"]
-        if orchestration not in ("true", "false"):
-            raise SystemExit("Error: orchestration must be 'true' or 'false'.")
+        roots = os.environ["LINTLANG_WORKSPACE_ROOTS"]
+        names = os.environ["LINTLANG_ALSO_DISCOVER"]
+        if sum(map(bool, (source, paths, roots))) != 1:
+            raise SystemExit("Error: set exactly one of path, paths or workspace-roots.")
+        if names and not roots:
+            raise SystemExit("Error: also-discover requires workspace-roots.")
 
         args = ["scan"]
-        if orchestration == "true":
-            args.append("--orchestration")
+        if roots:
+            paths = [line for line in roots.splitlines() if line.strip()]
+            if not paths:
+                raise SystemExit("Error: workspace-roots must contain a nonblank directory.")
+            if names and not names.strip():
+                raise SystemExit("Error: also-discover must contain a nonblank filename or be empty.")
+            args.append("--independent-roots")
+            args.extend(f"--also-discover={name}" for name in names.splitlines() if name.strip())
+        elif source:
+            paths = [source]
+
+        for option in ("orchestration", "repeated-directives", "priority-claims"):
+            value = os.environ["LINTLANG_" + option.upper().replace("-", "_")]
+            if value not in ("true", "false"):
+                raise SystemExit(f"Error: {option} must be 'true' or 'false'.")
+            if value == "true":
+                args.append(f"--{option}")
+
+        required = os.environ["LINTLANG_REQUIRED_DIRECTIVES"]
+        if required and not required.strip():
+            raise SystemExit("Error: required-directives must contain a nonblank rule or be empty.")
+        for rule in required.splitlines():
+            if rule.strip():
+                args.append(f"--require-directive={rule}")
+
         for option in ("fail-on", "min-severity"):
             value = os.environ["LINTLANG_" + option.upper().replace("-", "_")].strip()
             if value:
@@ -216,7 +268,22 @@ runs:
         args.append("--")
         args.extend("./" + path if path.startswith("-") else path for path in paths)
         if not destination:
-            raise SystemExit(main(args))
+            summary = os.environ["LINTLANG_JOB_SUMMARY"]
+            if summary not in ("true", "false"):
+                raise SystemExit("Error: job-summary must be 'true' or 'false'.")
+            target = os.environ.get("GITHUB_STEP_SUMMARY")
+
+            def append_review(note):
+                try:
+                    with open(target, "a", encoding="utf-8") as output:
+                        print(note, file=output)
+                        print("\nSee the scan log for locations and advice. Any linked example illustrates "
+                              "the rule family using synthetic input.", file=output)
+                except OSError:
+                    print("Could not append the LintLang job summary.", file=sys.stderr)
+
+            sink = append_review if target and summary == "true" else None
+            raise SystemExit(main(args, review_sink=sink))
 
         report = Path(destination)
         if report.is_dir():
@@ -234,12 +301,42 @@ runs:
         if baseline and collides(baseline):
             raise SystemExit("Error: inputs baseline and sarif-file must differ.")
 
+        if roots:
+            from lintlang.instructions import RECOGNIZED_INSTRUCTION_BASENAMES
+
+            reserved = RECOGNIZED_INSTRUCTION_BASENAMES.union(names.splitlines(), {".lintlangignore"})
+
+            def protected(name):
+                # Markdown profiles may be selected by layout or front matter.
+                return name in reserved or name.endswith((".md", ".mdc"))
+
+            # resolve() can preserve a different spelling of the same directory
+            # or file on case-insensitive and Unicode-normalizing filesystems.
+            def in_workspace(root):
+                return resolved.is_relative_to(root.resolve()) or (
+                    root.is_dir() and any(p.exists() and root.samefile(p) for p in resolved.parents)
+                )
+
+            if any(in_workspace(Path(root)) for root in paths) and (
+                protected(resolved.name) or (
+                    resolved.exists() and any(
+                        protected(entry.name) and entry.is_file() and resolved.samefile(entry)
+                        for entry in resolved.parent.iterdir()
+                    )
+                )
+            ):
+                raise SystemExit("Error: sarif-file must differ from workspace instruction and ignore files.")
+
         # Stage outside the scan tree. Publish even on a blocking verdict, but
         # never replace a report when argument parsing fails before the scan.
         with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as temporary:
             staged = Path(temporary) / "lintlang.sarif"
             with staged.open("w", encoding="utf-8") as output, redirect_stdout(output):
                 status = main(args)
+            # Root overlap is a usage error returned by the CLI after parsing.
+            # There is no report to publish in that case.
+            if status == 2:
+                raise SystemExit(status)
             report.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(staged, report)
         raise SystemExit(status)

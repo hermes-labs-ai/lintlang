@@ -68,6 +68,7 @@ uvx --isolated lintlang scan agent.yaml
 - 每条结果都会说明 LintLang 实际检查了什么。
 - `SKIPPED` 表示 LintLang 没有检查该文件的内容，请查看报告中的原因。如果所有匹配的文件都被跳过，默认结果是 `ERROR`。只有在允许跳过所有匹配文件时，才应使用 `--allow-uninspected`，此时结果为 `SKIPPED`。
 - 工具之间的比较只发生在同一个被解析的输入内；扫描目录时，不会把不同文件里的工具合并到同一个选择命名空间。
+- 将 MCP 客户端收到的 `tools/list` 响应保存为 JSON，就可以在本地扫描。[浏览器示例](https://lintlang.ai/playground?example=mcp-tools)对比两份工具列表，[命令行回放](../../examples/mcp-inspector/README.md#compare-the-descriptions)提供复现步骤。
 - 默认情况下，发现项仅供参考；输入错误仍会使命令以非零状态退出。
 - 扫描干净只表示：所选的静态检查在被识别的内容中没有发现所覆盖的缺陷。
 
@@ -107,7 +108,7 @@ lintlang scan . \
   --fail-on review
 ```
 
-更多细节见英文文档：[GitHub CI and Code Scanning](../github.md)、[baseline adoption](../baselines.md)、[GitLab CI guide](../gitlab.md)。
+使用本地钩子时，可[对比 uv 项目升级 LintLang 前后的提交检查结果](../../examples/uv-pre-commit/README.md#中文说明)。更多 CI 细节见英文文档：[GitHub CI and Code Scanning](../github.md)、[baseline adoption](../baselines.md)、[GitLab CI guide](../gitlab.md)。
 
 ## 使用边界
 

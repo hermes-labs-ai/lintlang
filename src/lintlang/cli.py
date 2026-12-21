@@ -6,16 +6,18 @@ import argparse
 import io
 import math
 import os
-import re
 import sys
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
 from . import __version__
+from .coverage_cli import configure_coverage_parser, run_coverage
 from .github_init import configure_init_parser, run_init
 from .herm import confidence_breakdown
 from .parsers import decode_file_bytes
 from .patterns import PATTERNS as _PATTERNS
+from .patterns import _reference_batch
 from .preflight_cli import configure_preflight_parser, run_preflight
 from .report import compute_verdict, format_markdown, format_summary_table, format_terminal, strip_ansi
 from .scanner import (
@@ -27,11 +29,16 @@ from .scanner import (
     scan_file,
     scan_source,
 )
+from .workspace_args import UNENCODABLE_PATH, discovery_name, overlapping_roots
 
-# POSIX can expose undecodable directory entries and argv as lone surrogates.
-# Neither a Unicode report nor a portable baseline can identify those paths.
-_UNENCODABLE_PATH = re.compile(r"[\ud800-\udfff]")
 _PATH_ERROR = "Scan output error: source paths must be UTF-8 encodable."
+
+
+def _required_directive(value: str) -> str:
+    normalized = " ".join(value.split())
+    if not normalized or value.splitlines() != [value] or not normalized.isprintable():
+        raise argparse.ArgumentTypeError("expected a nonempty single line of directive text")
+    return normalized
 
 
 def _quality_threshold(value: str) -> float:
@@ -46,7 +53,8 @@ def _quality_threshold(value: str) -> float:
     return threshold
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, review_sink: Callable[[str], None] | None = None) -> int:
+    """Optionally send a counts-only review of terminal findings to a host."""
     # Windows pipes can default to an ANSI code page even when the console
     # supports Unicode. Keep CLI output lossless without changing a caller's
     # replacement streams, interactive terminal, or subsequent writes.
@@ -58,13 +66,23 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 restore.callback(stream.reconfigure, encoding=stream.encoding, errors=stream.errors)
                 stream.reconfigure(encoding="utf-8", errors=stream.errors)
-        return _main(argv)
+        return _main(argv, review_sink)
 
 
-def _main(argv: list[str] | None = None) -> int:
+def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> int:
     parser = argparse.ArgumentParser(
         prog="lintlang",
-        description="Linguistic linter for AI agent systems. H1-H7 structural analysis with PASS/REVIEW/FAIL verdicts.",
+        description="Static checks for agent instructions, prompts and tools.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "First scan from your project root (findings are advisory)\n"
+            "  lintlang scan --discover .\n\n"
+            "Exit 1 on REVIEW or FAIL (MEDIUM or higher)\n"
+            "  lintlang scan --discover . --fail-on review\n\n"
+            "PASS covers only the static checks on recognized input.\n"
+            "For missing files, unexpected findings or runtime issues, see\n"
+            "https://github.com/hermes-labs-ai/lintlang/blob/main/SUPPORT.md"
+        ),
     )
     parser.add_argument("--version", action="version", version=f"lintlang {__version__}")
 
@@ -87,7 +105,8 @@ def _main(argv: list[str] | None = None) -> int:
             "Auto-fix supports only a direct standalone 'Don't be verbose' "
             "instruction (also with a curly apostrophe) as the first body line "
             "after a file-leading top-level '# Instructions' heading and blanks. "
-            "Other headings, preambles, and malformed scope fail closed. H1/H2 "
+            "Without a final period, the line must end the file or precede a blank line. "
+            "Underlined Markdown headings and preambles are skipped. Malformed scope is an error. H1/H2 "
             "inference, security negatives, and priority rules remain manual. "
             "Cross-file conflicts remain manual unless --orchestration is selected; "
             "that opt-in check only flags exact opposite directives for the same action. "
@@ -123,6 +142,35 @@ def _main(argv: list[str] | None = None) -> int:
             "(Cursor rules) anywhere. Symlinks are not "
             "followed; a skipped one is named on stderr. Explicit inputs still "
             "win and are unioned with the discovered set."
+        ),
+    )
+    scan_parser.add_argument(
+        "--git-index",
+        action="store_true",
+        help=(
+            "From the repository root, discover instructions in the Git index, including unchanged files. "
+            "Ignore unstaged edits and untracked files. Use without other inputs, --fix or baselines."
+        ),
+    )
+    scan_parser.add_argument(
+        "--independent-roots",
+        action="store_true",
+        help=(
+            "Treat each positional directory as a separate discovery root. "
+            "Run selected cross-file checks independently within each root and emit one report. "
+            "Roots must be distinct and non-overlapping. Cannot combine with --discover, stdin or --fix."
+        ),
+    )
+    scan_parser.add_argument(
+        "--also-discover",
+        action="append",
+        type=discovery_name,
+        default=[],
+        metavar="NAME",
+        help=(
+            "With --discover, --git-index or --independent-roots, also select this exact, case-sensitive filename at any depth. "
+            "Repeat for each .md, .markdown, .mdc, .txt, .prompt or .windsurfrules name. "
+            "Paths and globs are not accepted. Unmatched names are optional."
         ),
     )
     scan_parser.add_argument(
@@ -179,9 +227,9 @@ def _main(argv: list[str] | None = None) -> int:
     scan_parser.add_argument(
         "--format",
         "-f",
-        choices=["terminal", "markdown", "json", "sarif", "gitlab"],
+        choices=["terminal", "markdown", "json", "sarif", "gitlab", "review"],
         default="terminal",
-        help="Output format (default: terminal)",
+        help="Output format (default: terminal). Use review for Markdown counts including low-confidence PASS inputs, without paths or source text.",
     )
     scan_parser.add_argument(
         "--no-suggestions",
@@ -193,7 +241,35 @@ def _main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "Opt in to cross-file checks for exact opposite directives in scanned "
-            "instruction documents; does not infer semantic equivalence"
+            "instruction documents, including Markdown soft wraps. Does not infer semantic equivalence"
+        ),
+    )
+    scan_parser.add_argument(
+        "--require-directive",
+        action="append",
+        type=_required_directive,
+        metavar="TEXT",
+        default=[],
+        help=(
+            "Require standalone text in an inspected .md, .markdown, .mdc, .prompt, .txt or .windsurfrules file "
+            "(O4, medium). Repeat for each rule. Case and punctuation matter. Whitespace is normalized. "
+            "A leading list marker is optional"
+        ),
+    )
+    scan_parser.add_argument(
+        "--priority-claims",
+        action="store_true",
+        help=(
+            "Report competing explicit claims to highest priority across instruction files "
+            "for the same topic or with no topic (O3, medium)"
+        ),
+    )
+    scan_parser.add_argument(
+        "--repeated-directives",
+        action="store_true",
+        help=(
+            "Report identical explicit directives in three or more instruction files "
+            "including Markdown soft wraps (O2, info)"
         ),
     )
     scan_parser.add_argument(
@@ -238,6 +314,7 @@ def _main(argv: list[str] | None = None) -> int:
     # ── patterns command ───────────────────────────────────────────
     subparsers.add_parser("patterns", help="List all diagnostic patterns")
     configure_init_parser(subparsers)
+    configure_coverage_parser(subparsers)
     # Preflight is a separate provider-neutral surface; it does not alter the
     # scan parser, structural verdicts, or existing exit behavior.
     configure_preflight_parser(subparsers)
@@ -247,7 +324,24 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "patterns":
         return _cmd_patterns()
     elif args.command == "scan":
-        return _cmd_scan(args)
+        if args.git_index:
+            from .git_index import IndexScanError, index_workspace
+
+            if (
+                args.files or args.discover is not None or args.independent_roots or args.fix
+                or args.baseline or args.write_baseline or args.stdin_filename is not None
+            ):
+                print("Error: --git-index cannot be combined with other inputs, --fix or baselines.", file=sys.stderr)
+                return 2
+            args.discover = "."
+            try:
+                with index_workspace(args.also_discover):
+                    return _cmd_scan(args, review_sink)
+            except IndexScanError as error:
+                return _empty_scan_failure(args, "--git-index", str(error))
+        return _cmd_scan(args, review_sink)
+    elif args.command == "coverage":
+        return run_coverage(args)
     elif args.command == "preflight":
         return run_preflight(args)
     elif args.command == "init":
@@ -271,19 +365,39 @@ def _cmd_patterns() -> int:
     print("  CROSS-FILE CHECKS (opt-in)")
     print("  O1: Explicit opposite directives for the same action")
     print("  Enable with 'lintlang scan --discover . --orchestration'.")
+    print("  O2: Identical directives in three or more files")
+    print("  Enable with 'lintlang scan --discover . --repeated-directives'.")
+    print("  O3: Competing claims to highest priority across files")
+    print("  Enable with 'lintlang scan --discover . --priority-claims'.")
+    print("  O4: Required directive missing from eligible instruction documents")
+    print("  Use --require-directive TEXT once per required rule.")
     print()
     print("  Use 'lintlang scan --patterns H1 H3' to filter structural checks.")
     print()
     return 0
 
 
-def _cmd_scan(args: argparse.Namespace) -> int:
+@_reference_batch()
+def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | None) -> int:
     """Scan files with H1-H7 structural detectors."""
     import json as json_mod
     import time
 
     t_start = time.monotonic()
 
+    if args.independent_roots:
+        if args.discover is not None or args.fix or not args.files or any(name in {"", "-"} for name in args.files):
+            print(
+                "Error: --independent-roots requires directory arguments without --discover, stdin or --fix.",
+                file=sys.stderr,
+            )
+            return 2
+        if overlapping_roots(args.files):
+            print("Error: --independent-roots requires distinct, non-overlapping roots.", file=sys.stderr)
+            return 2
+    elif args.also_discover and args.discover is None:
+        print("Error: --also-discover requires --discover [ROOT] or --independent-roots.", file=sys.stderr)
+        return 2
     if args.dry_run and not args.fix:
         print("Error: --dry-run requires --fix.", file=sys.stderr)
         return 2
@@ -299,12 +413,18 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    cross_file = next((name for name, enabled in (
+        ("--orchestration", args.orchestration),
+        ("--repeated-directives", args.repeated_directives),
+        ("--priority-claims", args.priority_claims),
+        ("--require-directive", args.require_directive),
+    ) if enabled), None)
     if args.fix:
         if (
             len(args.files) != 1
             or args.files[0] == "-"
             or args.discover is not None
-            or args.orchestration
+            or cross_file
             or args.format != "terminal"
             or args.baseline is not None
             or args.write_baseline is not None
@@ -314,7 +434,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        if _UNENCODABLE_PATH.search(args.files[0]):
+        if UNENCODABLE_PATH.search(args.files[0]):
             print(f"Error: {_PATH_ERROR}", file=sys.stderr)
             return 2
         from .autofix import AutoFixError, prepare_fix, write_fix
@@ -354,9 +474,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    if args.orchestration and stdin_requests:
+    if cross_file and stdin_requests:
         print(
-            "Error: --orchestration requires on-disk input files and cannot be combined with standard input.",
+            f"Error: {cross_file} requires on-disk input files and cannot be combined with standard input.",
             file=sys.stderr,
         )
         return 2
@@ -382,10 +502,11 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     baseline_data = None
     baseline_root = None
+    skipped_symlinks: list[Path] = []
     baseline_counts: dict[str, int] = {}
     baseline_path = args.baseline or args.write_baseline
     if baseline_path:
-        if _UNENCODABLE_PATH.search(str(baseline_path)):
+        if UNENCODABLE_PATH.search(str(baseline_path)):
             return _empty_scan_failure(args, "", "Baseline paths must be UTF-8 encodable.")
         from .baseline import BaselineError, load_baseline
         from .sarif import find_repository_root
@@ -435,7 +556,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # content. Otherwise merging results or excluding the active baseline
     # could silently drop one of the requested inputs in either order.
     stdin_identity = None
-    if stdin_requests and (requested_files or baseline_path) and not _UNENCODABLE_PATH.search(args.stdin_filename):
+    if stdin_requests and (requested_files or baseline_path) and not UNENCODABLE_PATH.search(args.stdin_filename):
         try:
             stdin_identity = Path(args.stdin_filename).resolve()
             if stdin_identity in requested_files or (baseline_path and stdin_identity == baseline_path.resolve()):
@@ -445,31 +566,45 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         except (OSError, RuntimeError) as error:
             return _empty_scan_failure(args, args.stdin_filename, f"Cannot resolve input identities: {error}")
 
-    inputs = list(args.files)
+    inputs = [] if args.independent_roots else list(args.files)
+    explicit_paths = {os.path.abspath(name) for name in inputs} if args.discover is not None else set()
+    roots = args.files if args.independent_roots else ([] if args.discover is None else [args.discover])
+    # Record membership during traversal. Path prefixes alone are ambiguous
+    # after normalization, especially for multiple relative roots.
+    members: dict[str, list[str]] = {}
     selection_paths: dict[Path, Path] = {}
     discovery_keys: set[str] = set()
-    if args.discover is not None:
+    for name in roots:
         from .instructions import discover_instruction_files
 
-        discovery_root = Path(args.discover)
+        discovery_root = Path(name)
+        root_key = str(discovery_root)
+        keys = [root_key]  # Include input errors attributed to the root itself.
+        if args.independent_roots:
+            members[root_key] = keys
+        if args.independent_roots and not UNENCODABLE_PATH.search(name):
+            try:
+                discovery_root.lstat()
+            except OSError as error:
+                results[root_key] = input_error_result(discovery_root, f"Cannot inspect discovery root: {error}")
+                continue
         # A requested root stays fatal even if it is actually a file
         # that an overlapping directory scan can read successfully.
         try:
             requested_files.add(discovery_root.resolve())
         except (OSError, RuntimeError):
             requested_files.add(discovery_root.absolute())
-        if _UNENCODABLE_PATH.search(str(discovery_root)):
+        if UNENCODABLE_PATH.search(str(discovery_root)):
             results[str(discovery_root)] = input_error_result(discovery_root, _PATH_ERROR)
+        elif args.independent_roots and discovery_root.is_symlink():
+            results[root_key] = input_error_result(discovery_root, "A discovery root cannot be a symlink.")
         elif discovery_root.is_dir():
-            # A symlink can select a different parser from its target. Only
-            # skip the same spelling, including relative vs absolute inputs.
-            explicit_paths = {os.path.abspath(name) for name in args.files}
+            links: list[Path] = []
             # Discovery does not follow symlinks, for the same reason a
             # directory scan does not: a link can leave the tree or name the
             # same document twice. A recognized instruction file skipped for
             # that reason is a coverage gap, and a gap the user cannot see is
             # the one failure mode this tool exists to prevent, so name it.
-            skipped_symlinks: list[Path] = []
             traversal_errors: list[OSError] = []
             try:
                 is_filtered = build_input_filter(discovery_root, args.exclude)
@@ -480,12 +615,14 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 discovered_files = []
             else:
                 discovered_files = discover_instruction_files(
-                    discovery_root, skipped_symlinks=skipped_symlinks,
+                    discovery_root, additional_names=frozenset(args.also_discover),
+                    skipped_symlinks=links,
                     is_excluded=is_filtered, is_excluded_dir=is_filtered.excludes_directory,
                     onerror=traversal_errors.append,
                 )
             for error in sorted(traversal_errors, key=lambda item: str(item.filename or discovery_root)):
                 failed = Path(error.filename) if error.filename else discovery_root
+                keys.append(str(failed))
                 results[str(failed)] = input_error_result(failed, f"Failed to traverse: {error}")
                 try:
                     resolved_failed = failed.resolve()
@@ -500,6 +637,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     resolved = discovered
                 if resolved in requested_files and os.path.abspath(discovered) in explicit_paths:
                     continue
+                keys.append(str(discovered))
                 inputs.append(str(discovered))
                 discovery_keys.add(str(discovered))
                 swept.add(str(discovered))
@@ -508,15 +646,19 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                     layout = Path(os.path.abspath(discovered))
                     if layout.parent.parts[-2:] == (".claude", "agents"):
                         selection_paths[discovered] = layout
-            for link in skipped_symlinks:
-                display = repr(str(link)) if _UNENCODABLE_PATH.search(str(link)) else str(link)
+            skipped_symlinks.extend(links)
+            mode = "--independent-roots" if args.independent_roots else "--discover"
+            for link in links:
+                display = repr(str(link)) if UNENCODABLE_PATH.search(str(link)) else str(link)
                 print(
-                    f"Warning: --discover skipped {display}: it is a symlink, and discovery "
+                    f"Warning: {mode} skipped {display}: it is a symlink, and discovery "
                     "does not follow symlinks. Pass its target as an explicit file to scan it.",
                     file=sys.stderr,
                 )
         elif not discovery_root.exists():
             results[str(discovery_root)] = input_error_result(discovery_root, "Discovery root not found")
+        elif args.independent_roots:
+            results[root_key] = input_error_result(discovery_root, "Discovery root is not a directory.")
         else:
             results[str(discovery_root)] = input_error_result(
                 discovery_root,
@@ -527,7 +669,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     for filepath in inputs:
         path = Path(args.stdin_filename if filepath == "-" else filepath)
-        if _UNENCODABLE_PATH.search(str(path)):
+        if UNENCODABLE_PATH.search(str(path)):
             results[str(path)] = input_error_result(path, _PATH_ERROR)
             continue
         if filepath == "-":
@@ -593,7 +735,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # collide with a real file. Report failures are fatal even for a swept
     # input, before baseline creation or cross-file evidence can use it.
     for key in results:
-        if _UNENCODABLE_PATH.search(key):
+        if UNENCODABLE_PATH.search(key):
             message = _PATH_ERROR
             if args.format not in {"sarif", "gitlab"}:
                 message += f" Received {key!r}."
@@ -642,16 +784,50 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return _baseline_failure(args, str(error))
         results = unique_results
 
-    if args.orchestration:
-        from .orchestration import detect_cross_file_conflicts
+    # Keep input failures and absence evidence local. A valid sibling can
+    # neither supply the missing rule nor make an empty workspace look clean.
+    groups = (
+        ((root, {key: results[key] for key in keys if key in results}) for root, keys in members.items())
+        if args.independent_roots else [(None, results)]
+    )
+    for root, group in groups:
+        if root is not None:
+            if not group and (not args.allow_empty or args.write_baseline or args.require_directive):
+                results[root] = input_error_result(root, "No files were inspected in this discovery root.")
+                continue
+            if (
+                group and (not args.allow_uninspected or args.write_baseline)
+                and all(r.skipped is not None and r.input_error is None for r in group.values())
+            ):
+                results[root] = input_error_result(root, "Nothing was inspected in this discovery root.")
+                continue
+        if not cross_file:
+            continue
+        from .orchestration import detect_cross_file_conflicts, is_instruction_document
+
+        if (
+            args.require_directive
+            and not any(is_instruction_document(r) for r in group.values())
+            and not any(r.input_error is not None for r in group.values())
+        ):
+            message = (
+                "--require-directive needs at least one inspected instruction document. "
+                "Pass an on-disk Markdown or prompt file."
+            )
+            if root is None:
+                return _empty_scan_failure(args, " ".join(inputs) if inputs else str(args.discover), message)
+            results[root] = input_error_result(root, message)
+            continue
 
         orchestration_findings, orchestration_errors = detect_cross_file_conflicts(
-            results, baseline_root=baseline_root,
+            group, baseline_root=baseline_root, conflicts=args.orchestration,
+            repetitions=args.repeated_directives, priorities=args.priority_claims,
+            required=args.require_directive,
         )
         for key, message in orchestration_errors:
             results[key].input_error = message
-        if min_sev >= severity_order["medium"]:
-            for key, finding in orchestration_findings:
+        for key, finding in orchestration_findings:
+            if severity_order[finding.severity.value] <= min_sev:
                 results[key].structural_findings.append(finding)
 
     input_errors = [result for result in results.values() if result.input_error is not None]
@@ -729,6 +905,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             "Pass an explicit file, widen --discover, or use --allow-empty.",
         )
 
+    def review_note() -> str:
+        from .review import format_review
+
+        return format_review(
+            results.values(),
+            show_example=not args.no_suggestions,
+            filtered=bool(args.patterns) or args.min_severity != "info",
+            suppressed=sum(baseline_counts.values()) if args.baseline else None,
+            skipped_links=len(skipped_symlinks),
+        )
+
     # Output
     if args.format == "terminal":
         use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -752,6 +939,11 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             for result in skipped_files:
                 print(f"    - {result.file}: {result.skipped}")
             print()
+        if review_sink is not None and any(r.structural_findings for r in results.values()):
+            with _reference_batch(enabled=False):
+                review_sink(review_note())
+    elif args.format == "review":
+        print(review_note())
     elif args.format == "markdown":
         for key, result in results.items():
             if result.input_error:
@@ -789,6 +981,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                             "description": f.description,
                             "suggestion": f.suggestion,
                             "evidence": f.evidence,
+                            **({"related_locations": [
+                                {"file": path, "line": line} for path, line in f.related_locations
+                            ]} if f.related_locations else {}),
                         }
                         for f in result.structural_findings
                     ],
@@ -884,7 +1079,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         elapsed = time.monotonic() - t_start
         summary = format_summary_table(results, elapsed)
         # Summary rows include the original keys, even for input errors.
-        if _UNENCODABLE_PATH.search(summary):
+        if UNENCODABLE_PATH.search(summary):
             summary = summary.encode("utf-8", "backslashreplace").decode("utf-8")
         print(summary if use_color else strip_ansi(summary))
 
@@ -948,7 +1143,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        if args.fail_on:
+        # Required text cannot be checked across an incomplete set.
+        if args.fail_on or args.require_directive or args.independent_roots:
             return 1
         if all(
             result.input_error is not None or result.skipped is not None for result in results.values()
@@ -1003,7 +1199,9 @@ def _empty_scan_failure(
     import json
 
     print(f"Error: {message}", file=sys.stderr)
-    if args.format == "gitlab":
+    if args.format == "review":
+        print("**LintLang ERROR** — No review available. Check local diagnostics.")
+    elif args.format == "gitlab":
         print("[]")
     elif args.format == "sarif":
         from .sarif import format_sarif_error
@@ -1038,7 +1236,9 @@ def _baseline_failure(args: argparse.Namespace, message: str) -> int:
     import json
 
     print(f"Error: Baseline: {message}", file=sys.stderr)
-    if args.format == "gitlab":
+    if args.format == "review":
+        print("**LintLang ERROR** — No review available. Check local diagnostics.")
+    elif args.format == "gitlab":
         print("[]")
     elif args.format == "sarif":
         from .sarif import format_sarif_error

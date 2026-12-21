@@ -1,7 +1,7 @@
 """Guardrails for localized quickstarts.
 
-`README.md` is canonical. Localized quickstarts use canonical commands, link
-back to the English README, and stay short.
+Localized quickstarts use commands from the English README and guide,
+link back to the English README, and stay short.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import lintlang
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CANONICAL = REPO_ROOT / "README.md"
+GUIDE = REPO_ROOT / "docs" / "guide.md"
 LOCALES = ("zh-CN", "ru")
 MAX_LINES = 120
 
@@ -43,12 +44,12 @@ def test_quickstart_is_linked_from_canonical_readme(quickstart: Path) -> None:
     )
 
 
-def test_quickstart_code_blocks_are_verbatim_from_canonical_readme(quickstart: Path) -> None:
-    canonical = _blocks(_text(CANONICAL))
+def test_quickstart_code_blocks_are_verbatim_from_canonical_docs(quickstart: Path) -> None:
+    canonical = _blocks(_text(CANONICAL)) + _blocks(_text(GUIDE))
     blocks = _blocks(_text(quickstart))
     assert blocks, "quickstart should contain at least one command block"
     for block in blocks:
-        assert block in canonical, f"command block not in README.md:\n{block}"
+        assert block in canonical, f"command block not in README.md or docs/guide.md:\n{block}"
 
 
 def test_quickstart_version_literals_match_package_version(quickstart: Path) -> None:

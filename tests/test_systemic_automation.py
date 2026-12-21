@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import yaml
+
+from lintlang.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PROOF_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "proof-benchmark.yml"
@@ -17,6 +21,7 @@ RETIRED_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-sync.y
 RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.9.0.md"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
+GUIDE = REPO_ROOT / "docs/guide.md"
 SYNC_SCRIPT = REPO_ROOT / "scripts" / "sync-version-docs.py"
 
 
@@ -137,14 +142,17 @@ def test_changelog_keeps_the_encoding_guard_claim_bounded():
     assert "BOM-less UTF-16 and UTF-32 input can no longer" not in release_section
 
 
-def test_readme_ci_history_claim_stays_within_the_verified_tag_range():
+def test_guide_ci_history_claim_stays_within_the_verified_tag_range():
     readme = README.read_text(encoding="utf-8")
+    guide = GUIDE.read_text(encoding="utf-8")
 
-    assert "Every tagged release points at a commit with a passing CI run" not in readme
+    unbounded = "Every tagged release points at a commit with a passing CI run"
+    assert unbounded not in readme
+    assert unbounded not in guide
     assert (
         "Every tagged release from v0.3.1 through v0.8.2 points at a commit "
         "with a passing CI run"
-    ) in readme
+    ) in guide
 
 
 def test_repository_docs_are_already_version_synced():
@@ -271,6 +279,50 @@ def test_portable_skill_installs_match_even_when_a_bundle_wins_discovery():
         assert (REPO_ROOT / copy).read_bytes() == primary, copy
 
 
+def test_portable_skill_rules_survive_sync(tmp_path, monkeypatch, capsys):
+    # A sync can faithfully copy a deletion into every installation.
+    sync = load_sync_script()
+    paths = [sync.PORTABLE_SKILL, *sorted(sync.SKILL_COPIES)]
+    prompt = "Keep private prompt text out of command arguments, shell history, and persistent files."
+    draft = "Keep all links and free text from the scan out of the draft."
+    args = [
+        "scan", "--independent-roots", *(path.parent.as_posix() for path in paths),
+        "--repeated-directives", "--require-directive", prompt, "--require-directive", draft,
+        "--fail-on", "review", "--format", "json",
+    ]
+    guide = (REPO_ROOT / "docs/github.md").read_text(encoding="utf-8")
+    section = guide.split("### Check each installed copy of a skill", 1)[1]
+    command = section.split("```bash", 1)[1].split("```", 1)[0]
+    assert shlex.split(command.replace("\\\n", " ")) == ["lintlang", *args]
+
+    def check(missing):
+        assert main(args) == int(bool(missing))
+        rows = json.loads(capsys.readouterr().out)
+        assert sorted(Path(row["file"]) for row in rows) == sorted(paths)
+        assert all(row["verdict"] == ("REVIEW" if Path(row["file"]) in missing else "PASS") for row in rows)
+        findings = [(Path(row["file"]), f["code"]) for row in rows for f in row["structural_findings"]]
+        assert sorted(findings) == sorted((path, "O4") for path in missing)
+
+    monkeypatch.chdir(REPO_ROOT)
+    check([])
+    monkeypatch.chdir(tmp_path)
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((REPO_ROOT / path).read_bytes())
+    primary = sync.PORTABLE_SKILL
+    original = primary.read_bytes()
+    without_draft = original.replace(draft.encode(), b"")
+    primary.write_bytes(without_draft)
+    check([primary])
+    # Quoting the rule in a sample must not restore coverage.
+    sample = f"```text <!-- sample -->\n{draft}\n```"
+    primary.write_bytes(original.replace(draft.encode(), sample.encode()))
+    check([primary])
+    for path in paths:
+        path.write_bytes(without_draft)
+    check(paths)
+
+
 def test_version_sync_refreshes_sparse_and_bundled_skills(tmp_path):
     sync = load_sync_script()
     primary = tmp_path / sync.PORTABLE_SKILL
@@ -361,12 +413,13 @@ def test_release_instructions_follow_matching_source_tags():
         assert sync.synchronized_release_surface(path, updated, "9.8.7") == updated
 
 
-def test_readme_sync_only_advances_the_codex_skill(tmp_path):
+def test_guide_sync_only_advances_the_codex_skill(tmp_path):
     sync = load_sync_script()
-    source = README.read_text(encoding="utf-8")
-    (tmp_path / "README.md").write_text(source, encoding="utf-8")
+    source = GUIDE.read_text(encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/guide.md").write_text(source, encoding="utf-8")
     assert sync.main(["--version", "9.8.7", "--root", str(tmp_path)]) == 0
-    updated = (tmp_path / "README.md").read_text(encoding="utf-8")
+    updated = (tmp_path / "docs/guide.md").read_text(encoding="utf-8")
     assert "lintlang --pin v9.8.7 --agent codex" in updated
     assert updated == re.sub(
         r"(gh skill install hermes-labs-ai/lintlang lintlang --pin v)[0-9.]+(?= --agent codex)",

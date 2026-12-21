@@ -32,6 +32,85 @@ The original trace still contains the wrong answer. To measure whether the
 new descriptions improve tool selection, rerun the task and check what the
 agent actually returns.
 
+## Where did the itemized charges disappear?
+
+The customer asks for an itemized bill and sees “$10 total.” Did the
+billing tool return only the total, or did the reply leave out the $8 plan
+and $2 storage charge? Check what came back from the tool before rewriting
+its description.
+
+Run [the offline exercise](check_statement.py) from the repository root
+with Python 3. It uses five fictional examples and makes no tool or model calls.
+
+```sh
+python3 examples/mcp-inspector/check_statement.py
+```
+
+| Case | First thing to check |
+| --- | --- |
+| Directory lookup | Tool choice. The call used `get_user_info` instead of `fetch_user_data`. |
+| Total from billing | Tool result. Billing returned only the total. |
+| Total in reply | Final answer. The tool supplied both charges. |
+| Swapped charges | Final answer. The total still adds up, but the amounts changed places. |
+| Itemized reply | Both charges match, even in reverse order. |
+
+The last three cases use the same tool result. The script checks the tool
+name, then compares each record with the expected charges in cents. It
+prints the first stage to inspect or `match`. Exit 0 means the demo ran.
+
+For your own test, [check the tool names first](https://lintlang.ai/docs/concepts#check-tool-choice-after-a-clean-scan).
+This exercise assumes the same member throughout and skips argument checks.
+In a real run, verify the member ID locally before comparing the tool result
+with the reply. Keep private records out of issue reports.
+
+## When tools arrive on separate pages
+
+The directory and billing tools each pass the description check in isolation.
+Put them in the same catalog and H1.6 can compare them. Scanning only the
+first page, or scanning each page as a separate file, misses that comparison.
+
+Try the two-page example from the repository root. The helper uses local
+fixtures and writes one catalog to standard output. It never calls a tool.
+
+```sh
+python3 examples/mcp-inspector/tool_pages.py ambiguous |
+  uvx --from lintlang==0.10.0 lintlang scan - --stdin-filename tools.json --fail-on review
+```
+
+Expect `REVIEW` with H1.6 and exit 1. Replace `ambiguous` with `clear` for
+`PASS` and exit 0. Both runs inspect two tools.
+
+### Use your existing MCP session
+
+Copy [tool_pages.py](tool_pages.py) beside your Python client. Inside its
+async function, after initializing one `ClientSession`, collect the list
+before writing anything. This adapter was tested with `mcp==2.3.0`.
+
+```python
+import json
+from tool_pages import from_session
+
+catalog = await from_session(session)
+print(json.dumps(catalog, allow_nan=False))
+```
+
+Pipe that client's standard output to the same scan command. Keep other
+output on standard error. In CI, enable `pipefail` in Bash so a client
+failure also fails the job. Keep the catalog local if it contains private
+descriptions or schemas.
+
+For a different client, pass an async function to `collect_tools`. It receives
+`None` for the first page and the exact cursor for each subsequent request.
+Return the decoded `tools/list` **result** with wire keys (`tools` and optional
+`nextCursor`). Follow [MCP pagination](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)
+within one session. Start a separate scan for each server and permission set.
+
+The helper stops on a repeated cursor or tool name, malformed page structure,
+an empty overall list or a request for more than 100 pages. If the server
+changes its catalog during discovery, restart the traversal. Reaching the end
+of a listing cannot establish that the server showed every tool or that an
+agent will pick the right one.
+
 ## Check the recorded call
 
 Run this block from the same directory with [jq](https://jqlang.org/) and uv.
@@ -142,3 +221,51 @@ If the server accepts omission, remove `first_name` from `required` in a
 local copy and run the validator with that file as its last argument.
 Now all three inputs should pass. Verify the server contract before changing
 a published schema. This exercise checks the schema alone.
+
+## Will copying the defaults break a valid call?
+
+A client sends `{}` to [a fictional shipment tool](shipments.json). That
+passes validation. A second client fills in the advertised defaults before
+sending the same request. Which argument breaks it?
+
+From the repository root, run the static scan and then try the arguments.
+The first run may download the packages. The checks use local files and
+never call the tool.
+
+```sh
+uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/shipments.json
+uv run --no-project --with jsonschema==4.26.0 python examples/mcp-inspector/check_defaults.py examples/mcp-inspector/shipments.json list_shipments
+```
+
+The scan reports PASS. The separate [argument check](check_defaults.py)
+exits 1. Each default breaks the call on its own.
+
+| Arguments | Result | Reason |
+| --- | --- | --- |
+| `{}` | Valid | Both keys may be omitted. |
+| `{"include_returns":"false"}` | Invalid | The tool expects a boolean. |
+| `{"order":"descending"}` | Invalid | The choices are `oldest` and `newest`. |
+| Both defaults | Invalid | Both constraints fail. |
+
+In a local copy, change the defaults to `false` without quotes and
+`"newest"`. Point the argument check at that copy. All four cases now
+pass and it exits 0. Check the intended sort order with the tool owner
+before making such a change.
+
+To try another tool, supply a complete saved `tools/list` result, its tool
+name and, if needed, `--arguments example.json` with one valid fictional
+argument object. Use trusted files. Only omitted top-level properties with
+a direct `default` are filled. The script checks each addition separately
+and all together against the full Draft 2020-12 input schema. It prints
+property names, so review them before sharing. Exit 1 means a tested
+combination failed. Exit 2 indicates an input problem or nothing to test.
+
+A [default is an annotation](https://json-schema.org/understanding-json-schema/reference/annotations).
+The validator does not insert it. This exercise tests a client's possible
+choice. It does not establish what a particular client sends or what the
+server does. Use a self-contained schema. External references are unavailable
+and format annotations are not enforced.
+Omit `nextCursor` in a complete result, as in the page collector above.
+For exact arithmetic, the example accepts numbers up to 1,024 characters
+with a decimal exponent from −2,048 through 2,048 after accounting for
+fractional digits.

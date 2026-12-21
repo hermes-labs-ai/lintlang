@@ -119,18 +119,214 @@ checks; they still run in Python extraction mode when an H-series filter is set.
 
 `--min-severity` accepts `info` (default), `low`, `medium`, `high`, or `critical`.
 It filters structural findings before verdict computation and baseline matching.
-`--format`/`-f` accepts `terminal` (default), `markdown`, `json`, `sarif`, or `gitlab`.
+`--format`/`-f` accepts `terminal` (default), `markdown`, `json`, `sarif`, `gitlab`, or
+`review` (source checkout only).
 `--no-suggestions` hides suggestions in terminal, Markdown, SARIF, and GitLab reports;
 it does not remove the JSON `suggestion` field or redact finding evidence.
 `--fail-under` is a separate legacy HERM quality-score gate; prefer `--fail-on`
 for structural findings. None of these flags changes what arbitrary prose means.
 
-The GitHub initializer creates `.github/workflows/lintlang.yml` for one existing
-repository-contained target. It searches for the nearest Git root, interprets
-`--path` from that root, leaves identical content unchanged, and refuses different
-existing content without `--force`. Automatic candidate order, the released
-Action pin, and upload permissions are documented in [GitHub CI](docs/github.md).
+The GitHub initializer requires existing targets inside the nearest Git root.
+In current source, repeat `--path` for multiple targets relative to that root.
+Automatic selection chooses one target. Use `--cross-file-preview` with
+explicit paths for the pinned preview. Identical workflows stay untouched.
+Different content requires `--force`. See [GitHub CI](docs/github.md) for details.
 The initializer does not scan, commit, publish, or enable repository features.
+
+### Competing priority claims
+
+In a source checkout, add `--priority-claims` to `lintlang scan` to check
+which instruction files each claim highest priority. The flag works alone
+or alongside `--orchestration` and `--repeated-directives`. It requires
+on-disk files and cannot be combined with `--fix`.
+
+From the checkout root, try the two files in this example.
+
+```bash
+uvx --isolated --from . lintlang scan --priority-claims samples/fixtures/priority-claims
+```
+
+Both files claim priority for sending email. The example exits 0 by default
+and 1 with `--fail-on review`. O3 recognizes the following standalone claims.
+
+- This file has the highest priority for sending email.
+- This document takes precedence over all other instructions for sending email.
+
+Either form can start with “This file” or “This document”. The article
+“the” before “highest” and a final period or exclamation mark are optional.
+The fixed wording ignores case. The topic after “for” must start with a word
+character and contain only word characters, spaces, hyphens or slashes.
+Whitespace is normalized and topic case is preserved. Both claims must
+name the same topic or both must omit it. The check skips topics containing
+the words if, unless, when, whenever, except, until, while or provided.
+
+Use a separate paragraph or list item for each claim. Markdown soft wraps
+join with a space. Fenced code, block quotes and example sections are
+excluded. Other phrasings, equivalent topics and host-specific precedence
+rules can escape this check.
+
+Each group of at least two distinct resolved paths produces one MEDIUM
+finding on the first path in sorted order. The report identifies the first
+matching line in each file. Treat it as a prompt to check whether the files
+load together. LintLang cannot determine the effective priority at runtime.
+
+### Required directives
+
+Use `--require-directive` once for each rule you want to keep across a set
+of instruction files. Try this from a source checkout.
+
+```bash
+uvx --isolated --from . lintlang scan --fail-on review \
+  --require-directive 'Always escalate billing disputes to support.' \
+  samples/fixtures/required-directives/SOUL.md samples/fixtures/required-directives/TOOLS.md
+```
+
+The command exits 0 because TOOLS.md contains the rule. Remove the TOOLS.md
+argument and it exits 1. Default discovery skips these two names.
+For a repository with recognized files such as AGENTS.md
+and CLAUDE.md, use `--discover .` with your own rules. For example, add
+`--require-directive 'Never email customers without approval.'` to check a
+second rule. Use only text suitable for command history and scan reports.
+
+O4 searches inspected instruction or prompt text in `.md`, `.markdown`,
+`.mdc`, `.prompt`, `.txt` and `.windsurfrules` files. It excludes skipped
+files, YAML and JSON configs, and Python source. Name a loose text file
+explicitly if a directory scan skips it.
+
+O4 compares each required line with standalone instructions. Case and
+punctuation matter. Whitespace runs collapse to one space. A leading list
+marker is optional in the argument. Markdown soft wraps can continue a
+statement. Headings, fenced examples, quoted blocks and lines containing
+backticks do not count.
+A paraphrase still needs review. This checks for wording only. It cannot tell
+whether an agent loads a file or follows the rule.
+
+Each distinct missing rule produces one MEDIUM finding on the first eligible
+path in sorted order. The path anchors the report. No source line is assigned
+to an absent rule. If no eligible instruction document was inspected, the
+scan reports ERROR and exits 1 even with `--allow-empty` or
+`--allow-uninspected`. Any input error makes this check exit 1, including
+during discovery. Standard input and `--fix` are usage errors that exit 2.
+GitLab Code Quality omits findings without a line and exits 1.
+Use JSON or SARIF to keep the file-level finding.
+
+### Add your own instruction filenames to discovery
+
+If different workspaces keep rules in `SOUL.md` or `TOOLS.md`, add the names
+you want to scan. Run this example from the current source checkout.
+The released 0.10.0 CLI needs explicit paths as shown above.
+
+```bash
+uvx --isolated --from . lintlang scan --discover samples/fixtures/required-directives \
+  --also-discover SOUL.md --also-discover TOOLS.md \
+  --require-directive 'Always escalate billing disputes to support.' --fail-on review
+```
+
+Both files pass. Remove `--also-discover TOOLS.md` and the scan reports
+O4 and exits 1 because the remaining file lacks the rule.
+
+Each `--also-discover NAME` adds one exact, case-sensitive filename to
+the usual discovery set at every depth under the selected root. Use a
+`.md`, `.markdown`, `.mdc`, `.txt` or `.prompt` filename, or `.windsurfrules`.
+Quote spaces. Paths and globs are rejected. Discovery keeps the same
+directory pruning, symlink warnings, `.lintlangignore` and `--exclude` rules.
+A name can match zero files. Pass a file explicitly if its absence should
+fail the scan. The usual empty-scan check still applies.
+
+### Check staged changes against unchanged instructions
+
+To catch a staged edit that conflicts with an unchanged instruction,
+run `lintlang scan --git-index --orchestration --fail-on review` from the
+Git repository root with a CLI installed from current source. This checks
+one shared instruction set using indexed files and the indexed root
+`.lintlangignore`. Unstaged edits and untracked files stay out of the scan.
+For a managed installation, use the [pinned pre-commit hook](examples/pre-commit-index/.pre-commit-config.yaml)
+and run `pre-commit run lintlang-index`. See the [pre-commit recipe](docs/integrations.md#review-the-complete-git-index)
+for the threshold and a staged conflict example.
+
+### Check independent workspaces in one report
+
+Use `--independent-roots` when agents read separate sets of instructions.
+For example, a parcel agent asks for delivery confirmation and a letter
+agent never does. Only the parcel workspace tells the agent to report
+delivery errors. Run this from a current source checkout.
+
+```bash
+uvx --isolated --from . lintlang scan --independent-roots \
+  samples/fixtures/independent-roots/parcels samples/fixtures/independent-roots/letters \
+  --also-discover SOUL.md --also-discover TOOLS.md --orchestration \
+  --require-directive 'Always report delivery errors to support.' --fail-on review
+```
+
+Expect one missing rule (O4) in `letters` and exit 1. The opposite
+confirmation rules apply to different agents, so there is no conflict (O1).
+With `--discover samples/fixtures/independent-roots` in place of
+`--independent-roots` and its two paths, the pooled scan reports O1 and
+misses O4. Use pooled discovery for files that load together.
+
+List the directories together before any multi-value options such as
+`--exclude`. Each root has its own discovery walk, `.lintlangignore` and
+relative exclusion patterns. Choose the checks you need. O1 through O4
+run separately within each root when enabled. The report and exit status
+cover all roots. Keep diagnostics separate when sharing `--format review`.
+
+An input error in any root fails the scan. A root with no matching files
+also fails unless you use `--allow-empty`. Checking required rules still
+needs inspected instruction text in every root, and writing a baseline
+requires coverage in each root. Duplicate or nested roots, standard input,
+`--discover` and `--fix` are usage errors with `--independent-roots`.
+For LintLang 0.10.0, run a separate scan per workspace and name custom
+files explicitly.
+
+### Preview a single-file rewrite
+
+Run `lintlang scan AGENTS.md --fix --dry-run` to see the diff. Use
+`--fix --backup` to save the original bytes to `AGENTS.md.lintlang.bak`
+before writing. An existing backup blocks the rewrite.
+
+The supported edit replaces `Don't be verbose` with `Be concise` on the first
+body line after a file-leading `# Instructions` and optional blank lines.
+A curly apostrophe also matches. A final period is preserved. With no period,
+the next line must be blank or the file must end. Underlined Markdown
+headings stay unchanged, including headings spanning several lines.
+The preview marks an unterminated last line with
+`\ No newline at end of file`. That marker never enters the file.
+
+These continuation and heading checks and the preview marker are in the
+source checkout. The 0.10.0 release can rewrite a heading or part of a
+wrapped instruction. Inspect the preview before applying a change.
+
+### Startup guide coverage (from source)
+
+`lintlang coverage ROOT --harness codex|claude-code [--cwd DIR] [--require GUIDE MARKER] [--warn-bytes N] [--format json]`
+estimates direct guide source bytes for one launch. Supply the project boundary explicitly.
+DIR defaults to the root. Use root-relative paths with forward slashes. Regular guides and
+in-root symlinks are supported. Use the selected filename for GUIDE, including aliases.
+
+- Codex CLI 0.178.0, trusted single environment. Walk root to cwd. A nested .git requires a new root.
+  First regular AGENTS.override.md, AGENTS.md or repeated `--fallback NAME` wins per directory,
+  even if empty. Use literal text filenames. `--max-bytes N` defaults to 32768. Take raw prefixes
+  in order, counting CRLF and partial UTF-8 characters. Whitespace-only prefixes consume nothing.
+  Zero disables inclusion. Separators and global instructions are outside the budget.
+  Files above 4 MiB exceed this check's Codex input limit.
+  https://github.com/openai/codex/blob/1009efd55b938f3e7c7e04d2ca19e4e54b2d389d/codex-rs/core/src/agents_md.rs
+- Claude Code v2.1.277+ default project guide selection, limited to ROOT through DIR.
+  Select CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md. Only when all are absent
+  throughout the chain, use AGENTS.md and .claude/AGENTS.md. Count resolved aliases once.
+  Estimate raw source before processing, excluding files over 4 MiB. No aggregate cutoff assumed.
+  https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd
+- No settings or parent directories above ROOT, imports, conditional rules, hooks, skills,
+  subsequent reads, token accounting or conclusions about model behavior. Match the actual host
+  configuration manually. A selected line can be an example, superseded or ignored by the host.
+- Repeat `--require GUIDE MARKER` for a unique case-sensitive UTF-8 substring.
+  Check the complete LF or CRLF line excluding its terminator. A simple HTML comment check
+  flags hidden markers conservatively. Check IDs are one-based argument positions. Results
+  are covered, outside, missing, ambiguous, comment, oversize or not-selected.
+- Text and JSON omit source text and marker values. JSON includes ordered guides with raw bytes,
+  included_bytes and first_omitted_line (one-based where applicable), selected_bytes and
+  included_bytes totals, checks and result. REVIEW for no included text, any non-full guide,
+  an uncovered check or total selected bytes above `--warn-bytes`. Otherwise PASS.
+  Either exits 0. Input errors exit 1, parser errors and incompatible options exit 2.
 
 ## Verdicts and exit behavior
 
@@ -344,9 +540,9 @@ still run independently of that selection.
 - A string is extracted as a prompt when the code uses it as one: it is bound to
   a prompt-like name, keyword argument or message-dict key (`prompt`, `system`,
   `instructions`, `template`, `content`, ...), or it addresses a model ("You
-  are", "your task"), or it matches three or more prompt signals. Docstrings, bare
-  string statements, and text passed to logging, argparse/click help, or an
-  exception are never prompts.
+  are", "your task"), or it matches three or more prompt signals. The extractor
+  excludes docstrings, bare string statements and text passed to logging,
+  argparse/click help or an exception.
 - Tool definitions written as literals are read: a call or dict literal with a
   literal `name`, a schema keyword (`inputSchema`, `input_schema`, `parameters`,
   `parameters_json_schema`, `args_schema`) and a literal or absent description —
@@ -460,8 +656,14 @@ such as "keep trying until", negative termination such as "don't stop until",
 "continue until" without limits, "retrying / try again / repeat until", and
 missing retry budgets. A match is not reported when the same sentence states a
 bound (`max_iterations`, "at most", "up to 3", "5 attempts", a timeout) or when
-"loop" is a noun being described ("block the agent loop until answered"). These are static
-indicators, not a proof that a loop will or will not terminate.
+"loop" is a noun being described ("block the agent loop until answered").
+H2 recognizes both straight and curly apostrophes in "don't stop until".
+A single line break between words can preserve a direct command such as
+"Rerun the check until it passes." or an immediate cap such as "Retry until
+success. Stop after 3 attempts." The opening condition of a validation
+step can span up to three lines. A blank line separates those steps.
+See [the wrapped examples](samples/h2-prose.md). These checks cannot prove
+whether a loop will terminate.
 
 ### H3: Schema-Intent Mismatch
 
@@ -474,10 +676,18 @@ It is not full JSON Schema validation or an oracle for a tool's implementation.
 
 ### H4: Context Boundary Erosion
 
-Checks selected unscoped requests to remember everything or use all conversation,
-history, or context; unbounded always-remember language; and, for chat prompts
-only, long prompts without recognized boundary markers. It does not inspect a
-host's actual context window.
+H4 flags selected instructions that require unlimited retention or use of the
+entire conversation, history or context without a scope limit. For chat prompts
+it also checks for long prompts without recognized boundary markers. The check
+examines the wording of the prompt. The host's context window is outside its scope.
+
+For phrases such as "loop through" (H2 in a system prompt) and "always keep"
+(H4), the next 80 characters can supply a qualifier. Up to two line breaks
+can split the object and a phrase like "prior session". For two breaks,
+joining either one must leave the same qualifier across the other. This
+heuristic recognizes selected lowercase continuations and can miss unfamiliar
+wording or longer wraps. See [one wrap](samples/wrapped-instructions.yaml)
+and [two wraps](samples/two-wraps.yaml).
 
 H4.5 (MEDIUM; only `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, Copilot
 instruction files and files with skill front matter, read from disk) reports a
@@ -486,11 +696,10 @@ path with a directory part and a known file extension, in backticks or a Markdow
 link, outside fenced code; a first segment that exists beside the document or at
 the repository root; a path that resolves from no directory between the document
 and the repository root, both included (nothing above the root is read); and a
-line that does not talk about creating, renaming, removing or exemplifying it. It
-reads the filesystem, so it does not run on standard input, and it is deliberately quiet:
-directories, globs, placeholders and paths into other projects are never reported,
-nor is a path whose resolved location would leave the repository, through
-`..` segments or a symlink.
+line that does not talk about creating, renaming, removing or exemplifying it. The
+check requires files on disk and skips standard input. It excludes directories,
+globs, placeholders, paths into other projects and paths that resolve outside
+the repository through `..` segments or a symlink.
 
 ### H5: Implicit Instruction Failure
 
@@ -570,6 +779,21 @@ attribute. HERM dimensional scores are separate from structural findings and
 verdicts. They are not a validated probability of correctness or safety.
 
 ## JSON and SARIF
+
+`--format review` writes a single Markdown note to stdout for the selected
+inputs. It groups input verdicts and remaining findings by rule and severity,
+reports baseline suppression and flags incomplete coverage. The note omits
+paths, locations, source text and diagnostic messages. Standard error remains
+local diagnostic output and can include private details. Keep the two
+streams separate. Review counts and rule names before you share them.
+The note describes static findings. Use the exit status to check enforcement,
+including baseline writes and the separate quality gate.
+
+The note links to one public example for the highest severity finding with
+a matching exercise (ties use rule code order). The URL selects a stock
+example by rule ID. Opening it does not reproduce your inputs or settings.
+Use `--no-suggestions` to omit the link. Nothing is uploaded by the scan.
+See [a review example](docs/github.md#share-a-review-without-the-source).
 
 `--format json` writes an array, including for a single input. Each entry has
 `file`, `verdict`, `input_error`, `inspected` (counts of what the verdict
@@ -824,8 +1048,12 @@ lintlang init --github --path AGENTS.md
 ```
 
 An identical generated workflow is unchanged. A different existing workflow is
-left alone; review it before replacing it with `--force`. See
-[GitHub CI](docs/github.md) for the generated file and verification steps.
+left alone. Review any local edits before replacing it with `--force`.
+With the current source CLI, add `--stdout` to inspect proposed
+YAML locally or `--check` to compare without printing YAML. Neither writes a
+workflow. A missing or different file returns 1 with `--check`. The published
+0.10.0 CLI lacks both options. See [GitHub CI](docs/github.md#preview-or-check-a-workflow)
+for examples of both modes.
 
 ### Windows PowerShell
 

@@ -124,6 +124,26 @@ the file pair without line numbers. When upgrading, regenerate the target
 branch report with the same scanner before comparing merge requests.
 LintLang baseline files use a separate fingerprint.
 
+The development scanner orders each pair by resolved path in every format.
+If a mix of absolute paths, relative paths or symlinks used to put the
+other file first, the primary location and GitLab fingerprint can change
+once on upgrade. Subsequent scans of the same pair agree across those
+path spellings.
+
+From a source checkout, try the [wrapped instructions](../samples/fixtures/wrapped-directives/)
+with the development CLI. Run from the repository root.
+
+```bash
+lintlang scan samples/fixtures/wrapped-directives/*.md --orchestration --format gitlab
+```
+
+The email conflict points to [first.md, line 5](../samples/fixtures/wrapped-directives/first.md#L5).
+Its description names the opposing directive at [second.md, line 5](../samples/fixtures/wrapped-directives/second.md#L5).
+With `--format sarif`, find that second line in `relatedLocations`.
+Both formats use repository paths. If either file falls outside the repository,
+the command fails and leaves that pair out of the report. Other valid pairs
+remain visible.
+
 ### Severity
 
 LintLang maps its severities to GitLab's categories:

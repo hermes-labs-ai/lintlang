@@ -13,12 +13,13 @@ BUNDLE = ROOT / "integrations/deepseek-harness"
 
 def test_dsh_engine_range_tracks_only_the_documented_hosts() -> None:
     manifest = json.loads((BUNDLE / "package.json").read_text(encoding="utf-8"))
-    hosts = ("0.2.2-rc.5", "0.3.0-rc.2")
+    hosts = ("0.2.2-rc.5", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4")
     # DSH checks prereleases, so a broad interval would also admit untested builds.
     assert manifest["engines"]["dsh"] == " || ".join(hosts)
     guide = (BUNDLE / "README.md").read_text(encoding="utf-8")
     matrix = (ROOT / "docs/integrations.md").read_text(encoding="utf-8")
     row = next(line for line in matrix.splitlines() if line.startswith("| DeepSeek Harness |"))
+    assert f"Bundle `{manifest['version']}`" in guide
     for host in hosts:
         assert host in guide and host in row
 

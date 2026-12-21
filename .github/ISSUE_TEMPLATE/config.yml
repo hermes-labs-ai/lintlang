@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md
+    about: Follow LintLang's security policy. Keep sensitive details out of public issues.
+  - name: Understand a scan result
+    url: https://lintlang.ai/docs/cli#choose-a-report-and-threshold
+    about: See how to read a report and choose which findings fail a CI check.
+  - name: Paid diagnosis for a runtime failure
+    url: https://hermes-labs.ai/services#offer
+    about: If your agent still fails after a clean scan, see a sample diagnosis and how to request a quote from Hermes Labs.

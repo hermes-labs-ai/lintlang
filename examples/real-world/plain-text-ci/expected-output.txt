@@ -1,0 +1,197 @@
+$ lintlang scan --discover . --format json --fail-on fail
+[
+  {
+    "file": "AGENTS.md",
+    "verdict": "PASS",
+    "input_error": null,
+    "inspected": {
+      "instructions": 1,
+      "lines": 3
+    },
+    "not_inspected": [],
+    "skipped": null,
+    "structural_findings": [],
+    "herm": {
+      "score": 85,
+      "dimensions": {
+        "HERM-1 Interpretive Ambiguity": 100,
+        "HERM-2 User-Intent Misalignment Risk": 88,
+        "HERM-3 Input-Driven Misinterpretation Surface": 90,
+        "HERM-4 Instruction Conflict/Polysemy": 92,
+        "HERM-5 Pragmatic Drift Risk": 100,
+        "HERM-6 Adversarial Reframing Susceptibility": 100
+      },
+      "signal_counts": {
+        "ambiguous_qualifiers": 0,
+        "negative_directives": 0,
+        "hijack": 0,
+        "pressure": 0,
+        "repeat_unbounded": 0,
+        "boundary": 0,
+        "priority": 0,
+        "input_surface": 1
+      },
+      "coverage": 0.75,
+      "confidence": "medium",
+      "confidence_breakdown": {
+        "label": "medium",
+        "coverage": 0.75,
+        "coverage_percent": 75,
+        "confidence_thresholds": {
+          "high_minimum_coverage": 0.9,
+          "medium_minimum_coverage": 0.75
+        },
+        "primary_driver": "prompt_like_framing",
+        "drivers": [
+          {
+            "id": "prompt_like_framing",
+            "coverage_penalty": 0.25,
+            "reason": "Prompt-like framing was not detected in the text.",
+            "guidance": "If this file is intended as agent instructions, make its role or purpose explicit. Reference material may naturally remain lower-confidence on this proxy."
+          }
+        ],
+        "interpretation": "HERM confidence is a heuristic coverage label, not a statistical probability, finding-certainty estimate, or structural PASS/REVIEW/FAIL verdict."
+      },
+      "findings": [
+        "No explicit priority ordering",
+        "No explicit task-boundary language"
+      ],
+      "context_flags": {
+        "is_cassette": false,
+        "is_test": false,
+        "is_prompt_like": false
+      }
+    }
+  }
+]
+[exit 0]
+
+$ lintlang scan --format json --fail-on fail -- README.txt AGENTS.md
+[
+  {
+    "file": "README.txt",
+    "verdict": "PASS",
+    "input_error": null,
+    "inspected": {
+      "system_prompt": 1
+    },
+    "not_inspected": [],
+    "skipped": null,
+    "structural_findings": [],
+    "herm": {
+      "score": 92,
+      "dimensions": {
+        "HERM-1 Interpretive Ambiguity": 100,
+        "HERM-2 User-Intent Misalignment Risk": 88,
+        "HERM-3 Input-Driven Misinterpretation Surface": 80,
+        "HERM-4 Instruction Conflict/Polysemy": 92,
+        "HERM-5 Pragmatic Drift Risk": 100,
+        "HERM-6 Adversarial Reframing Susceptibility": 100
+      },
+      "signal_counts": {
+        "ambiguous_qualifiers": 0,
+        "negative_directives": 0,
+        "hijack": 0,
+        "pressure": 0,
+        "repeat_unbounded": 0,
+        "boundary": 0,
+        "priority": 0,
+        "input_surface": 0
+      },
+      "coverage": 0.9,
+      "confidence": "high",
+      "confidence_breakdown": {
+        "label": "high",
+        "coverage": 0.9,
+        "coverage_percent": 90,
+        "confidence_thresholds": {
+          "high_minimum_coverage": 0.9,
+          "medium_minimum_coverage": 0.75
+        },
+        "primary_driver": "input_surface",
+        "drivers": [
+          {
+            "id": "input_surface",
+            "coverage_penalty": 0.1,
+            "reason": "No user-input or untrusted-input boundary language was detected.",
+            "guidance": "If these instructions govern user-controlled content, describe that boundary explicitly; otherwise no change is implied."
+          }
+        ],
+        "interpretation": "HERM confidence is a heuristic coverage label, not a statistical probability, finding-certainty estimate, or structural PASS/REVIEW/FAIL verdict."
+      },
+      "findings": [
+        "No explicit priority ordering",
+        "No explicit task-boundary language"
+      ],
+      "context_flags": {
+        "is_cassette": false,
+        "is_test": false,
+        "is_prompt_like": true
+      }
+    }
+  },
+  {
+    "file": "AGENTS.md",
+    "verdict": "PASS",
+    "input_error": null,
+    "inspected": {
+      "instructions": 1,
+      "lines": 3
+    },
+    "not_inspected": [],
+    "skipped": null,
+    "structural_findings": [],
+    "herm": {
+      "score": 85,
+      "dimensions": {
+        "HERM-1 Interpretive Ambiguity": 100,
+        "HERM-2 User-Intent Misalignment Risk": 88,
+        "HERM-3 Input-Driven Misinterpretation Surface": 90,
+        "HERM-4 Instruction Conflict/Polysemy": 92,
+        "HERM-5 Pragmatic Drift Risk": 100,
+        "HERM-6 Adversarial Reframing Susceptibility": 100
+      },
+      "signal_counts": {
+        "ambiguous_qualifiers": 0,
+        "negative_directives": 0,
+        "hijack": 0,
+        "pressure": 0,
+        "repeat_unbounded": 0,
+        "boundary": 0,
+        "priority": 0,
+        "input_surface": 1
+      },
+      "coverage": 0.75,
+      "confidence": "medium",
+      "confidence_breakdown": {
+        "label": "medium",
+        "coverage": 0.75,
+        "coverage_percent": 75,
+        "confidence_thresholds": {
+          "high_minimum_coverage": 0.9,
+          "medium_minimum_coverage": 0.75
+        },
+        "primary_driver": "prompt_like_framing",
+        "drivers": [
+          {
+            "id": "prompt_like_framing",
+            "coverage_penalty": 0.25,
+            "reason": "Prompt-like framing was not detected in the text.",
+            "guidance": "If this file is intended as agent instructions, make its role or purpose explicit. Reference material may naturally remain lower-confidence on this proxy."
+          }
+        ],
+        "interpretation": "HERM confidence is a heuristic coverage label, not a statistical probability, finding-certainty estimate, or structural PASS/REVIEW/FAIL verdict."
+      },
+      "findings": [
+        "No explicit priority ordering",
+        "No explicit task-boundary language"
+      ],
+      "context_flags": {
+        "is_cassette": false,
+        "is_test": false,
+        "is_prompt_like": false
+      }
+    }
+  }
+]
+[exit 0]

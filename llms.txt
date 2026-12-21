@@ -2,6 +2,8 @@
 
 > LintLang is a local static linter from Hermes Labs for AI agent instructions, tool descriptions and system prompts.
 
+Start with the [README](https://github.com/hermes-labs-ai/lintlang#readme). The [guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md) has worked checks, every install route and the evidence behind each claim.
+
 Use this repo when you need to:
 - lint agent configuration language before runtime
 - flag shipped patterns for vague tool descriptions, missing constraints, schema mismatches, and role confusion
@@ -40,6 +42,7 @@ Key success condition:
 ## Start here
 
 - [LintLang on PyPI](https://pypi.org/project/lintlang/) lists the current package and supported Python versions.
+- [Run a pinned scan with pkgx](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#run-a-pinned-scan-with-pkgx) includes a same-version fallback for a macOS launcher error when the pkgx installation path contains spaces.
 - [English quickstart](https://lintlang.ai/docs/quickstart.md) covers file discovery, findings and CI thresholds.
 - [简体中文快速上手](https://lintlang.ai/docs/zh-CN/quickstart.md) 介绍如何在本地检查智能体指令并解读结果。
 - [Быстрый старт на русском](https://lintlang.ai/docs/ru/quickstart.md) объясняет, как проверить инструкции локально и прочитать отчёт.
@@ -105,8 +108,9 @@ Key success condition:
 
 ## Testing retry instructions
 
-- [Open the unbounded retry](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md) or [its one-line fix](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md). Choose Load file, then Run scan. The GitHub advisory workflow reports H2 without blocking. Use [the CLI check](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds#check-your-own-skill) to fail on a FAIL verdict.
+- [Open the unbounded retry](https://lintlang.ai/playground?mode=skill#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md) or [its one-line fix](https://lintlang.ai/playground?mode=skill#github=hermes-labs-ai/lintlang/blob/main/examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md). Choose Load file, then Run scan. The GitHub advisory workflow reports H2 without blocking. Use [the CLI check](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds#check-your-own-skill) to fail on a FAIL verdict.
 - [Replay the retry cases](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/retry-bounds) for H2 and compare two disagreements with SkillEvaluator. NVIDIA’s project reused the 12 cases in its own tests. Its opt-in rule has no LintLang dependency.
+- [Test a different reviewer](https://huggingface.co/datasets/hermes-labs-ai/agent-skills-retry-limits) on the same instructions with neutral case IDs. The local scorer prints a replay link containing only a query over public data.
 
 ## Third-party adoption (public sources)
 

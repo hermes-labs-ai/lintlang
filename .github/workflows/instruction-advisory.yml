@@ -1,0 +1,149 @@
+name: LintLang instruction advisory
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Two or more instruction files in the caller checkout, one repository-relative path per line.
+        required: true
+        type: string
+      required-directives:
+        description: Optional standalone rules, one per line. Use only wording suitable for workflow inputs.
+        required: false
+        type: string
+        default: ""
+    outputs:
+      findings:
+        description: Total number of structural findings, including single-file rules.
+        value: ${{ jobs.instruction-advisory.outputs.findings }}
+      missing:
+        description: Number of distinct missing required directives (O4).
+        value: ${{ jobs.instruction-advisory.outputs.missing }}
+
+permissions:
+  contents: read
+
+jobs:
+  instruction-advisory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      findings: ${{ steps.report.outputs.findings }}
+      missing: ${{ steps.report.outputs.missing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the instruction paths
+        shell: python3 -I -X utf8 {0}
+        env:
+          INSTRUCTION_PATHS: ${{ inputs.paths }}
+        run: |
+          import os
+          from pathlib import Path
+
+          try:
+              root = Path.cwd().resolve()
+              files = set()
+              for line in os.environ["INSTRUCTION_PATHS"].splitlines():
+                  if not line.strip():
+                      continue
+                  path = Path(line)
+                  if path.is_absolute() or ".." in path.parts or ".git" in path.parts:
+                      raise ValueError
+                  if path.name != ".windsurfrules" and path.suffix.lower() not in {
+                      ".md", ".markdown", ".mdc", ".txt", ".prompt"
+                  }:
+                      raise ValueError
+                  if not path.is_file() or path.resolve(strict=True) != root / path:
+                      raise ValueError
+                  with path.open(encoding="utf-8-sig") as stream:
+                      if not any(chunk.strip() for chunk in iter(lambda: stream.read(8192), "")):
+                          raise ValueError
+                  files.add(path)
+              if len(files) < 2:
+                  raise ValueError
+          except (OSError, RuntimeError, ValueError):
+              raise SystemExit("Set paths to at least two distinct nonempty Markdown or text instruction files in this checkout.") from None
+      - name: Scan the instructions together
+        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
+        with:
+          paths: ${{ inputs.paths }}
+          orchestration: "true"
+          repeated-directives: "true"
+          priority-claims: "true"
+          required-directives: ${{ inputs.required-directives }}
+          sarif-file: ${{ runner.temp }}/lintlang-instructions.sarif
+      - name: Summarize findings and mark affected lines
+        id: report
+        shell: python3 -I -X utf8 {0}
+        env:
+          SCAN_REPORT: ${{ runner.temp }}/lintlang-instructions.sarif
+        run: |
+          import json
+          import os
+          import re
+          from collections import Counter
+          from pathlib import Path
+          from urllib.parse import unquote
+
+          # Use fixed descriptions. No report prose, source excerpts or paths in the summary.
+          guidance = {
+              "O1": "Compare the opposite instructions and choose which applies.",
+              "O2": "Check which agents need their own copy of this rule.",
+              "O3": "Clarify which instruction file has priority for this scope.",
+              "O4": "Compare required-directives with the selected files. A required rule is missing.",
+          }
+          counts = Counter()
+          notices = []
+          root = Path.cwd().resolve()
+          try:
+              run, = json.loads(Path(os.environ["SCAN_REPORT"]).read_text(encoding="utf-8"))["runs"]
+              invocation, = run["invocations"]
+              findings = run["results"]
+              if invocation["executionSuccessful"] is not True or not isinstance(findings, list):
+                  raise ValueError
+              for item in findings:
+                  code = item["ruleId"]
+                  if not re.fullmatch(r"[HPO][0-9]+(?:\.[0-9]+)?", code):
+                      raise ValueError
+                  counts[code] += 1
+                  primary, = item["locations"]
+                  for location in [primary, *item.get("relatedLocations", [])]:
+                      place = location["physicalLocation"]
+                      path = unquote(place["artifactLocation"]["uri"], errors="strict")
+                      source = root / path
+                      if source.resolve(strict=True).relative_to(root).as_posix() != path or not source.is_file():
+                          raise ValueError
+                      if "region" not in place or code == "O4":
+                          continue
+                      line = place["region"]["startLine"]
+                      if type(line) is not int or line < 1:
+                          raise ValueError
+                      for raw, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), (":", "%3A"), (",", "%2C")):
+                          path = path.replace(raw, escaped)
+                      detail = guidance.get(code, f"Review {code} at https://lintlang.ai/rules")
+                      notices.append(f"::notice file={path},line={line},title=LintLang {code}::{detail}")
+          except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+              raise SystemExit("The LintLang report is incomplete or invalid.") from None
+
+          # An absent rule has no source line. Reserve one notice for the entire group.
+          if counts["O4"]:
+              notices.insert(0, f"::notice title=LintLang O4::Missing rules: {counts['O4']}. {guidance['O4']}")
+          summary = ["### LintLang instruction advisory", "", f"Findings: **{len(findings)}**"]
+          summary.append("\nCounts cover inspected content only. They do not certify every file was fully checked.")
+          if invocation.get("toolExecutionNotifications"):
+              summary.append("\nSome content could not be inspected. Check the scan log.")
+          if counts:
+              summary.extend(["", "| Rule | Findings | Next step |", "| --- | ---: | --- |"])
+              for code, count in sorted(counts.items()):
+                  detail = guidance.get(code, "See the [rule reference](https://lintlang.ai/rules).")
+                  summary.append(f"| {code} | {count} | {detail} |")
+          if len(notices) > 10:
+              summary.append(f"\nShowing 10 of {len(notices)} notices.")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
+              print("\n".join(summary), file=output)
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              print(f"findings={len(findings)}", file=output)
+              print(f"missing={counts['O4']}", file=output)
+          print(*notices[:10], sep="\n")

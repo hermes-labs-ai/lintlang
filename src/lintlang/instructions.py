@@ -65,6 +65,7 @@ from .parsers import (
     is_claude_rule_path,
     is_copilot_agent_directory,
     is_copilot_agent_path,
+    is_instruction_text_path,
     read_file_text,
 )
 from .scanner import NON_PROMPT_DIRS, _walk_symlink
@@ -202,12 +203,16 @@ def _should_scan_claude_agent_candidate(path: Path) -> bool:
 def discover_instruction_files(
     root: str | os.PathLike[str],
     *,
+    additional_names: frozenset[str] = frozenset(),
     skipped_symlinks: list[Path] | None = None,
     is_excluded: Callable[[Path], bool] | None = None,
     is_excluded_dir: Callable[[Path], bool] | None = None,
     onerror: Callable[[OSError], None] | None = None,
 ) -> list[Path]:
     """Return every recognized instruction file under ``root``, sorted.
+
+    ``additional_names`` selects exact, case-sensitive text filenames at any
+    depth for this walk only. This does not change the path-only predicate.
 
     Traversal reuses :data:`lintlang.scanner.NON_PROMPT_DIRS` pruning (caches,
     vendored dependencies, ``.git``, build output) and skips directory symlinks,
@@ -265,7 +270,10 @@ def discover_instruction_files(
             candidate = folder / filename
             if profiles_only and not is_copilot_agent_path(candidate.absolute()):
                 continue
-            recognized = profiles_only or is_recognized_instruction_path(candidate)
+            recognized = (
+                profiles_only or is_recognized_instruction_path(candidate)
+                or (filename in additional_names and is_instruction_text_path(candidate))
+            )
             if not recognized and candidate.name.endswith(".md"):
                 layout = Path(os.path.abspath(candidate))
                 recognized = is_claude_rule_path(layout) or is_copilot_agent_path(layout)
