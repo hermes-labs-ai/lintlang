@@ -33,6 +33,8 @@ In your browser, choose **Load file**, then **Run scan**.
 
 A default scan checks files separately. [Compare instructions across files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads) with `--orchestration`. A `PASS` means no covered issue was found in the text inspected.
 
+Still seeing the wrong tool called? [Check the description against a real result](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#when-the-wrong-tool-passes).
+
 ## Put it in CI
 
 [Add a read-only pull request check for one skill](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-one-skill). Review findings before you [set a failure threshold](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#put-it-in-ci).
