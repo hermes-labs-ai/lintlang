@@ -11,13 +11,49 @@ jobs:
   full:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner, its policy and the tool requirements come from the base
+      # commit on pull requests. Finish this setup before the proposed tree is
+      # checked out. A pull request without a base commit must fail here instead
+      # of falling back to the proposed copy.
+      - name: Check out the Gate from the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'pull_request' && (github.event.pull_request.base.sha || 'base commit missing') || github.sha }}
+          path: gate-base
+          sparse-checkout: |
+            /.hermes/gate.toml
+            /.hermes/hermes_gate_runner.py
+            /pyproject.toml
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.12'
-      - name: Install project and declared gate tools
-        run: python3 -m pip install -e '.[dev]'
+      - name: Install the base commit's runtime and dev requirements
+        run: |
+          python3 -I -S - > "$RUNNER_TEMP/gate-requirements.txt" <<'PY'
+          import tomllib
+
+          with open("gate-base/pyproject.toml", "rb") as stream:
+              project = tomllib.load(stream)["project"]
+          print(*project["dependencies"], *project["optional-dependencies"]["dev"], sep="\n")
+          PY
+          python3 -I -m pip install --requirement "$RUNNER_TEMP/gate-requirements.txt"
+      # The tree under test: the merge commit on pull requests. It is not
+      # installed here. The test matrix in ci.yml covers its packaging.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: proposed
+          persist-credentials: false
+      # The runner tests the Git root it starts in and reads .hermes/gate.toml
+      # there, so the base policy replaces the proposed copy first. Isolated mode
+      # ignores PYTHONPATH, which is for the native test subprocesses.
       - name: Run declared full gate
-        run: python3 .hermes/hermes_gate_runner.py full
+        working-directory: proposed
+        run: |
+          if [ -L .hermes ] || [ -L .hermes/gate.toml ] || [ ! -f .hermes/gate.toml ]; then
+            echo '::error::The base Gate policy needs .hermes to be a directory and .hermes/gate.toml to be a regular file.'
+            exit 1
+          fi
+          cp ../gate-base/.hermes/gate.toml .hermes/gate.toml
+          PYTHONPATH="$PWD/src" python3 -I -S ../gate-base/.hermes/hermes_gate_runner.py full
