@@ -16,7 +16,7 @@ import lintlang
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CANONICAL = REPO_ROOT / "README.md"
 GUIDE = REPO_ROOT / "docs" / "guide.md"
-LOCALES = ("zh-CN", "ru")
+LOCALES = ("zh-CN", "ru", "pt-BR")
 MAX_LINES = 120
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
@@ -59,7 +59,11 @@ def test_quickstart_version_literals_match_package_version(quickstart: Path) -> 
 
 
 def test_quickstart_links_to_canonical_english_readme(quickstart: Path) -> None:
-    authority = {"zh-CN": "权威", "ru": "Основная документация на английском"}
+    authority = {
+        "zh-CN": "权威",
+        "ru": "Основная документация на английском",
+        "pt-BR": "A documentação oficial é a versão em inglês",
+    }
     text = _text(quickstart)
     assert "](../../README.md)" in text
     assert authority[quickstart.parent.name] in text
