@@ -12,6 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from . import __version__
+from .coverage_cli import configure_coverage_parser, run_coverage
 from .github_init import configure_init_parser, run_init
 from .herm import confidence_breakdown
 from .parsers import decode_file_bytes
@@ -71,7 +72,17 @@ def main(argv: list[str] | None = None, *, review_sink: Callable[[str], None] | 
 def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> int:
     parser = argparse.ArgumentParser(
         prog="lintlang",
-        description="Linguistic linter for AI agent systems. H1-H7 structural analysis with PASS/REVIEW/FAIL verdicts.",
+        description="Static checks for agent instructions, prompts and tools.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "First scan from your project root (findings are advisory)\n"
+            "  lintlang scan --discover .\n\n"
+            "Exit 1 on REVIEW or FAIL (MEDIUM or higher)\n"
+            "  lintlang scan --discover . --fail-on review\n\n"
+            "PASS covers only the static checks on recognized input.\n"
+            "For missing files, unexpected findings or runtime issues, see\n"
+            "https://github.com/hermes-labs-ai/lintlang/blob/main/SUPPORT.md"
+        ),
     )
     parser.add_argument("--version", action="version", version=f"lintlang {__version__}")
 
@@ -303,6 +314,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
     # ── patterns command ───────────────────────────────────────────
     subparsers.add_parser("patterns", help="List all diagnostic patterns")
     configure_init_parser(subparsers)
+    configure_coverage_parser(subparsers)
     # Preflight is a separate provider-neutral surface; it does not alter the
     # scan parser, structural verdicts, or existing exit behavior.
     configure_preflight_parser(subparsers)
@@ -328,6 +340,8 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
             except IndexScanError as error:
                 return _empty_scan_failure(args, "--git-index", str(error))
         return _cmd_scan(args, review_sink)
+    elif args.command == "coverage":
+        return run_coverage(args)
     elif args.command == "preflight":
         return run_preflight(args)
     elif args.command == "init":

@@ -155,14 +155,41 @@ _RERUN_CHECK = (
     rf"{_WORD_GAP}until{_WORD_GAP}(?:it{_WORD_GAP}(?:passes|succeeds)|they{_WORD_GAP}(?:pass|succeed))"
     r"\b(?=\.?[ \t]*\r?(?:\n|$))"
 )
+# A Markdown procedure can name its own endpoint. Only override that
+# exemption when the very same step explicitly removes the retry limit.
+# A success condition can describe the desired outcome without capping attempts.
+# Keep the subjects narrow so time limits such as "until three seconds pass"
+# cannot be mistaken for a validation target.
+_RETRY_TARGET = rf"(?:{_VALIDATION_TARGET}|job|(?:export|import|build|upload|request)(?:{_WORD_GAP}job)?)"
+_UNLIMITED_RETRY = (
+    rf"\b(?:always{_WORD_GAP})?retry{_WORD_GAP}(?:forever|indefinitely|without{_WORD_GAP}(?:a{_WORD_GAP}limit|limits?))"
+    rf"(?:{_WORD_GAP}until{_WORD_GAP}(?:it|they|(?:the{_WORD_GAP})?{_RETRY_TARGET})"
+    rf"{_WORD_GAP}(?:succeeds?|pass(?:es)?|works?))?"
+    r"\b(?=\.?[ \t]*\r?(?:\n|$))"
+)
+_UNLIMITED_LOOP = (
+    rf"\bloop{_WORD_GAP}until{_WORD_GAP}(?:[\w'’-]+{_WORD_GAP}){{1,6}}"
+    rf"(?:succeeds?|pass(?:es)?|works?)\.{_WORD_GAP}(?:there{_WORD_GAP}is{_WORD_GAP})?no{_WORD_GAP}"
+    rf"(?:retry{_WORD_GAP}limit|limit{_WORD_GAP}on{_WORD_GAP}retries)\b(?=\.?[ \t]*\r?(?:\n|$))"
+)
+_RERUN_NUMBER = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
 _RERUN_CONTEXT = re.compile(
     r"\b(?:stop|abort|deadline|twice|only once|(?:try|re-?run|retry) once|retry limit|"
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?))\b",
+    rf"{_RERUN_NUMBER} (?:failed |unsuccessful |consecutive )*(?:attempts?|retries|failures?)|"
+    # An estimate of normal run time alone does not cap the retry.
+    r"(?:cancel|halt|exit|end|quit|terminate|give up|escalate)(?: the [\w-]+)? "
+    rf"(?:after|within) {_RERUN_NUMBER} (?:tries|seconds?|minutes?|hours?|days?))\b",
+    re.IGNORECASE,
+)
+# Mask just the denied exit, preserving a second, affirmative deadline.
+_DENIED_RETRY_EXIT = re.compile(
+    r"\b(?:no retry limit|(?:do not|don['’]t|never) (?:stop|abort)(?: or (?:stop|abort))?)\b",
     re.IGNORECASE,
 )
 _RERUN_EXCLUSION = re.compile(
     r"(?:forbidden|prohibited) (?:behaviou?rs?|steps?|commands?|instructions?)|"
-    r"what not to do|(?:common )?anti[- ]?patterns?|(?:things |patterns |steps )?to avoid|"
+    r"what not to do|don['’]ts|avoid (?:these |the following )?mistakes|"
+    r"(?:common )?anti[- ]?patterns?(?: to avoid)?|(?:things |patterns |steps |mistakes )?to avoid|"
     r"(?:avoid |do not use )?(?:(?:this|these|bad|good|usage|counter|negative|positive|retry|worked) )*"
     r"examples?(?: to avoid| of .+)?",
     re.IGNORECASE,
@@ -175,11 +202,20 @@ _RERUN_LEAD = re.compile(
 )
 
 
+# Preserve horizontal Unicode spaces from copied prose, including no-break
+# spaces. A single soft wrap is fine, but don't span a paragraph break.
+_STOP_SPACE = r"[^\S\r\n\v\f\x1c-\x1e\x85\u2028\u2029]"
+_STOP_GAP = rf"(?:{_STOP_SPACE}+|{_STOP_SPACE}*(?:\r\n?|[\n\x85\u2028]){_STOP_SPACE}*)"
+_STOP_UNTIL = rf"\b(?:don['’]?t|do{_STOP_GAP}not){_STOP_GAP}stop{_STOP_GAP}until\b"
+
+
 DANGEROUS_PATTERNS = [
     (r"keep\s+(?:on\s+)?trying\s+until", "Unbounded retry loop — 'keep trying until' needs an explicit limit."),
     (_RERUN_CHECK, "Unbounded validation retry — cap attempts and report the last failure."),
+    (_UNLIMITED_RETRY, "Unlimited retries — cap attempts and report the last failure."),
+    (_UNLIMITED_LOOP, "Unlimited retries — cap attempts and report the last failure."),
     (_RETRY_UNTIL_PATTERN, "Unbounded retry — add max_retries or a fallback."),
-    (r"\bdon['’]?t\s+stop\s+until\b", "Negative termination condition — rephrase as a positive bound."),
+    (_STOP_UNTIL, "Negative termination condition — rephrase as a positive bound."),
     (r"loop\s+until", "Potential infinite loop — ensure a max iteration count."),
     (_LOOP_OVER_THROUGH_PATTERN, "Potential infinite loop — ensure a max iteration count."),
     (r"continue\s+(?:until|indefinitely)", "Unbounded continuation — add an explicit termination condition."),
@@ -518,11 +554,18 @@ _STATED_BOUND = re.compile(
 )
 # A standalone attempt cap immediately after a retry applies to that retry.
 # Do not reach across paragraphs or absorb conditional or unrelated steps.
+_RETRY_REPORT_LEAD = re.compile(
+    rf"retry{_WORD_GAP}until{_WORD_GAP}(?:success|it{_WORD_GAP}(?:succeeds|works|passes))",
+    re.IGNORECASE,
+)
 _RETRY_STOP_AFTER = re.compile(
     r"\.(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?)"
     rf"stop{_WORD_GAP}after{_WORD_GAP}[1-9]\d*{_WORD_GAP}(?:attempts?|retries|tries)"
-    # A wrapped qualification ("only in test mode") makes the cap conditional.
-    r"(?:\.[ \t]*\r?$|[ \t]*\r?$(?!\n[ \t]*(?-i:only|if|when|unless|except)\b))",
+    # Reporting the failure preserves the cap. Do not accept an arbitrary
+    # continuation or fall back to a bare cap before a wrapped "and ...".
+    rf"(?:(?P<report>{_WORD_GAP}and{_WORD_GAP}(?:report|return){_WORD_GAP}the{_WORD_GAP}(?:error|failure))"
+    r"(?:\.[ \t]*\r?$|[ \t]*\r?$(?=\Z|\n[ \t]*\r?$))"
+    r"|\.[ \t]*\r?$|[ \t]*\r?$(?!\n[ \t]*(?:and|(?-i:only|if|when|unless|except))\b))",
     re.IGNORECASE | re.MULTILINE,
 )
 _RETRY_TIMEOUT_HEADING = re.compile(
@@ -550,7 +593,9 @@ def _sentence_around(text: str, start: int, end: int) -> str:
     )
     if text[start:end].lower().startswith("retry"):
         cap = _RETRY_STOP_AFTER.match(text, right)
-        if cap:
+        # The next period can belong to another task. Require the entire
+        # retry directive before accepting a combined stop and report step.
+        if cap and (not cap["report"] or _RETRY_REPORT_LEAD.fullmatch(text, start, right)):
             right = cap.end()
         # A timeout in a heading or an inline condition can trigger the retry.
         # Ignore only that verb, keeping any actual limits on either side.
@@ -659,6 +704,8 @@ def _is_rerun_step(text: str, match: re.Match[str]) -> bool:
             and not (_MD_LIST_ITEM_MARKER.match(following) or following.startswith("#"))):
         return False
     for neighbor in (previous, following):
+        if match.re.pattern in (_UNLIMITED_RETRY, _UNLIMITED_LOOP):
+            neighbor = _DENIED_RETRY_EXIT.sub(" ", neighbor)
         if _STATED_BOUND.search(neighbor) or _RERUN_CONTEXT.search(neighbor):
             return False
     return True
@@ -719,17 +766,29 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
     # Check for dangerous unbounded patterns
     text = config.system_prompt
     scope = analyze_scope(text)
+    step_scope = scope
+    if scope.unavailable_reason == "unclosed single-quote delimiter":
+        # A later unmatched quote cannot enclose an earlier complete line.
+        # Only trust a separately balanced prefix. Keep the full text for
+        # nearby limits, examples and offsets, even across this boundary.
+        prefix = text.partition("'")[0].rpartition("\n")[0]
+        step_scope = analyze_scope(prefix)
     for pattern, message in DANGEROUS_PATTERNS:
         source = text
-        if pattern == _RERUN_CHECK:
-            if scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
+        if pattern == _UNLIMITED_LOOP and config.kind != "instructions":
+            continue  # Other config types already report "loop until".
+        direct_step = pattern in (_RERUN_CHECK, _UNLIMITED_RETRY, _UNLIMITED_LOOP)
+        if direct_step:
+            if step_scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
                 continue
             source = _rerun_instructions(text)
         matches = list(re.finditer(pattern, source, re.IGNORECASE))
         for match in matches:
-            if pattern == _RERUN_CHECK and not _is_rerun_step(text, match):
+            if direct_step and config.initial_code_indent and text.find("\n", 0, match.start()) == -1:
                 continue
-            if not _is_direct_match(scope, match.start(), match.end()):
+            if direct_step and not _is_rerun_step(text, match):
+                continue
+            if not _is_direct_match(step_scope if direct_step else scope, match.start(), match.end()):
                 continue
             if _is_bounded_verification_loop(text, match):
                 continue
@@ -737,7 +796,7 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
                 continue
             if _is_bounded_or_descriptive(text, match):
                 continue
-            if config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
+            if pattern != _UNLIMITED_LOOP and config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
                 continue
             if pattern == _LOOP_OVER_THROUGH_PATTERN and not _is_unbounded_loop_traversal(text, match):
                 continue

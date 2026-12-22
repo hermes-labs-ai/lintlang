@@ -66,3 +66,17 @@ def test_nullable_greeting_distinguishes_omission_from_null(tmp_path):
             '{"first_name": null} valid',
             '{"first_name": "Sam"} valid',
         ]
+
+
+def test_statement_example_separates_selection_result_and_answer(tmp_path):
+    run = subprocess.run(
+        [sys.executable, str(DEMO / "check_statement.py")],
+        cwd=tmp_path, capture_output=True, text=True, timeout=10, check=True,
+    )
+    assert run.stdout.splitlines() == [
+        "Directory lookup: check tool choice",
+        "Total from billing: check tool result",
+        "Total in reply: check final answer",
+        "Swapped charges: check final answer",
+        "Itemized reply: match",
+    ]

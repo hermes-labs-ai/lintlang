@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_DOCS = (
     "INTENT.md", "CONTRIBUTING.md", "llms-full.txt",
     "docs/research.md", "docs/integrations.md", "docs/github.md", "docs/baselines.md",
-    "docs/gemini-cli-extension.md",
+    "docs/gemini-cli-extension.md", "docs/guide.md",
 )
 
 
@@ -174,3 +174,21 @@ def test_reference_api_example_executes_with_real_findings(tmp_path, monkeypatch
     (tmp_path / "config.yaml").unlink()
     exec(compile(example.group(1), "llms-full.txt API example", "exec"), {})
     assert "ERROR" in capsys.readouterr().out
+
+
+def test_guide_demo_output_matches_the_scanner(capsys, tmp_path):
+    from lintlang.cli import main
+
+    guide = _text("docs/guide.md")
+    files = []
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        content = guide.split(f"**{name}**\n\n```markdown\n", 1)[1].split("\n```", 1)[0]
+        instruction = tmp_path / name
+        instruction.write_text(content + "\n", encoding="utf-8")
+        files.append(str(instruction))
+
+    main(["scan", "--orchestration", *files])
+    output = capsys.readouterr().out
+    excerpt = guide.split("Look for these lines in the report:\n\n```text\n", 1)[1].split("\n```", 1)[0]
+    for line in excerpt.splitlines():
+        assert line in output

@@ -31,6 +31,36 @@ a path in a list of supported filenames when its parent directory exists.
 Check whether the skill actually asks the agent to open that file before
 adding or renaming anything.
 
+### Why does GitHub reject a skill that passed the scan?
+
+A leading dash can turn both fields into a single list item. LintLang
+0.10.0 passes [this example](../samples/fixtures/frontmatter-boundary/queue-review/SKILL.md.in)
+when saved as `skills/queue-review/SKILL.md`. GitHub CLI 2.97.0 rejects it
+in `gh skill publish --dry-run .`. Remove the dash and align the two keys
+at the left edge of the header.
+
+```markdown
+---
+name: queue-review
+description: Use when reviewing queue assignments.
+---
+
+# Queue review
+
+Compare the requested and recorded queues. Report differences.
+```
+
+In this checkout, an [unclosed skill header](../samples/fixtures/frontmatter-boundary/queue-review/unclosed.md.in)
+that starts with a recognized field such as `name` or `description` gives
+an `ERROR`. Close the header with `---` on its own line. A leading
+Markdown divider followed by prose can still start a body-only skill.
+An empty header, a list or a scalar also gives an `ERROR`.
+A mapping with only `version: 1` gives an H1.1 finding for the
+missing description. Use `lintlang scan --discover . --fail-on fail`
+to block these cases in CI. Keep the [GitHub dry run](https://cli.github.com/manual/gh_skill_publish)
+for publication checks. LintLang can still scan a Markdown body without
+a header.
+
 ### Why is a critical finding green?
 
 [Compare two versions of the same skill](../examples/real-world/retry-bounds/#compare-two-skills-in-your-browser).
@@ -223,6 +253,29 @@ lintlang init --github --advisory --path AGENTS.md
 
 Review `.github/workflows/lintlang-advisory.yml` before committing it. The job
 runs on pull requests and reports findings in its log.
+
+### Keep README.txt in the check
+
+If an agent reads instructions from `README.txt`, keep that file explicit.
+LintLang 0.10.0 leaves it out of directory scans and automatic discovery.
+The [two-file example](../examples/real-world/plain-text-ci/) shows how
+two green scans can cover different files.
+
+For one file, set `path: README.txt`. To check both files with the
+[v0.10.0 Action](#generate-and-verify), replace `path` with `paths`
+in the scan step. Omit `fail-on` to keep the check advisory.
+
+```yaml
+with:
+  paths: |-
+    README.txt
+    AGENTS.md
+  fail-on: fail
+```
+
+If the workflow filters pull requests by path, include both files in
+`on.pull_request.paths` too. Edit only README.txt on a test branch and
+check that the job runs and lists both files.
 
 ## Show LintLang findings in reviewdog
 

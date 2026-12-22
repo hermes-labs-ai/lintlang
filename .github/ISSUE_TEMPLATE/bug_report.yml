@@ -1,37 +1,42 @@
-name: Bug Report
-description: Report a bug in lintlang
+name: Bug or false positive
+description: Report unexpected LintLang behavior or explain why a finding does not fit your input.
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Use a small example with invented names and data.
+        Leave out credentials, private prompts and personal information.
+        [Report security vulnerabilities privately](https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md).
   - type: textarea
     id: description
     attributes:
-      label: Description
-      description: A clear description of the bug.
+      label: What did you expect, and what happened?
+      description: Include the verdict and relevant diagnostic. For a false positive, include the rule ID and why the finding seems wrong.
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
-      label: Reproduction Steps
-      description: Steps to reproduce the behavior.
+      label: How can we reproduce it?
+      description: Include the smallest input that still shows the problem. Mention the working directory if paths matter.
       placeholder: |
-        1. Run `lintlang scan ...`
-        2. See error ...
+        1. Save this example as ...
+        2. Run this command, including any filters or baseline flags ...
+        3. Observe ...
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: lintlang Version
-      description: "Output of `pip show lintlang | grep Version`"
-      placeholder: "0.2.0"
+      label: LintLang version
+      description: "Run `lintlang --version` in the environment where the problem occurs."
     validations:
       required: true
   - type: input
     id: python_version
     attributes:
-      label: Python Version
-      description: "Output of `python --version`"
-      placeholder: "3.12.0"
+      label: Python version
+      description: "Run `python --version` or enter unknown if your integration hides the interpreter."
     validations:
       required: true

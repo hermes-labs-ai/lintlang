@@ -56,6 +56,7 @@ python -m build
 - repository scan outcomes: `ERROR`, `SKIPPED`, `PASS`, `REVIEW`, or `FAIL`
 - `SKIPPED` means LintLang inspected no content in that file. Check the reported reason. If all matched files are skipped, the scan returns `ERROR` by default.
 - structural findings by pattern `H1` through `H7`, plus Python pipeline findings `P1` and `P2`
+- Use `coverage ROOT --harness codex --cwd DIR` or `--harness claude-code` for static project guide estimates. `--require GUIDE MARKER` checks one source line. REVIEW is advisory. Keep this separate from scan verdicts.
 - With `scan --git-index`, run discovery on the full Git index from the repository root. Compare staged instructions with unchanged tracked files using `--orchestration`. Ignore unstaged edits and untracked files. See [the pre-commit recipe](docs/integrations.md#review-the-complete-git-index).
 - With `scan --discover ROOT`, repeat `--also-discover NAME` to add exact, case-sensitive text filenames at any depth. Existing filters still apply. An unmatched name is optional. Pass a required file explicitly.
 - `scan --independent-roots DIR [DIR ...]` discovers each workspace separately, including `--also-discover` names. Keep O1–O4 local to each root, use one report and fail on any input error. Roots cannot overlap.

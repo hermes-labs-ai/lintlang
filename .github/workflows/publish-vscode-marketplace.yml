@@ -1,0 +1,106 @@
+name: Publish LintLang to Visual Studio Marketplace
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the reviewed VSIX after deployment approval
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: vscode-marketplace-publish
+  cancel-in-progress: false
+
+env:
+  # Update both values in the PR that approves the next VSIX.
+  VSIX_VERSION: "0.9.5"
+  VSIX_SHA256: "843a0104d353b54b429a9583a332c4cd00c9c0b22a4880df4def22be10807fcb"
+
+jobs:
+  verify:
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      vsix: ${{ steps.archive.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the reviewed archive and both manifests
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 \
+            --proto '=https' --proto-redir '=https' \
+            --output lintlang.vsix \
+            "https://open-vsx.org/api/hermes-labs-ai/lintlang/$VSIX_VERSION/file/download"
+          printf '%s  lintlang.vsix\n' "$VSIX_SHA256" | sha256sum -c -
+          python3 -I - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from zipfile import ZipFile
+
+          version = os.environ["VSIX_VERSION"]
+          expected = ("hermes-labs-ai", "lintlang", version)
+          source = json.loads(Path("integrations/vscode/package.json").read_bytes())
+          if (source["publisher"], source["name"], source["version"]) != expected:
+              raise SystemExit("The reviewed VSIX does not match the extension on main.")
+
+          with ZipFile("lintlang.vsix") as archive:
+              names = archive.namelist()
+              if len(names) != len(set(names)):
+                  raise SystemExit("The VSIX contains duplicate entries.")
+              manifest = json.loads(archive.read("extension/package.json"))
+              identity = ElementTree.fromstring(archive.read("extension.vsixmanifest")).find(".//{*}Identity")
+              if (manifest["publisher"], manifest["name"], manifest["version"]) != expected:
+                  raise SystemExit("Unexpected VSIX package identity.")
+              if identity is None or tuple(identity.get(key) for key in ("Publisher", "Id", "Version")) != expected:
+                  raise SystemExit("Unexpected VSIX Marketplace identity.")
+          PY
+      - name: Preserve checked VSIX bytes
+        id: archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lintlang-vsix
+          path: lintlang.vsix
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: verify
+    runs-on: ubuntu-24.04
+    environment: vscode-marketplace
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.verify.outputs.vsix }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install the locked publisher tooling
+        working-directory: .github/vscode-marketplace
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Publish the checked archive under the existing listing
+        shell: bash
+        run: |
+          printf '%s  lintlang.vsix\n' "$VSIX_SHA256" | sha256sum -c -
+          .github/vscode-marketplace/node_modules/.bin/vsce show hermes-labs-ai.lintlang --json |
+            jq -e --arg version "$VSIX_VERSION" '
+              .publisher.publisherName == "hermes-labs-ai" and
+              .extensionName == "lintlang" and
+              (.versions | length > 0 and all(.[]; .version != $version))
+            ' > /dev/null
+          .github/vscode-marketplace/node_modules/.bin/vsce publish --oidc --packagePath lintlang.vsix
