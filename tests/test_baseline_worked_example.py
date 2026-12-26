@@ -56,7 +56,7 @@ def _gate(capsys) -> tuple[int, str]:
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
+def repo(tmp_path, monkeypatch, isolated_git):
     (agents,) = _fences("markdown")
     triage = _fences("text")[0]
     _git(tmp_path, "init", "-q")

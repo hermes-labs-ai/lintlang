@@ -30,17 +30,12 @@ needs_posix_shell = pytest.mark.skipif(
 )
 
 
-def _documents() -> tuple[dict, dict]:
-    header, body = yaml.safe_load_all(COMPONENT.read_text(encoding="utf-8"))
-    return header, body
-
-
-def _inputs() -> dict[str, dict]:
-    return _documents()[0]["spec"]["inputs"]
+HEADER, BODY = yaml.safe_load_all(COMPONENT.read_text(encoding="utf-8"))
+INPUTS = HEADER["spec"]["inputs"]
 
 
 def _validate(name: str, value: str) -> None:
-    spec = _inputs()[name]
+    spec = INPUTS[name]
     if "options" in spec and value not in spec["options"]:
         raise ValueError(f"{name}: {value!r} is not an allowed option")
     # GitLab anchors with RE2, where `$` never matches before a trailing newline.
@@ -50,7 +45,7 @@ def _validate(name: str, value: str) -> None:
 
 def _interpolate(**overrides: str) -> dict:
     """Apply inputs the way GitLab does: to keys and string values after YAML parsing."""
-    inputs = {name: spec.get("default") for name, spec in _inputs().items()}
+    inputs = {name: spec.get("default") for name, spec in INPUTS.items()}
     for name, value in overrides.items():
         name = name.replace("_", "-")
         assert name in inputs, name
@@ -68,12 +63,12 @@ def _interpolate(**overrides: str) -> dict:
             return INPUT.sub(lambda match: str(inputs[match.group(1)]), node)
         return node
 
-    return visit(_documents()[1])
+    return visit(BODY)
 
 
 def _current_pin() -> str:
     """The GitLab pins follow the package version only for a stable X.Y.Z release."""
-    pin = _inputs()["lintlang-version"]["default"]
+    pin = INPUTS["lintlang-version"]["default"]
     if STABLE_RELEASE.fullmatch(lintlang.__version__):
         assert pin == lintlang.__version__
     assert STABLE_RELEASE.fullmatch(pin), pin
@@ -118,14 +113,13 @@ def _shim(bin_dir: Path, body: str) -> None:
 
 
 def test_component_uses_gitlab_component_layout_and_declares_every_input():
-    header, body = _documents()
     used = set(INPUT.findall(COMPONENT.read_text(encoding="utf-8").split("\n---\n", 1)[1]))
 
-    assert set(header) == {"spec"}
-    assert set(header["spec"]) == {"inputs"}
-    assert used == set(_inputs())
-    assert all(spec.get("description") for spec in _inputs().values())
-    assert len(body) == 1
+    assert set(HEADER) == {"spec"}
+    assert set(HEADER["spec"]) == {"inputs"}
+    assert used == set(INPUTS)
+    assert all(spec.get("description") for spec in INPUTS.values())
+    assert len(BODY) == 1
 
 
 def test_component_defaults_preserve_the_copyable_job():
@@ -137,15 +131,15 @@ def test_component_defaults_preserve_the_copyable_job():
         assert job[key] == example[key], key
     assert job["artifacts"]["reports"] == {"codequality": "gl-code-quality-report.json"}
     assert job["artifacts"]["when"] == "always"
-    assert _inputs()["fail-on"]["default"] == "fail"
+    assert INPUTS["fail-on"]["default"] == "fail"
     assert example["variables"] == {"LINTLANG_SCAN_PATH": job["variables"]["LINTLANG_SCAN_PATH"]}
     assert "--fail-on fail" in example["script"][0]
     assert example["before_script"] == [f"python -m pip install lintlang=={_current_pin()}"]
 
 
-def test_component_pins_the_current_release_exactly():
+def test_component_pins_the_current_release_exactly(stable_version):
     _, job = _job()
-
+    assert _current_pin() == stable_version
     assert job["before_script"] == [
         f"python -m pip install --disable-pip-version-check lintlang=={_current_pin()}"
     ]
@@ -204,7 +198,7 @@ def test_free_form_inputs_reach_the_shell_only_as_literal_variables():
         "LINTLANG_SCAN_PATH": {"value": marker, "expand": False},
         "LINTLANG_SCAN_BASELINE": {"value": "base;line.json", "expand": False},
     }
-    raw_job = next(iter(_documents()[1].values()))
+    raw_job = next(iter(BODY.values()))
     raw_commands = "\n".join(raw_job["before_script"] + raw_job["script"])
     for name, variable in FREE_FORM.items():
         assert f"inputs.{name}" not in raw_commands
@@ -406,7 +400,7 @@ def test_catalog_quickstart_pins_scanner_with_mixed_input_error_fix():
 def test_guide_documents_every_input_and_a_fixed_revision():
     guide = GUIDE.read_text(encoding="utf-8")
 
-    for name in _inputs():
+    for name in INPUTS:
         assert f"| `{name}` |" in guide, name
     assert "/templates/code-quality.yml" in guide
     assert "do not use a branch" in guide
