@@ -3,5 +3,10 @@
   "private": true,
   "dependencies": {
     "@vscode/vsce": "4.1.1"
+  },
+  "overrides": {
+    "@vscode/vsce@4.1.1": {
+      "minimatch": "11.0.10"
+    }
   }
 }
