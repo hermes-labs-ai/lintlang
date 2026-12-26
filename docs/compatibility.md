@@ -115,6 +115,12 @@ lines before deciding which to change. The rule looks for direct opposites
 with the same action and can miss paraphrases. Both examples exit 0 in advisory
 mode.
 
+To see that limit, put `Always keep the original trace.` in `AGENTS.md` and
+`Never keep the original trace.` in `CLAUDE.md`. The same scan reports O1.
+Change only `keep` to `retain` in `CLAUDE.md`. Both files now show `PASS`
+even though the instructions still conflict. Check which actions each file
+requires or forbids before relying on the result.
+
 ## Compare reports without pasting source
 
 To ask someone about a conflict without quoting your instructions, run
