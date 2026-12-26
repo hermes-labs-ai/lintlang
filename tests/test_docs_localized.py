@@ -11,8 +11,6 @@ from pathlib import Path
 
 import pytest
 
-import lintlang
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CANONICAL = REPO_ROOT / "README.md"
 GUIDE = REPO_ROOT / "docs" / "guide.md"
@@ -52,10 +50,10 @@ def test_quickstart_code_blocks_are_verbatim_from_canonical_docs(quickstart: Pat
         assert block in canonical, f"command block not in README.md or docs/guide.md:\n{block}"
 
 
-def test_quickstart_version_literals_match_package_version(quickstart: Path) -> None:
+def test_quickstart_version_literals_match_package_version(quickstart: Path, stable_version) -> None:
     text = _text(quickstart)
-    literals = set(re.findall(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.])", text))
-    assert literals <= {lintlang.__version__}, literals
+    literals = set(re.findall(r"(?<![\w.])\d+\.\d+\.\d+(?:rc\d+)?(?![\w.])", text))
+    assert literals <= {stable_version}, literals
 
 
 def test_quickstart_links_to_canonical_english_readme(quickstart: Path) -> None:

@@ -13,8 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from lintlang import __version__
-
 ROOT = Path(__file__).parents[1]
 HANDLER = ROOT / "hooks/lintlang_after_tool.py"
 SCANNER_COMMAND = "uv run --quiet --no-project --with PyYAML==6.0.3 -- python"
@@ -50,14 +48,14 @@ def _run_hook(path: Path, *, tool_name: str = "replace", error: str | None = Non
     return json.loads(completed.stdout)
 
 
-def test_root_extension_declares_stable_bounded_hook_contract() -> None:
+def test_root_extension_declares_stable_bounded_hook_contract(stable_version) -> None:
     manifest = json.loads((ROOT / "gemini-extension.json").read_text(encoding="utf-8"))
     config = json.loads((ROOT / "hooks/hooks.json").read_text(encoding="utf-8"))
     definition = config["hooks"]["AfterTool"][0]
     hook = definition["hooks"][0]
 
     assert manifest["name"] == "lintlang"
-    assert manifest["version"] == __version__
+    assert manifest["version"] == stable_version
     assert definition["matcher"] == "^(write_file|replace)$"
     assert hook["timeout"] == 30_000
     assert "${extensionPath}" in hook["command"]

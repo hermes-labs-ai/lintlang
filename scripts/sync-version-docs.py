@@ -75,6 +75,17 @@ JSON_VERSION_FILES = {
 }
 
 
+# Only these surfaces describe the Python distribution itself. Host plugins,
+# skills and default install examples follow the last stable release.
+PACKAGE_FILES = {
+    Path("pyproject.toml"),
+    Path("src/lintlang/__init__.py"),
+    Path("CITATION.cff"),
+    Path(".zenodo.json"),
+    Path("codemeta.json"),
+}
+
+
 def product_docs(root: Path) -> list[Path]:
     candidates = [root / "llms.txt", root / "llms-full.txt"]
     candidates.extend(sorted((root / "docs").rglob("*.md")))
@@ -89,7 +100,12 @@ def synchronized(text: str, version: str) -> str:
 
 def synchronized_release_surface(path: Path, text: str, version: str) -> str:
     """Update a known current-version surface while preserving held pins."""
-    if path in {GITLAB_COMPONENT, GITLAB_EXAMPLE} and STABLE_RELEASE.fullmatch(version) is None:
+    if re.fullmatch(r"docs/rc[0-9]+\.md", path.as_posix()):
+        return text  # Historical migration and rollback instructions.
+    if not STABLE_RELEASE.fullmatch(version) and path not in PACKAGE_FILES:
+        if path == Path(f".github/releases/v{version}.md"):
+            # Do not rewrite commands for comparing or rolling back to stable.
+            return re.sub(rf"\A(# LintLang v){VERSION}", rf"\g<1>{version}", text)
         return text
     if path in {Path("README.md"), Path("docs/guide.md")}:
         # The npm Pi package and prior initializer pins have their own lifecycle.
@@ -183,15 +199,12 @@ def _sync_current(path: Path, text: str, version: str) -> str:
 
 
 def release_surfaces(root: Path, version: str) -> list[Path]:
-    relative_paths = CURRENT_PIN_FILES | JSON_VERSION_FILES | {
+    relative_paths = CURRENT_PIN_FILES | JSON_VERSION_FILES | PACKAGE_FILES | {
         GITLAB_COMPONENT,
         GITLAB_EXAMPLE,
         Path(f".github/releases/v{version}.md"),
-        Path("CITATION.cff"),
         Path("README.md"),
         Path("docs/guide.md"),
-        Path("pyproject.toml"),
-        Path("src/lintlang/__init__.py"),
     }
     paths = set(product_docs(root))
     paths.update(root / path for path in relative_paths if (root / path).is_file())
@@ -210,13 +223,28 @@ def main(argv: list[str] | None = None) -> int:
 
     changed: list[Path] = []
     root = args.root.resolve()
+    # While staging an RC, validate stable defaults independently. Never
+    # "repair" the public install channel as a side effect of RC preparation.
+    stable = None
+    changelog = root / "CHANGELOG.md"
+    if args.check and not STABLE_RELEASE.fullmatch(args.version) and changelog.is_file():
+        release = re.search(
+            r"(?m)^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - \d{4}-\d{2}-\d{2}$",
+            changelog.read_text(encoding="utf-8"),
+        )
+        if not release:
+            parser.error("Cannot verify stable pins without a dated stable changelog entry")
+        stable = release[1]
     for path in release_surfaces(root, args.version):
         before = path.read_text(encoding="utf-8")
         relative = path.relative_to(root)
+        version = args.version
+        if stable and relative not in PACKAGE_FILES and relative.parent != Path(".github/releases"):
+            version = stable
         source = before
-        if relative in SKILL_COPIES and (root / PORTABLE_SKILL).is_file():
+        if STABLE_RELEASE.fullmatch(version) and relative in SKILL_COPIES and (root / PORTABLE_SKILL).is_file():
             source = (root / PORTABLE_SKILL).read_text(encoding="utf-8")
-        after = synchronized_release_surface(relative, source, args.version)
+        after = synchronized_release_surface(relative, source, version)
         if after == before:
             continue
         changed.append(path)

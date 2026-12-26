@@ -2,6 +2,8 @@
 
 > LintLang is a local static linter from Hermes Labs for AI agent instructions, tool descriptions and system prompts.
 
+**Testing 1.0?** [Try `1.0.0rc1` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/rc1.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
+
 Start with the [README](https://github.com/hermes-labs-ai/lintlang#readme). The [guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md) has worked checks, every install route and the evidence behind each claim.
 
 Use this repo when you need to:

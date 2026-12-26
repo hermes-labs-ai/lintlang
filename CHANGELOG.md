@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.0.0rc1] - 2026-12-26
+
+[Try the release candidate](docs/rc1.md) alongside stable 0.10.0. Review the
+[1.x compatibility commitments](docs/compatibility.md#stability-in-1x) before
+changing a blocking check.
+
+### Added
+
+- Check repeated directives (O2), competing priority claims (O3) and required
+  instructions (O4) across files. These checks are opt-in, as is O1.
+- Scan staged instructions against the full Git index with `--git-index`.
+  Use `--independent-roots` to keep comparisons within each workspace and
+  `--also-discover` to include exact filenames during discovery.
+- Share counts with `--format review`. Preview generated GitHub workflows
+  with `init --github --stdout` or detect drift with `--check`.
+- The Action supports independent workspaces, cross-file inputs and terminal
+  job summaries. Default generated workflows retain the stable Action pin.
+
+### Changed
+
+- Discovery recognizes Codex overrides. O1 compares instructions across
+  Markdown soft wraps. CI reports can identify both sides of a conflict.
+  Recheck existing thresholds and GitLab fingerprints before switching.
+- H2 distinguishes more retry triggers from limits. Skill checks reject
+  duplicate authored YAML keys and misnested selection fields.
+- `scan --fix` leaves ambiguous continuations and underlined headings intact.
+  Long-running scanners refresh tracked paths between scans.
+- SARIF reports the package version in `driver.version` and its SemVer
+  spelling in `driver.semanticVersion` (`1.0.0-rc.1` for this candidate).
+
+### Contributors
+
+Thanks to @anhnt256 for testing color suppression in multi-file summaries
+(#380) and @Weverton-Correia for the Brazilian Portuguese quickstart (#451).
+The integration history also includes @zhuzihao127-pixel’s H5 work
+(#263, #272) and @SamDevlab’s stdin validation (#259).
+
 ## [0.10.0] - 2026-12-13
 
 ### Added

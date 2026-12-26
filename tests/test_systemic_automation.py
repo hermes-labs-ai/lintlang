@@ -173,6 +173,40 @@ def test_repository_docs_are_already_version_synced():
     assert result.returncode == 0, result.stdout
 
 
+def test_rc_sync_isolated_from_stable_install_and_rollback_commands(tmp_path):
+    sync = load_sync_script()
+    rc = "1.0.0rc1"
+    package = Path("pyproject.toml")
+    notes = Path(f".github/releases/v{rc}.md")
+    trial = Path("docs/rc1.md")
+    install = "python -m pip install lintlang==0.10.0\n"
+    surfaces = {
+        package: '[project]\nname = "lintlang"\nversion = "0.10.0"\n',
+        notes: "# LintLang v0.10.0 — Test\n" + install,
+        trial: f"python -m pip install lintlang=={rc}\n" + install,
+        Path("docs/guide.md"): "gh skill install hermes-labs-ai/lintlang lintlang --pin v0.10.0\n",
+        Path("gemini-extension.json"): '{\n  "version": "0.10.0"\n}\n',
+        sync.PORTABLE_SKILL: install,
+        **dict.fromkeys(sync.SKILL_COPIES, install),
+    }
+    for name, text in surfaces.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True, parents=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    args = ["--version", rc, "--root", str(tmp_path)]
+    assert sync.main(args) == sync.main([*args, "--check"]) == 0
+    for name, text in surfaces.items():
+        expected = text.replace("0.10.0", rc, 1) if name in (package, notes) else text
+        assert (tmp_path / name).read_text(encoding="utf-8") == expected
+    assert sync.synchronized_release_surface(trial, surfaces[trial], "1.0.0") == surfaces[trial]
+    (tmp_path / "CHANGELOG.md").write_text("## [0.10.0] - 2026-12-13\n", encoding="utf-8")
+    assert sync.main([*args, "--check"]) == 0
+    plugin = tmp_path / "gemini-extension.json"
+    plugin.write_text(plugin.read_text().replace("0.10.0", rc), encoding="utf-8")
+    assert sync.main([*args, "--check"]) == 1
+    assert sync.main(args) == 0
+    assert rc in plugin.read_text()
+
+
 def test_version_sync_does_not_rewrite_unrelated_historical_pins():
     sync = load_sync_script()
     text = (
@@ -218,7 +252,7 @@ def test_version_sync_updates_known_current_surfaces_and_preserves_held_pins():
     )
 
 
-def test_managed_files_state_the_current_version_in_prose_pins():
+def test_managed_files_state_the_current_version_in_prose_pins(stable_version):
     """Prose next to a pin must name the same version as the pin.
 
     At the 0.8.4 bump the sync updated the machine-readable pins but left
@@ -229,7 +263,7 @@ def test_managed_files_state_the_current_version_in_prose_pins():
     prose shape drifts.
     """
     sync = load_sync_script()
-    current = project_version()
+    current = stable_version
     shapes = (
         re.compile(r"==(\d+\.\d+\.\d+)"),
         re.compile(r"(\d+\.\d+\.\d+)\s+or newer"),

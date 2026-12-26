@@ -4,6 +4,14 @@ Focused fixes, reproducible false positives, disputed findings, and documentatio
 improvements are welcome. Read [AGENTS.md](AGENTS.md) for repository instructions
 and [INTENT.md](INTENT.md) before changing product scope.
 
+## Start with a reproduction
+
+You can [test RC1 in a disposable folder](docs/rc1.md) and share a result
+without a checkout or pull request. If a report already covers the same
+behavior, add your environment and reproduction there. For a code change,
+first reproduce the problem against the installed version or the target
+branch, then run the smallest relevant test while you iterate.
+
 ## Development setup
 
 Use Python 3.10 or later. Fork the canonical
@@ -54,7 +62,7 @@ pre-commit integration change, also exercise the hook used by CI:
 pre-commit try-repo . lintlang --files AGENTS.md --verbose
 ```
 
-CI tests Python 3.10 through 3.13 and checks the first-party Action on clean and
+CI tests Python 3.10 through 3.14 and checks the first-party Action on clean and
 deliberately failing inputs. Optional local coverage is available with
 `pytest --cov=lintlang --cov-report=term-missing`. Record any environmental or
 pre-existing failure rather than suppressing it.
@@ -113,6 +121,27 @@ A documentation-only change should not alter scanner behavior. When verification
 reveals an existing implementation bug, report it separately rather than silently
 expanding the patch. Do not bump versions or publish a release as incidental
 cleanup.
+
+## Protect public behavior
+
+Check the [1.x commitments](docs/compatibility.md#stability-in-1x) before
+changing an interface. Exercise the caller's path with an example that
+fails before the fix and passes afterward. For a CLI change compare exit
+status, stdout and stderr separately. Start with
+`python -m pytest -q tests/test_public_compatibility.py` for report changes.
+When a format evolves, keep an example from an older release so the new
+reader cannot silently redefine its own expected input.
+
+Prefer one small example per distinct failure mode. Extend an existing
+case when the same check applies to another input. Before removing a
+regression test, show where the surviving check catches the same defect.
+Keep credit for the original report or contribution in the change record.
+For a deprecation, identify the replacement, give a migration example and
+name the earliest removal release in the changelog.
+
+For scanner performance work, [reproduce the benchmark](docs/benchmarks.md)
+on both revisions and compare the result digests before the timings.
+Measure CLI startup or discovery separately if your change affects them.
 
 ## Detector and extraction changes
 
