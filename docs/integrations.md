@@ -9,6 +9,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 
 | Integration/workflow | Trigger | Prerequisite | Advisory or blocking | Setup and limits |
 | --- | --- | --- | --- | --- |
+| skills.sh | Compare instructions or audit a file on request | Node.js 22.20+, npm and a LintLang runner | Advisory by default | [Choose a LintLang skill](#choose-a-lintlang-skill) |
 | Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
 | npm skills | After updating an npm dependency and running `skills sync` | macOS or Linux, Node.js 22.20+, npm, and uv | Stale copies or links fail before scanning. Findings are advisory by default. | [Check a synced npm skill](../examples/npm-synced-skills/README.md) |
 | Rulesync | Before generating host skills or when shared skills change | Rulesync and a LintLang runner | Advisory by default; opt-in finding threshold | [Shared skill check](../examples/rulesync/README.md) |
@@ -69,6 +70,37 @@ The scanner makes no model or network calls during a scan, but installation can
 download dependencies and host applications retain their own provider/network
 behavior. Diagnostics returned to a host are not a promise that source-derived
 text never leaves that host.
+
+## Choose a LintLang skill
+
+Two files can pass separately and still give opposite instructions. A single
+file can leave a tool without a description. Choose the check you need, run
+its command in your project, then start a fresh Codex session.
+
+**Compare instructions with `lintlang`**
+
+```sh
+DISABLE_TELEMETRY=1 npx skills@1.12.2 add hermes-labs-ai/lintlang --skill lintlang --agent codex
+```
+
+Ask “Use $lintlang to check AGENTS.md and CLAUDE.md for conflicts.”
+Look for `O1` and both line numbers when “Always run tests” clashes with
+“Never run tests.” The check can miss paraphrases.
+[Try the two example files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads).
+
+**Check a named file with `lintlang-audit`**
+
+```sh
+DISABLE_TELEMETRY=1 npx skills@1.12.2 add hermes-labs-ai/lintlang --skill lintlang-audit --agent codex
+```
+
+Ask “Use $lintlang-audit to check tools.yaml.” Replace `tools.yaml` with
+your filename. An empty tool description triggers `H1.1` and a `FAIL` verdict.
+[Try a sample and fix the description](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#replay-the-tool-description-sample).
+
+Both commands install project skills with the skills CLI's telemetry disabled.
+For the scans, use Python 3.10+ with LintLang 0.10.0 on your PATH or `uvx` to
+fetch it. Scans run locally. Your agent's own data settings still apply.
 
 ## Skill authoring
 
