@@ -45,19 +45,30 @@ Exit `1` lists the files that preparation would change; it is expected for a new
 version. The command does not write. To prepare those mechanical changes, remove
 `--check`, review the diff, then run the check again.
 
+For a candidate, use canonical `X.Y.ZrcN` (positive N). Sync only the Python
+package, citation metadata and the candidate title. The RC check also reports
+drift from the last dated stable release in the changelog. Correct such drift
+separately by hand. RC write mode deliberately leaves stable defaults alone.
+Keep default hosts, skills,
+stable examples and websites on stable. Review trial commands and rollback pins
+by hand. Confirm prerelease status and unchanged GitHub Latest and default pip
+resolution during verification. Keep the numbered RC guides historical.
+
 Create and review `.github/releases/v${VERSION}.md` for the requested release.
 Derive its claims and contributor credits from the merged release diff and merged
 pull requests. Credit external contributors by handle and contribution; do not
 guess authorship. Keep historical and explicitly held pins unchanged.
 
 After preparation, verify the existing contracts rather than inventing another
-publisher:
+publisher. Start with an empty build output directory. The verification step
+requires exactly one matching wheel and one matching source archive.
 
 ```bash
 python scripts/verify_release_tag.py --tag "v$VERSION"
 python -m pytest -q tests/test_version_consistency.py tests/test_publish_workflow.py tests/test_systemic_automation.py
 ruff check src/ tests/
 python -m build
+python scripts/verify_release_tag.py --tag "v$VERSION" --dist dist
 python -m twine check --strict dist/*
 ```
 

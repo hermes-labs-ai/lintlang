@@ -14,8 +14,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from lintlang import __version__
-
 ROOT = Path(__file__).parents[1]
 PLUGIN_ROOT = ROOT / "integrations/claude-code"
 HANDLER = PLUGIN_ROOT / "hooks-handlers/post-tool-use.py"
@@ -115,7 +113,7 @@ def test_marketplace_entry_does_not_restate_a_drifting_plugin_version() -> None:
     assert "version" not in entry
 
 
-def test_agent_plugins_root_manifest_is_present_and_conformant() -> None:
+def test_agent_plugins_root_manifest_is_present_and_conformant(stable_version) -> None:
     """awesome-copilot intake (#3302) requires a plugin.json at the plugin root.
 
     It must mirror the Claude-specific manifest under `.claude-plugin/` for
@@ -133,7 +131,7 @@ def test_agent_plugins_root_manifest_is_present_and_conformant() -> None:
     assert root_manifest["name"] == "lintlang" == claude_manifest["name"]
     # The manifest version must track the current release — a hard-coded version
     # here is exactly the staleness that shipped 0.2.0 manifests for 0.8.1.
-    assert root_manifest["version"] == __version__ == claude_manifest["version"]
+    assert root_manifest["version"] == stable_version == claude_manifest["version"]
 
     # Author-identifying fields must not diverge from the Claude manifest.
     assert set(root_manifest.get("author", {})) <= {"name", "email", "url"}
@@ -160,7 +158,7 @@ def test_on_demand_skill_is_discoverable_at_the_plugin_root() -> None:
     assert body.strip()
 
 
-def test_on_demand_skill_pins_the_released_cli_this_repository_publishes() -> None:
+def test_on_demand_skill_pins_the_released_cli_this_repository_publishes(stable_version) -> None:
     """A stale pin sends users to a release whose codes no longer match.
 
     Every version the skill names must be the one this repository ships, so a
@@ -169,8 +167,8 @@ def test_on_demand_skill_pins_the_released_cli_this_repository_publishes() -> No
     _, body = _skill()
 
     named = set(re.findall(r"lintlang[= ]=?(\d+\.\d+\.\d+)", body))
-    assert named == {__version__}
-    assert f"uvx --from lintlang=={__version__}" in body
+    assert named == {stable_version}
+    assert f"uvx --from lintlang=={stable_version}" in body
 
 
 def test_on_demand_skill_runs_from_a_clean_install_with_no_checkout() -> None:
@@ -404,6 +402,15 @@ def test_slow_version_probe_is_not_reported_as_a_missing_install(tmp_path, monke
     assert "did not answer `--version` within 0.2 seconds" in message
     assert "is not available" not in message
     assert "Install it with" not in message
+
+
+def test_release_candidate_precedes_the_corresponding_stable_hook_floor(monkeypatch):
+    handler = _handler_module()
+    monkeypatch.setattr(handler, "_MINIMUM_VERSION", (1, 0, 0))
+    for version, expected in (("1.0.0rc1", False), ("1.0.0", True), ("1.1.0rc12", True), ("1.1.0rc0", False)):
+        result = subprocess.CompletedProcess([], 0, f"lintlang {version}\n")
+        monkeypatch.setattr(subprocess, "run", lambda *args, result=result, **kwargs: result)
+        assert handler._probe(["lintlang"])[0] is expected
 
 
 def test_other_installed_version_is_named_in_the_hook_message(tmp_path, monkeypatch) -> None:

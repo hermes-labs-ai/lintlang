@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       # The consumer check and its hook configuration come from the base commit
@@ -73,8 +73,31 @@ jobs:
         if: matrix.python-version == '3.12'
         run: pre-commit try-repo . lintlang --files AGENTS.md --verbose
 
-      - name: Self-scan samples
-        run: lintlang scan samples/clean_config.yaml --format json
+      - name: Verify verdicts and exit statuses on bundled samples
+        run: bash evals/sample-detection-rate.sh
+
+      - name: Exercise both package formats in clean environments
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m venv "$RUNNER_TEMP/build-tools"
+          builder="$RUNNER_TEMP/build-tools/bin/python"
+          "$builder" -m pip install --require-hashes --only-binary=:all: -r .github/release-tools.txt
+          "$builder" -m build --no-isolation
+          "$builder" -m twine check --strict dist/*
+          version="$(python -c 'import lintlang; print(lintlang.__version__)')"
+          "$builder" scripts/verify_release_tag.py --tag "v$version" --dist dist
+          for artifact in dist/*.whl dist/*.tar.gz; do
+            envdir="$(mktemp -d "$RUNNER_TEMP/consumer.XXXXXXXX")"
+            python -m venv "$envdir"
+            "$envdir/bin/python" -m pip install --no-cache-dir "$artifact"
+            "$envdir/bin/python" -m pip check
+            (
+              cd "$envdir"
+              test "$(bin/lintlang --version)" = "lintlang $version"
+              test "$(bin/python -I -m lintlang --version)" = "lintlang $version"
+              PATH="$envdir/bin:$PATH" bash "$GITHUB_WORKSPACE/evals/sample-detection-rate.sh"
+            )
+          done
 
       # Run after the repository suite so the external fixtures cannot
       # become test modules or participate in the repository's own scan.
@@ -175,7 +198,9 @@ jobs:
           assert report["version"] == "2.1.0"
           scan = report["runs"][0]
           project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
-          assert scan["tool"]["driver"]["semanticVersion"] == project["version"]
+          driver = scan["tool"]["driver"]
+          assert driver["version"] == project["version"]
+          assert driver["semanticVersion"] == project["version"].replace("rc", "-rc.")
           assert {"H1.1", "H2"} == {result["ruleId"] for result in scan["results"]}
           PY
 
