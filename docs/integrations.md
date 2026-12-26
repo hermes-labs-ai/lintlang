@@ -70,6 +70,18 @@ download dependencies and host applications retain their own provider/network
 behavior. Diagnostics returned to a host are not a promise that source-derived
 text never leaves that host.
 
+## Integration source repositories
+
+The [main LintLang repository](https://github.com/hermes-labs-ai/lintlang)
+contains the CLI, the GitHub Action and the integrations in this checkout.
+The following CI integrations have separate release histories.
+
+| Source | What it provides |
+| --- | --- |
+| [Dagger modules](https://github.com/hermes-labs-ai/lintlang-dagger) | The beta root module and stable Python module expose `scan` and `gate` in a container. |
+| [Buildkite plugin](https://github.com/hermes-labs-ai/lintlang-buildkite-plugin) | A dedicated pipeline step installs the scanner and returns its exit status. |
+| [GitLab component](https://github.com/hermes-labs-ai/lintlang-gitlab-component) | The source and tests for the Code Quality component published from [lintlang-ci on GitLab](https://gitlab.com/rbosch1/lintlang-ci). See the [GitLab guide](gitlab.md) for scanner pins. |
+
 ## Skill authoring
 
 Validate the skill folder first, then optionally scan its instructions. In a
