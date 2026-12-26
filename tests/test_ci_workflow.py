@@ -110,6 +110,7 @@ def _run_gate_step(tmp_path, native_status=0):
             argv = json.dumps([sys.executable, "native.py"])
             policy = f'[[full]]\nname = "{name}"\nargv = {argv}\ntimeout_seconds = 20.0\n'
             (root / GATE_POLICY).write_text(policy, encoding="utf-8")
+    (proposed / "src/lintlang").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(REPO_ROOT / GATE_RUNNER, base / GATE_RUNNER)
     (proposed / GATE_RUNNER).write_text("print('proposed runner')\n", encoding="utf-8")
     (proposed / "native.py").write_text(
@@ -300,3 +301,43 @@ def test_precision_input_is_pinned_and_read_only_after_repository_tests():
     assert "3.12" in CI_WORKFLOW["jobs"]["test"]["strategy"]["matrix"]["python-version"]
     assert check["env"] == {CORPUS_ENV: checkout["with"]["path"]}
     assert check["run"] == "python -m pytest -q tests/test_differentia_corpus.py"
+
+
+@needs_gate_files
+@needs_gate_runtime
+@pytest.mark.parametrize("peer", ["sibling", ".hidden", "link", "package-link", "src-link"])
+def test_gate_requires_the_declared_source_layout(tmp_path, peer):
+    src = tmp_path / "proposed/src"
+    package = src / "lintlang"
+    if peer == "src-link":
+        src.parent.mkdir()
+        src.symlink_to(tmp_path / "other", target_is_directory=True)
+        (tmp_path / "other").mkdir()
+    elif peer == "package-link":
+        src.mkdir(parents=True)
+        (tmp_path / "other").mkdir()
+        package.symlink_to(tmp_path / "other", target_is_directory=True)
+    elif peer == "link":
+        src.mkdir(parents=True)
+        (src / peer).symlink_to(tmp_path / "missing")
+    else:
+        src.mkdir(parents=True)
+        (src / peer).touch()
+    result = _run_gate_step(tmp_path)
+    assert result.returncode == 1
+    assert "expected only the lintlang package" in result.stderr
+    assert "native test" not in result.stdout
+
+
+@needs_gate_files
+@needs_gate_runtime
+def test_gate_native_python_uses_installed_pytest(tmp_path):
+    policy = tmp_path / "gate-base" / GATE_POLICY
+    policy.parent.mkdir(parents=True)
+    argv = [sys.executable, "-c", "import sys; sys.path.insert(0, 'src'); import pytest; "
+            "print(sys.flags.safe_path, pytest.__file__)"]
+    policy.write_text(f'[[full]]\nname = "origin"\nargv = {json.dumps(argv)}\n', encoding="utf-8")
+    result = _run_gate_step(tmp_path)
+    assert result.returncode == 0, result.stderr
+    (check,) = json.loads(result.stdout)["checks"]
+    assert check["stdout"].strip() == f"True {pytest.__file__}"

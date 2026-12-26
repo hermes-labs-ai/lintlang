@@ -56,4 +56,16 @@ jobs:
             exit 1
           fi
           cp ../gate-base/.hermes/gate.toml .hermes/gate.toml
-          PYTHONPATH="$PWD/src" python3 -I -S ../gate-base/.hermes/hermes_gate_runner.py full
+          # Tests spawn python -m lintlang. Expose only that package to child
+          # interpreters, including the base policy's explicit src import path.
+          python3 -I -S - <<'PYTHON'
+          import os
+          from pathlib import Path
+
+          src = Path.cwd() / "src"
+          package = src / "lintlang"
+          if (os.pathsep in str(src) or src.is_symlink() or package.is_symlink()
+                  or not package.is_dir() or list(src.iterdir()) != [package]):
+              raise SystemExit("::error::Gate expected only the lintlang package under src.")
+          PYTHON
+          PYTHONSAFEPATH=1 PYTHONPATH="$PWD/src" python3 -I -S ../gate-base/.hermes/hermes_gate_runner.py full

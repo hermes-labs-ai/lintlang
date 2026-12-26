@@ -82,11 +82,18 @@ python .hermes/hermes_gate_runner.py full
 python -I -S examples/pre-commit-index/check.py
 ```
 
-A passing check doesn't replace review. The pull request still supplies the
-workflow files, the tests and the pytest and Ruff settings in `pyproject.toml`.
-Its tests run on the same machine as the Gate. Before merging, or approving a
-workflow run from a new contributor, review changes to `.github/workflows/`,
-`.hermes/`, `examples/pre-commit-index/`, `tests/` and `pyproject.toml`.
+The consumer step installs pre-commit in a dedicated environment using the
+range in `ci.yml`. The range matches the current development requirement and
+allows new releases within that range. The base Gate's full checks run Ruff
+and pytest. Tests that spawn Python need the proposed `lintlang` package.
+The job requires `src` to contain only that package directory, with neither
+directory symlinked. Review this constraint before adding a second package.
+
+The proposed code and tests still execute on the same machine as the Gate.
+Before merging or approving a workflow run from a new contributor, review
+changes to workflows, `.hermes/`, `examples/pre-commit-index/`,
+`src/`, tests and configuration, including `conftest.py`, `pytest.ini`,
+`ruff.toml`, `.ruff.toml` and `pyproject.toml`.
 
 ## Pull request expectations
 
