@@ -525,6 +525,49 @@ _SKILL_TRIGGER = re.compile(
 )
 
 
+# Restrict the object of "use" so "Never use external services when ..."
+# still counts as a situation in which to select the skill.
+_SKILL_EXCLUSION = re.compile(
+    r"(?:do\s+not|don['’]t|never)\s+use\s+"
+    r"(?:(?:it|this(?:\s+(?:skill|agent|rule|command))?)\s+)?"
+    r"(?:when(?:ever)?|if|for|before|after|on|to)\b",
+    re.IGNORECASE,
+)
+# A comma, conjunction or literal line break could start a selection cue.
+# YAML already joins folded lines. Keep Node.js and CI/CD together.
+_SKILL_CLAUSE_BREAK = re.compile(
+    r"""[.!?]['"’”]?\s+|[\r\n,:;()|。！？：；，（）—–]+|\s[^\w\s]+\s|\b(?:and|or|but)\b""",
+    re.IGNORECASE,
+)
+# Look for a second condition or an exception inside a single clause. A
+# second verb alone can belong to the exclusion ("requests to use ...").
+_SKILL_ALTERNATIVE = re.compile(
+    r"\b(?:when(?:ever)?|if|before|after|until|once|provided|"
+    r"instead|except|unless|otherwise|only|other\s+than|(?:apart|aside)\s+from|besides|save\s+for|"
+    # A qualified catch-all can define the allowed scope in many ways.
+    r"(?:any|every)(?:thing|where|one|body)\s+\w+)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_skill_trigger(description: str) -> bool:
+    if not _SKILL_TRIGGER.search(description):
+        return False
+    if not _SKILL_EXCLUSION.match(description):
+        return True
+    # "Never use when the user requests ..." contains several trigger words
+    # but no reason to select the skill. Only discount clear exclusions. A
+    # separate clause may supply a cue outside our English vocabulary.
+    for clause in _SKILL_CLAUSE_BREAK.split(description):
+        clause = clause.strip()
+        if not clause:
+            continue
+        exclusion = _SKILL_EXCLUSION.match(clause)
+        if not exclusion or _SKILL_ALTERNATIVE.search(clause, exclusion.end()):
+            return True
+    return False
+
+
 def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
     """H1 for a skill / sub-agent: its front matter is its tool description.
 
@@ -616,7 +659,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 ),
                 evidence=description,
             )
-        elif not config.manual_skill_invocation and not _SKILL_TRIGGER.search(description):
+        elif not config.manual_skill_invocation and not _has_skill_trigger(description):
             add(
                 # MEDIUM only for a short description, where a missing trigger
                 # is unmistakable; a long one may state its trigger in words
