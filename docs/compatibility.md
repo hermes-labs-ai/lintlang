@@ -4,6 +4,46 @@ Use the exit status **and** the machine report. In an advisory scan a finding
 can have verdict `FAIL` while the process exits 0. An empty Code Quality array
 can accompany an input error and exit 1.
 
+## Stability in 1.x
+
+[Try RC1 alongside 0.10.0](rc1.md) before changing a blocking gate.
+The following commitments start with stable 1.0.0. Release candidates are
+for testing these contracts and may change before the stable release.
+
+| Interface | What stays compatible across 1.x |
+| --- | --- |
+| CLI | Both `lintlang` and `python -m lintlang`, documented commands, full option names and documented argument forms, default advisory scan behavior and documented exit semantics. |
+| Python | Exports in [lintlang](../src/lintlang/__init__.py), [lintlang.preflight](../src/lintlang/preflight/__init__.py) and [lintlang.instructions](../src/lintlang/instructions.py) listed in their `__all__`. Existing public calls, including keyword arguments, documented result attributes and enum values keep working. |
+| Scan reports | The [JSON array and fields](#repository-scans), their types and meanings, verdicts, severity names, one-based source lines and the [SARIF and GitLab mappings](#report-formats-and-upgrades). A rule code never acquires an unrelated meaning. |
+| Baselines | Valid `lintlang/baseline-v1` inventories stay readable. Acknowledgements remain limited to matching identities and occurrence counts. Errors and HERM scores are never suppressed. |
+| Preflight | The [v1 result contract](../src/lintlang/preflight/schema/preflight-result.v1.schema.json), statuses, exit codes, default redaction, zero-based half-open code-point spans and notice-only treatment of heuristic findings. |
+| Coverage | The `coverage` JSON object reports a static estimate. Both `PASS` and `REVIEW` exit 0. Input errors exit 1. Parser errors and incompatible options exit 2. |
+
+**How releases evolve.** Patch releases fix defects. Minor releases can add
+commands, optional parameters, rules and report fields where the schema
+allows them. We document each deprecation, the replacement and the planned
+removal in the [changelog](../CHANGELOG.md).
+We keep the old interface through at least one subsequent minor release and
+remove it only in a new major version. We document migration steps before
+changing a default wire format or dropping a supported Python version.
+[Security support](../SECURITY.md) applies to the latest stable release.
+
+**Python support.** RC1 requires Python 3.10 or later. The
+[CI matrix](../.github/workflows/ci.yml) covers Python 3.10 through 3.14 on
+Linux. Use a supported interpreter and check the package's `Requires-Python`
+metadata before upgrading. The [Windows test](https://github.com/hermes-labs-ai/lintlang/issues/488)
+is still pending.
+
+**What can move.** A fix can change which files are inspected, which rules
+fire and whether a gate fails. Review the release notes for detector changes.
+Expect repeatable verdicts and findings for the same version, options,
+environment and input snapshot, including the Git index and referenced
+files. Timing, terminal layout, Markdown wording, JSON key order, HERM
+scores across versions and private implementation modules are outside the
+contract. Preview features and separately distributed adapters have their
+own support boundaries. Check the [integration guide](integrations.md)
+before changing a runner.
+
 ## Repository scans
 
 Run from the project root and capture stdout and stderr separately.
@@ -201,11 +241,14 @@ that pattern. Read both instructions locally to decide whether they agree.
 and `UNAVAILABLE` exits 3. Treat unavailable required analysis separately from
 approval. Findings use `rule_id` and code-point spans. The default output
 redacts prompt text. Opting into snippets changes that privacy boundary.
+Validate against the schema packaged with the installed scanner. Its
+`engine_version` and `rule_bundle_version` are separate from the package
+version. Recompute a correction with the current engine before applying it.
 
 ## Before changing a runner
 
 Test the installed runner against the integration's required fields and
-failure paths. Accept additional report fields. Stop on unknown statuses,
+failure paths. Accept additional scan JSON fields. Stop on unknown statuses,
 missing required fields or invalid JSON. Detector coverage, individual
 findings, line locations and wording can change between releases. Compare
 reports with identical inputs, roots, filters and baselines before switching

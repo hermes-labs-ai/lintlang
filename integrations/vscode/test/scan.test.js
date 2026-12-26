@@ -41,6 +41,13 @@ test("only protocol 1 or known legacy versions with matching SARIF are accepted"
   assert.deepEqual(parseScan(0, sarif("0.9.2"), "LL_EDITOR_RUNNER_VERSION=0.9.2"), {
     kind: "runner-version",
   });
+  const rc = "LL_EDITOR_PROTOCOL=1\nLL_EDITOR_RUNNER_VERSION=1.0.0rc1";
+  const report = JSON.parse(sarif("1.0.0-rc.1"));
+  assert.deepEqual(parseScan(0, JSON.stringify(report), rc), { kind: "runner-error" });
+  report.runs[0].tool.driver.version = "1.0.0rc1";
+  assert.deepEqual(parseScan(0, JSON.stringify(report), rc), { kind: "findings", findings: [] });
+  report.runs[0].tool.driver.semanticVersion = "1.0.0";
+  assert.deepEqual(parseScan(0, JSON.stringify(report), rc), { kind: "runner-error" });
   for (const version of ["0.9.2", "0.10.0", "1.0.0", "2.1.2"]) {
     const marker = "LL_EDITOR_RUNNER_VERSION=" + version;
     const valid = "LL_EDITOR_PROTOCOL=1\r\n" + marker;
