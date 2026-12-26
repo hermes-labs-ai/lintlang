@@ -494,4 +494,10 @@ See the [integration guide](https://github.com/hermes-labs-ai/lintlang/blob/main
 
 LintLang does not run models, observe runtime tool choices, or establish that an agent is production-safe. A clean scan means only that the selected static checks found no covered defects in the recognized content.
 
-If an agent still fails after the static checks, see [how Hermes Labs diagnoses a runtime failure](https://hermes-labs.ai/services#offer) and what to include in a written brief.
+## When the wrong tool passes
+
+In the [stockroom exercise](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-stock), both tools return 3 for an item with no reservations. Swapping their descriptions still gives a `PASS`. Try the mugs instead. With 12 on the shelf and 5 reserved, `on_hand` should return 12 and `available` should return 7.
+
+For your own tools, pick a test case where the answers differ. In a test environment, call each tool by name and compare the result with its description. If both match, check which tool the agent actually chose for the same request. The stockroom exercise calls tools by name. No model chooses between them.
+
+If the choice still blocks a release, [ask Hermes Labs about a paid diagnosis](https://hermes-labs.ai/?lead_origin=lintlang-diagnosis#written-brief). Describe one redacted example, the expected tool and the observed choice. Keep raw logs and credentials private. [See scope and price](https://hermes-labs.ai/services#offer).
