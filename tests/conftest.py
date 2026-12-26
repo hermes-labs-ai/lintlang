@@ -1,5 +1,8 @@
 """Shared test fixtures for lintlang tests."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from lintlang.patterns import AgentConfig, ToolDef
@@ -127,3 +130,9 @@ def bad_messages_config():
             {"role": "user", "content": "OK"},
         ],
     )
+
+@pytest.fixture(scope="session")
+def stable_version() -> str:
+    """Default integrations stay on the latest dated, non-prerelease version."""
+    changelog = (Path(__file__).parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    return re.findall(r"(?m)^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog)[0]

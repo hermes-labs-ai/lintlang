@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -19,7 +20,10 @@ def write(path: Path, text: str = "") -> Path:
 
 
 def h45(doc: Path) -> list[str]:
-    return [f.location for f in scan_file(doc).structural_findings if f.code == "H4.5"]
+    result = scan_file(doc)
+    assert result.input_error is None
+    assert result.skipped is None
+    return [f.location for f in result.structural_findings if f.code == "H4.5"]
 
 
 @pytest.mark.parametrize("resource", ["scripts/collect.py", "references/guide.md", "assets/schema.json"])
@@ -53,12 +57,7 @@ def nested_repo(root: Path, body: str) -> Path:
     return write(root / "pkg" / ".claude" / "CLAUDE.md", body)
 
 
-def test_path_relative_to_an_intermediate_ancestor_is_found(tmp_path):
-    doc = nested_repo(tmp_path.resolve(), "Entry point is `src/index.ts`.\n")
-    assert h45(doc) == []
-
-
-def test_path_missing_from_every_ancestor_is_still_reported(tmp_path):
+def test_only_paths_missing_from_every_ancestor_are_reported(tmp_path):
     doc = nested_repo(tmp_path.resolve(), "Entry point is `src/index.ts`.\nRouting is in `src/gone.ts`.\n")
     assert h45(doc) == ["reference:src/gone.ts"]
 
@@ -363,17 +362,6 @@ def test_illustrative_path_fetched_from_a_parameterised_repository(tmp_path):
     assert h45(doc) == []
 
 
-def test_variant_branch_two_casings_one_exists(tmp_path):
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "pull_request_template.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- Check `.github/pull_request_template.md`\n- Check `.github/PULL_REQUEST_TEMPLATE.md`\n",
-    )
-    assert h45(doc) == []
-
-
 def test_example_marker_before_a_comma(tmp_path):
     # "(e.g., `path`)": the marker's final full stop is followed by a comma,
     # which defeated the line filter's trailing word boundary.
@@ -401,265 +389,57 @@ def test_genuine_reference_still_reports_beside_class_shaped_decoys(tmp_path):
     assert h45(doc) == ["reference:src/routes.ts"]
 
 
-def test_samples_h45_context_fixture():
-    fixture = Path(__file__).parent.parent / "samples" / "h45-context"
+def test_samples_h45_context_fixture(tmp_path):
+    # Supply a repository even when running from a source archive.
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "src").mkdir()
+    fixture = shutil.copytree(Path(__file__).parents[1] / "samples/h45-context", tmp_path / "sample")
+    _git(tmp_path, "add", "sample")
+    # Beta exists only in the index, as it would in a sparse checkout.
+    (fixture / "fixtures/skills/beta").rename(tmp_path / "unrelated")
     assert h45(fixture / "AGENTS.md") == ["reference:src/ghost.ts"]
-    assert h45(fixture / "fixtures" / "skills" / "main" / "SKILL.md") == []
-
-
-# ---------------------------------------------------------------------------
-# Review narrowing (WP1-REVIEW F1-F5): each class stops at its own stated
-# definition. The references below wear a class's clothing but are genuinely
-# dangling, so they keep reporting; the class-shaped controls above keep
-# resolving.
-# ---------------------------------------------------------------------------
-
-
-def test_write_target_preposition_governing_another_object_still_reports(tmp_path):
-    # F1/P1: "to" governs "the team channel"; the path is an attachment (a
-    # read) in the next clause, not the write target.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the quarterly summary to the team channel, then attach `src/missing.ts` for reference.\n",
-    )
-    assert h45(doc) == ["reference:src/missing.ts"]
-
-
-def test_write_target_path_recorded_into_another_file_still_reports(tmp_path):
-    # F1/P2: the manifest is what gets written; the path is the input being
-    # recorded into it, so the sentence names a different destination.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Record `src/ghost.ts` in the manifest before the migration runs.\n",
-    )
-    assert h45(doc) == ["reference:src/ghost.ts"]
-
-
-def test_write_target_source_after_a_governed_destination_still_reports(tmp_path):
-    # The verb's destination is `src/summary.md`; `src/raw-data.json` is
-    # the source the summary is made from ("from the raw data in ..."),
-    # not a second write target. The last-preposition reach must not
-    # claim it through the already-governed destination.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the summary into `src/summary.md` from the raw data in `src/raw-data.json` at the end.\n",
-    )
-    assert h45(doc) == ["reference:src/raw-data.json"]
-
-
-def test_write_target_source_container_without_an_earlier_destination_still_reports(tmp_path):
-    # "from the raw data in `path`": the locative phrase makes the path
-    # the container the source lives in, not the verb's output.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the summary from the raw data in `src/raw-data.json` at the end.\n",
-    )
-    assert h45(doc) == ["reference:src/raw-data.json"]
-
-
-def test_write_target_directional_preposition_after_a_source_phrase_still_excused(tmp_path):
-    # Control: a directional preposition after a "from ..." phrase still
-    # names the destination the verb writes to.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the extract from the database into `src/extract.json` before the run.\n",
-    )
-    assert h45(doc) == []
-
-
-def test_write_target_locative_without_a_source_phrase_still_excused(tmp_path):
-    # Control: "save the output in `path`" — the locative governs the
-    # path directly when no source phrase intervenes.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the output in `src/output.md` before the run.\n",
-    )
-    assert h45(doc) == []
+    assert h45(fixture / "fixtures/skills/main/SKILL.md") == []
 
 
 @pytest.mark.parametrize(
-    "sentence",
+    ("sentence", "missing"),
     [
-        # The maintainer's round-2 probes: the second path is a
-        # coordinated second destination of the same verb.
-        "Save the report to `src/report.md` and a copy to `src/copy.md` before the run.",
-        "Save the report to `src/report.md` and the appendix to `src/appendix.md`.",
-        "Save the summary into `src/summary.md` and the details into `src/details.md`.",
-        "Save the report to `src/report.md` and the notes in `src/notes.md`.",
-        # The red team's round-2 reproductions, including asyndetic
-        # and three-destination coordination.
-        "Save the log to `src/run.log` and the report to `src/report.md`.",
-        "Save the data into `src/a.json` and the summary in `src/b.md`.",
-        "Record the events in `src/events.log` and the summary in `src/summary.md`.",
-        "Save the data into `src/a.json`, the summary in `src/b.md`.",
-        "Save the data into `src/a.json`, the summary in `src/b.md`, and the index in `src/c.md`.",
+        # Destinations can be created. Inputs and attachments must exist.
+        ("Save the quarterly summary to the team channel, then attach `src/missing.ts` for reference.", "src/missing.ts"),
+        ("Record `src/ghost.ts` in the manifest before the migration runs.", "src/ghost.ts"),
+        ("Save the summary into `src/summary.md` from the raw data in `src/raw-data.json` at the end.", "src/raw-data.json"),
+        ("Save the summary from the raw data in `src/raw-data.json` at the end.", "src/raw-data.json"),
+        ("Save the extract from the database into `src/extract.json` before the run.", None),
+        ("Save the output in `src/output.md` before the run.", None),
+        ("Save the report to `src/report.md` and a copy to `src/copy.md` before the run.", None),
+        ("Save the report to `src/report.md` and the appendix to `src/appendix.md`.", None),
+        ("Save the summary into `src/summary.md` and the details into `src/details.md`.", None),
+        ("Save the report to `src/report.md` and the notes in `src/notes.md`.", None),
+        ("Save the log to `src/run.log` and the report to `src/report.md`.", None),
+        ("Save the data into `src/a.json` and the summary in `src/b.md`.", None),
+        ("Record the events in `src/events.log` and the summary in `src/summary.md`.", None),
+        ("Save the data into `src/a.json`, the summary in `src/b.md`.", None),
+        ("Save the data into `src/a.json`, the summary in `src/b.md`, and the index in `src/c.md`.", None),
+        ("Save the file from `src/template.md` in `src/dest.md`.", "src/template.md"),
+        ("Save the summary into `src/summary.md`, from the raw data in `src/raw-data.json`.", "src/raw-data.json"),
+        ("Save the report to `src/report.md` and the extract from the archive to `src/extract.json`.", None),
+        ("Save the report to `src/report.md` and the extract from the archive into `src/extract.json`.", None),
+        ("Save the summary into `src/summary.md` from the raw data and the index to `src/index.md`.", None),
+        ("Save the summary into `src/summary.md` from the raw data, the index to `src/index.md`.", None),
+        ("Save the log to `src/run.log` (exported from the console) and the report to `src/report.md`.", None),
+        ("Save the report to `src/report.md` and the extract from `src/archive.json` to `src/extract.json`.", "src/archive.json"),
+        ("Save the report to `src/report.md` and the extract from `src/archive.json` into `src/extract.json`.", "src/archive.json"),
+        ("Save the report to `src/report.md` and the extract from `src/archive.json` in `src/extract.json`.", "src/archive.json"),
+        ("Save the log to `src/run.log` (exported from the console) and the report in `src/report.md`.", None),
+        ("Save the log to `src/run.log` and the extract from the archive (exported from the console) in `src/extract.json`.", "src/extract.json"),
+        ("Save the log to `src/run.log` and the extract from the (exported from the console) archive in `src/extract.json`.", "src/extract.json"),
     ],
 )
-def test_write_target_coordinated_destinations_still_excused(tmp_path, sentence):
-    # A creation verb governs every conjunct of a compound destination:
-    # an earlier governed object with no intervening source phrase does
-    # not spend the verb's governance.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(repo / "AGENTS.md", sentence + "\n")
-    assert h45(doc) == []
-
-
-def test_write_target_destination_after_a_saturated_source_still_excused(tmp_path):
-    # The "from ..." phrase is already closed by its own backticked
-    # object (`src/template.md`, which still reports as a dangling
-    # source); the locative after it names the verb's destination.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the file from `src/template.md` in `src/dest.md`.\n",
-    )
-    assert h45(doc) == ["reference:src/template.md"]
-
-
-def test_write_target_source_after_a_comma_still_reports(tmp_path):
-    # Control: a comma joins the source phrase to the spent
-    # destination; the source path still reports. (Reading the comma
-    # as coordination would excuse it.)
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the summary into `src/summary.md`, from the raw data in `src/raw-data.json`.\n",
-    )
-    assert h45(doc) == ["reference:src/raw-data.json"]
-
-
-@pytest.mark.parametrize(
-    "sentence",
-    [
-        # Round-3 reproductions: a "from ..." phrase belonging to the
-        # judged conjunct itself, to a completed earlier adjunct, or
-        # to a parenthetical intervenes before a coordinated
-        # destination. The judged preposition is directional, so the
-        # path is a destination of the verb, not part of the source.
-        "Save the report to `src/report.md` and the extract from the archive to `src/extract.json`.",
-        "Save the report to `src/report.md` and the extract from the archive into `src/extract.json`.",
-        "Save the summary into `src/summary.md` from the raw data and the index to `src/index.md`.",
-        "Save the summary into `src/summary.md` from the raw data, the index to `src/index.md`.",
-        "Save the log to `src/run.log` (exported from the console) and the report to `src/report.md`.",
-    ],
-)
-def test_write_target_directional_destination_after_an_intervening_source_still_excused(tmp_path, sentence):
-    # Only a locative phrase can sit inside a source phrase ("from
-    # the raw data in `path`"); a directional phrase after any
-    # "from ..." names a further destination of the verb, so an
-    # intervening source marker does not spend its governance.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(repo / "AGENTS.md", sentence + "\n")
-    assert h45(doc) == []
-
-
-@pytest.mark.parametrize(
-    "sentence",
-    [
-        # The from-phrase is closed by its own backticked object
-        # before the destination's preposition: the source still
-        # reports, the directional destination is excused.
-        "Save the report to `src/report.md` and the extract from `src/archive.json` to `src/extract.json`.",
-        "Save the report to `src/report.md` and the extract from `src/archive.json` into `src/extract.json`.",
-    ],
-)
-def test_write_target_source_closed_by_its_object_still_reports(tmp_path, sentence):
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(repo / "AGENTS.md", sentence + "\n")
-    assert h45(doc) == ["reference:src/archive.json"]
-
-
-def test_write_target_locative_destination_after_a_saturated_intervening_source_still_excused(tmp_path):
-    # Round 4: the intervening "from ..." phrase is already closed by
-    # its own backticked object (`src/archive.json`, which still
-    # reports as a dangling source) before the judged locative, so it
-    # cannot contain the judged path; the locative names the second
-    # conjunct's destination, not the source's container.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the report to `src/report.md` and the extract from `src/archive.json` in `src/extract.json`.\n",
-    )
-    assert h45(doc) == ["reference:src/archive.json"]
-
-
-def test_write_target_locative_destination_after_a_parenthetical_source_still_excused(tmp_path):
-    # Round 4: the only "from ..." sits inside a parenthetical on the
-    # first conjunct that closes before the judged locative; it
-    # claims nothing about the second conjunct, whose locative names
-    # the verb's destination.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the log to `src/run.log` (exported from the console) and the report in `src/report.md`.\n",
-    )
-    assert h45(doc) == []
-
-
-def test_write_target_locative_in_a_source_phrase_holding_a_parenthetical_aside_still_reports(tmp_path):
-    # Round 5 (G1): the parenthetical aside sits inside the governing
-    # source phrase itself ("from the archive (exported from the
-    # console)"), not on another conjunct. The aside's nested "from"
-    # is part of the governing phrase, so the phrase is still open at
-    # the judged locative and the path is the source's container: it
-    # reports, exactly as the same phrase does without the earlier
-    # governed destination. (Round 4's nearest-marker selection
-    # qualified the aside's marker instead and excused the path.)
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the log to `src/run.log` and the extract from the archive (exported from the console) in `src/extract.json`.\n",
-    )
-    assert h45(doc) == ["reference:src/extract.json"]
-
-
-def test_write_target_locative_in_a_source_phrase_opening_with_a_parenthetical_aside_still_reports(tmp_path):
-    # Round 5 (G1w): the aside precedes the governing phrase's object
-    # noun ("from the (exported from the console) archive"); the
-    # governing marker still opens the phrase that contains the
-    # judged locative, so the path reports.
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    (repo / "src").mkdir()
-    doc = write(
-        repo / "AGENTS.md",
-        "Save the log to `src/run.log` and the extract from the (exported from the console) archive in `src/extract.json`.\n",
-    )
-    assert h45(doc) == ["reference:src/extract.json"]
+def test_write_targets_exempt_destinations_only(tmp_path, sentence, missing):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    doc = write(tmp_path / "AGENTS.md", sentence + "\n")
+    assert h45(doc) == ([] if missing is None else [f"reference:{missing}"])
 
 
 def test_write_target_unrelated_shell_fence_is_not_the_files_contents(tmp_path):
@@ -750,121 +530,36 @@ def case_sensitive_tmp_path(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_variant_branch_casings_the_prose_distinguishes_still_report(case_sensitive_tmp_path):
-    # F5/P6: the document itself assigns the two casings different roles
-    # (the one to edit vs the legacy uppercase copy), so they are not
-    # interchangeable host spellings of one file.
+@pytest.mark.parametrize(
+    "second_line",
+    [
+        "- The uppercase `.github/PULL_REQUEST_TEMPLATE.md` is a legacy copy kept for GitHub compatibility.",
+        "- GitHub renders `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync; do not edit it directly.",
+        "- `.github/PULL_REQUEST_TEMPLATE.md` is a separate file owned by the docs team.",
+    ],
+)
+def test_distinct_file_roles_require_both_spellings(case_sensitive_tmp_path, second_line):
     repo = case_sensitive_tmp_path.resolve()
     (repo / ".git").mkdir()
     write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- Always edit `.github/pull_request_template.md` when a new check is added.\n"
-        "- The uppercase `.github/PULL_REQUEST_TEMPLATE.md` is a legacy copy kept for GitHub compatibility.\n",
-    )
+    first_line = "- Always edit `.github/pull_request_template.md` when a new check is added."
+    doc = write(repo / "AGENTS.md", f"{first_line}\n{second_line}\n")
     assert h45(doc) == ["reference:.github/pull_request_template.md"]
 
 
-def test_variant_branch_rendered_counterpart_still_report(case_sensitive_tmp_path):
-    # F5/V9: the distinction is functional, not lexical - the uppercase
-    # file is a rendered artifact the reader must not edit, so no casing
-    # vocabulary appears. Co-listing alone is not equivalence: with the
-    # default inverted, a mention line that predicates anything about
-    # one spelling's file defeats the variant class.
-    repo = case_sensitive_tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- Always edit `.github/pull_request_template.md` when a new check is added.\n"
-        "- GitHub renders `.github/PULL_REQUEST_TEMPLATE.md` from a separate sync; do not edit it directly.\n",
-    )
-    assert h45(doc) == ["reference:.github/pull_request_template.md"]
-
-
-def test_variant_branch_separate_file_other_owner_still_report(case_sensitive_tmp_path):
-    # F5/V10: the uppercase file is a separate file with its own owner.
-    # As in V9, nothing names a casing; the mention line predicates the
-    # file (separateness, ownership), which is a distinction, not an
-    # offer of an alternative spelling.
-    repo = case_sensitive_tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- Always edit `.github/pull_request_template.md` when a new check is added.\n"
-        "- `.github/PULL_REQUEST_TEMPLATE.md` is a separate file owned by the docs team.\n",
-    )
-    assert h45(doc) == ["reference:.github/pull_request_template.md"]
-
-
-def test_variant_branch_or_joined_spellings_stay_variants(tmp_path):
-    # Pin for the inverted default's affirmative signal: the two
-    # spellings joined by "or" on one line are offered as alternatives
-    # for the same lookup, so the missing one stays excused. (Passes on
-    # the pre-inversion build too - it pins the signal, not the fix.)
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "pull_request_template.md")
-    doc = write(
-        repo / "AGENTS.md",
+@pytest.mark.parametrize(
+    "instructions",
+    [
+        "- Check `.github/pull_request_template.md`\n- Check `.github/PULL_REQUEST_TEMPLATE.md`\n",
         "- Check `.github/pull_request_template.md` or `.github/PULL_REQUEST_TEMPLATE.md` before drafting the description.\n",
-    )
-    assert h45(doc) == []
-
-
-# ---------------------------------------------------------------------------
-# F5 round 3 (WP1-REVIEW re-check): the bare-offer grammar imposes no
-# word order - a sequencing word before the offer verb is the same
-# offer as one after it. Each test below fails on fc7c470, where the
-# sequencing word was only accepted after the verb, so the missing
-# casing reported.
-# ---------------------------------------------------------------------------
-
-
-def test_variant_branch_sequencing_word_before_the_verb_stays_variants(tmp_path):
+        "- First check `.github/pull_request_template.md`\n- Then check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+        "1. Check `.github/pull_request_template.md`\n2. Then check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+        "- Check `.github/pull_request_template.md`\n- Next, check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+        "- Also check `.github/pull_request_template.md`\n- Instead check `.github/PULL_REQUEST_TEMPLATE.md`\n",
+    ],
+)
+def test_alternative_spellings_accept_one_existing_file(tmp_path, instructions):
     repo = tmp_path.resolve()
     (repo / ".git").mkdir()
     write(repo / ".github" / "pull_request_template.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- First check `.github/pull_request_template.md`\n"
-        "- Then check `.github/PULL_REQUEST_TEMPLATE.md`\n",
-    )
-    assert h45(doc) == []
-
-
-def test_variant_branch_numbered_sequencing_before_the_verb_stays_variants(tmp_path):
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "pull_request_template.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "1. Check `.github/pull_request_template.md`\n"
-        "2. Then check `.github/PULL_REQUEST_TEMPLATE.md`\n",
-    )
-    assert h45(doc) == []
-
-
-def test_variant_branch_sequencing_word_with_comma_stays_variants(tmp_path):
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "pull_request_template.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- Check `.github/pull_request_template.md`\n"
-        "- Next, check `.github/PULL_REQUEST_TEMPLATE.md`\n",
-    )
-    assert h45(doc) == []
-
-
-def test_variant_branch_also_and_instead_before_the_verb_stay_variants(tmp_path):
-    repo = tmp_path.resolve()
-    (repo / ".git").mkdir()
-    write(repo / ".github" / "pull_request_template.md")
-    doc = write(
-        repo / "AGENTS.md",
-        "- Also check `.github/pull_request_template.md`\n"
-        "- Instead check `.github/PULL_REQUEST_TEMPLATE.md`\n",
-    )
-    assert h45(doc) == []
+    assert h45(write(repo / "AGENTS.md", instructions)) == []
