@@ -272,8 +272,9 @@ def test_excessively_nested_json_reports_baseline_error(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["file", "directory", "symlink", "dangling-symlink"])
-def test_write_never_clobbers_existing_destination(tmp_path, kind):
-    destination = tmp_path / "baseline.json"
+def test_write_never_clobbers_existing_destination(tmp_path, monkeypatch, kind):
+    monkeypatch.chdir(tmp_path)
+    destination = Path("baseline.json")
     target = tmp_path / "target"
     if kind == "file":
         destination.write_text("existing baseline")
@@ -284,8 +285,13 @@ def test_write_never_clobbers_existing_destination(tmp_path, kind):
             target.write_text("private data")
         destination.symlink_to(target)
     before = sorted(path.name for path in tmp_path.iterdir())
-    with pytest.raises(BaselineError, match="Cannot write baseline"):
-        write_baseline(destination, payload())
+    diagnostics = []
+    for _ in range(2):
+        with pytest.raises(BaselineError, match="Cannot write baseline") as caught:
+            write_baseline(destination, payload())
+        diagnostics.append(str(caught.value))
+    assert diagnostics[0] == diagnostics[1]
+    assert destination.name in diagnostics[0] and str(tmp_path) not in diagnostics[0]
     assert sorted(path.name for path in tmp_path.iterdir()) == before
     if kind == "file":
         assert destination.read_text() == "existing baseline"

@@ -168,18 +168,23 @@ def write_baseline(path: Path, payload: dict) -> None:
         os.link(temporary, path)
         published = True
     except (OSError, UnicodeError) as error:
-        failure = error
-        raise BaselineError(f"Cannot write baseline: {error}") from error
+        # os.link includes the absolute, randomly named temporary file in
+        # its exception. Report only the requested destination and OS reason.
+        reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+        failure = BaselineError(f"Cannot write baseline: {path}: {reason}")
+        raise failure from error
     finally:
         if temporary is not None:
             try:
                 temporary.unlink(missing_ok=True)
             except OSError as cleanup:
-                detail = f"cannot remove temporary file {temporary}: {cleanup}"
+                # Only a leftover file needs its actual name for recovery.
+                leftover = path.parent / temporary.name
+                detail = f"cannot remove temporary file {leftover}: {cleanup.strerror or cleanup}"
                 if published:
                     raise BaselineCleanupError(f"Baseline {path} was written but {detail}") from cleanup
                 if failure is not None:
-                    raise BaselineError(f"Cannot write baseline: {failure}. Also {detail}") from failure
+                    raise BaselineError(f"{failure}. Also {detail}") from failure
                 # Preserve any unexpected exception that interrupted the write.
 
 

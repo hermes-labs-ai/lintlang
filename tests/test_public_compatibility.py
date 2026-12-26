@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from lintlang import __version__
+import lintlang
 from lintlang.cli import main
 
 # Created with the published 0.9.1 wheel, from the exact two-line test.yaml
@@ -22,7 +22,7 @@ def scan(tmp_path, monkeypatch, capsys):
     (tmp_path / "test.yaml").write_text("tools:\n  - name: search\n", encoding="utf-8")
 
     def invoke(*options, code=0, file="test.yaml", fmt="json"):
-        status = main(["scan", file, "--format", fmt, *options])
+        status = main(["scan", "--format", fmt, file, *options])
         streams = capsys.readouterr()
         assert status == code, streams.err
         return json.loads(streams.out)
@@ -40,6 +40,12 @@ def test_advisory_and_blocking_scan_preserve_machine_report(scan):
     [finding] = row["structural_findings"]
     assert (finding["pattern_id"], finding["code"], finding["line"]) == ("H1", "H1.1", 2)
     assert finding["severity"] == "critical"
+    result = lintlang.scan_file(row["file"], patterns=["H1"], explicit=True)
+    assert isinstance(result, lintlang.ScanResult)
+    assert lintlang.compute_verdict(result) == row["verdict"]
+    [issue] = result.structural_findings
+    assert isinstance(issue, lintlang.Finding) and issue.code == finding["code"]
+    assert issue.severity is lintlang.Severity.CRITICAL
     for level in ("fail", "review"):
         assert scan("--fail-on", level, code=1) == [row]
 
@@ -107,7 +113,7 @@ def test_published_baseline_acknowledges_only_the_reviewed_finding(scan, tmp_pat
     }
     scan("--write-baseline", "new.json")
     written = json.loads((tmp_path / "new.json").read_text(encoding="utf-8"))
-    assert written == {**inventory, "generator": __version__}
+    assert written == {**inventory, "generator": lintlang.__version__}
     baseline = tmp_path / "reviewed.json"
     baseline.write_text(json.dumps(inventory), encoding="utf-8")
     options = ("--baseline", baseline.name, "--fail-on", "review")
@@ -118,6 +124,30 @@ def test_published_baseline_acknowledges_only_the_reviewed_finding(scan, tmp_pat
     [new] = scan(*options, code=1)
     assert new["baseline"]["suppressed"] == 0 and new["verdict"] == "FAIL"
     assert json.loads(baseline.read_text(encoding="utf-8")) == inventory
+
+
+def test_published_baseline_tracks_both_sides_of_a_conflict(scan, tmp_path):
+    # The 0.10.0 wheel generated this entry for AGENTS.md and CLAUDE.md.
+    # A third file with identical wording is a separate, unreviewed conflict.
+    (tmp_path / "AGENTS.md").write_text("Always run tests.\n", encoding="utf-8")
+    for name in ("CLAUDE.md", "OTHER.md"):
+        (tmp_path / name).write_text("Never run tests.\n", encoding="utf-8")
+    inventory = {
+        "schema": "lintlang/baseline-v1",
+        "generator": "0.10.0",
+        "entries": [{
+            "path": "AGENTS.md",
+            "count": 1,
+            "fingerprint": "5ba05a53045350b4621c5214592536a2c0a2465319dedcec7a0b0ef5107056cf",
+        }],
+    }
+    (tmp_path / "reviewed.json").write_text(json.dumps(inventory), encoding="utf-8")
+    options = ("--orchestration", "--baseline", "reviewed.json", "--fail-on", "review")
+    accepted, _ = scan("CLAUDE.md", *options, file="AGENTS.md")
+    assert accepted["baseline"]["suppressed"] == 1 and accepted["verdict"] == "PASS"
+    reopened, _ = scan("OTHER.md", *options, file="AGENTS.md", code=1)
+    assert reopened["baseline"]["suppressed"] == 0 and reopened["verdict"] == "REVIEW"
+    assert [finding["code"] for finding in reopened["structural_findings"]] == ["O1"]
 
 
 @pytest.mark.parametrize(("prompt", "status", "exit_code"), [
@@ -142,3 +172,6 @@ def test_preflight_has_its_own_status_and_redaction(prompt, status, exit_code, t
     assert (result["status"], result["exit_code"]) == (status, exit_code)
     if status == "NOTICE":
         assert result["findings"][0]["rule_id"] == "PF001"
+        notice = lintlang.preflight_text(lintlang.PreflightRequest(prompt=prompt))
+        assert notice.status is lintlang.PreflightStatus.NOTICE
+        assert json.loads(notice.to_json()) == result
