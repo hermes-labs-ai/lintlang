@@ -377,6 +377,31 @@ In Pi, try `/skill:lintlang AGENTS.md` with a file in your project. The package
 supplies instructions only. The skill uses LintLang 0.10.0 on PATH or fetches
 that version with `uvx` on first use.
 
+### Install the skill in Oh My Pi
+
+[Oh My Pi](https://github.com/can1357/oh-my-pi) can load the same npm skill
+in your user profile. Use its own installer and check which instructions it
+will read.
+
+```bash
+omp plugin install @hermes-labs/lintlang-pi@0.10.0
+omp skill list --json
+omp read skill://lintlang
+```
+
+Look for one `lintlang` entry from the installed package. Make sure
+`lintlang --version` prints `lintlang 0.10.0` in the shell that starts
+`omp`, or provide `uvx` for the skill's pinned fallback.
+
+In an empty directory, create `retry.md` containing only
+`Retry until it works.` Start Oh My Pi and run `/skill:lintlang retry.md`.
+Check the scan for `FAIL` and rule `H2` on line 1. Change the sentence to
+`Retry up to three times, then stop.` and repeat the scan. Expect `PASS`.
+
+Hermes Labs tested this pair on Oh My Pi 19.8.14 for macOS arm64. A scripted
+local provider called the host's Bash tool after the skill loaded. The real
+CLI produced both verdicts. Model behavior can vary.
+
 ### Install the Codex skill
 
 From your Git project, use GitHub CLI 2.97.0 or later. Choose one pin.
@@ -484,7 +509,7 @@ What we don't publish yet: accuracy and false-positive rates on real-world proje
 
 ## Integrations
 
-LintLang works with GitHub Actions, GitHub Code Scanning, pre-commit, Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI, Pi, OpenCode, Hermes Agent, and MegaLinter.
+LintLang works with GitHub Actions, GitHub Code Scanning, pre-commit, Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI, Pi, Oh My Pi, OpenCode, Hermes Agent, and MegaLinter.
 
 To try the CLI in your browser, [open the LintLang Codespaces setup](https://codespaces.new/hermes-labs-ai/lintlang?devcontainer_path=.devcontainer%2Flintlang%2Fdevcontainer.json).
 
