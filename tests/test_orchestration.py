@@ -44,6 +44,33 @@ def test_requires_the_same_action_and_different_polarity(tmp_path):
     assert errors == []
 
 
+@pytest.mark.parametrize(
+    ("second_line", "expected_codes"),
+    [
+        ("Never keep the original trace.", ["O1"]),
+        ("Never retain the original trace.", []),
+        ("Always keep the original trace.", []),
+        ("Never keep the summary.", []),
+    ],
+    ids=["direct-opposite", "paraphrased-opposite", "agreement", "different-object"],
+)
+def test_cli_opposite_action_boundary(tmp_path, monkeypatch, capsys, second_line, expected_codes):
+    monkeypatch.chdir(tmp_path)
+    first, second = tmp_path / "AGENTS.md", tmp_path / "CLAUDE.md"
+    first.write_text("# Instructions\nAlways keep the original trace.\n", encoding="utf-8")
+    second.write_text(f"# Instructions\n{second_line}\n", encoding="utf-8")
+
+    assert main(["scan", first.name, second.name, "--orchestration", "--format", "json"]) == 0
+    reports = json.loads(capsys.readouterr().out)
+    assert [report["file"] for report in reports] == [first.name, second.name]
+    assert all(report["inspected"]["instructions"] == 1 for report in reports)
+    findings = [finding for report in reports for finding in report["structural_findings"]]
+    assert [finding["code"] for finding in findings] == expected_codes
+    if findings:
+        assert findings[0]["severity"] == "medium"
+        assert findings[0]["location"] == "AGENTS.md:2 vs CLAUDE.md:2"
+
+
 def test_ignores_examples_quotes_comments_and_code(tmp_path):
     first = tmp_path / "AGENTS.md"
     second = tmp_path / "CLAUDE.md"

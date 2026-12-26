@@ -59,6 +59,42 @@ deliberately failing inputs. Optional local coverage is available with
 `pytest --cov=lintlang --cov-report=term-missing`. Record any environmental or
 pre-existing failure rather than suppressing it.
 
+### Checks that use the base commit
+
+On a pull request, two checks take their own code and settings from the base
+commit and finish their setup before the proposed merge is checked out.
+
+| Check | Files read from the base commit |
+| --- | --- |
+| `full` in [hermes-quality.yml](.github/workflows/hermes-quality.yml) | `.hermes/hermes_gate_runner.py`, `.hermes/gate.toml` and the runtime and dev requirements in `pyproject.toml` |
+| Consumer hook step of `test (3.12)` in [ci.yml](.github/workflows/ci.yml) | `examples/pre-commit-index/check.py`, `examples/pre-commit-index/.pre-commit-config.yaml` |
+
+`full` runs Ruff and pytest on the proposed merge without installing it. The
+`test` matrix installs the proposed package with its own dependencies. If tests
+need a new dependency, `full` fails until the base commit declares it.
+
+Pushes to `main` and manual runs use the revision of that event. To try new
+versions of these files before they merge, run them locally with Python 3.11 or
+later:
+
+```bash
+python .hermes/hermes_gate_runner.py full
+python -I -S examples/pre-commit-index/check.py
+```
+
+The consumer step installs pre-commit in a dedicated environment using the
+range in `ci.yml`. The range matches the current development requirement and
+allows new releases within that range. The base Gate's full checks run Ruff
+and pytest. Tests that spawn Python need the proposed `lintlang` package.
+The job requires `src` to contain only that package directory, with neither
+directory symlinked. Review this constraint before adding a second package.
+
+The proposed code and tests still execute on the same machine as the Gate.
+Before merging or approving a workflow run from a new contributor, review
+changes to workflows, `.hermes/`, `examples/pre-commit-index/`,
+`src/`, tests and configuration, including `conftest.py`, `pytest.ini`,
+`ruff.toml`, `.ruff.toml` and `pyproject.toml`.
+
 ## Pull request expectations
 
 Explain the problem, the bounded change, and the checks actually run. Keep
