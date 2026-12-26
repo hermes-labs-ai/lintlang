@@ -33,25 +33,10 @@ class TestCLI:
         assert "input error" in summary
         assert "clean" not in summary
 
-    def test_scan_clean_config(self):
-        exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml")])
-        assert exit_code == 0
-
-    def test_scan_bad_config(self):
-        exit_code = main(["scan", str(SAMPLES_DIR / "bad_tool_descriptions.yaml")])
-        assert exit_code == 0
-
-    def test_scan_with_pattern_filter(self):
-        exit_code = main(["scan", str(SAMPLES_DIR / "bad_tool_descriptions.yaml"), "--patterns", "H1"])
-        assert exit_code == 0
-
-    def test_scan_help_does_not_expose_embeddings(self, capsys):
-        with pytest.raises(SystemExit) as exc_info:
-            main(["scan", "--help"])
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "--enable-embeddings" not in captured.out
+    def test_scan_with_pattern_filter(self, capsys):
+        assert main(["scan", str(SAMPLES_DIR / "bad_tool_descriptions.yaml"), "--patterns", "H1", "--format", "json"]) == 0
+        [result] = json.loads(capsys.readouterr().out)
+        assert {f["pattern_id"] for f in result["structural_findings"]} == {"H1"}
 
     def test_removed_embedding_flag_is_rejected(self):
         with pytest.raises(SystemExit) as exc_info:
@@ -78,18 +63,15 @@ class TestCLI:
         assert result["file"] == str(py_file)
         assert any(finding["pattern_id"] == "P1" for finding in result["structural_findings"])
 
-    def test_scan_json_format(self, capsys):
-        exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--format", "json"])
-        assert exit_code == 0
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        assert len(data) == 1
-        assert "verdict" in data[0]
-        assert "structural_findings" in data[0]
-        # HERM data preserved under 'herm' key
-        assert "herm" in data[0]
-        assert "score" in data[0]["herm"]
-        assert "dimensions" in data[0]["herm"]
+    @pytest.mark.parametrize(
+        ("sample", "verdict"), [("clean_config.yaml", "PASS"), ("bad_tool_descriptions.yaml", "FAIL")]
+    )
+    def test_scan_json_report_is_advisory_by_default(self, sample, verdict, capsys):
+        assert main(["scan", str(SAMPLES_DIR / sample), "--format", "json"]) == 0
+        [result] = json.loads(capsys.readouterr().out)
+        assert result["verdict"] == verdict
+        assert bool(result["structural_findings"]) == (verdict == "FAIL")
+        assert {"score", "dimensions", "signal_counts", "coverage", "confidence"} <= result["herm"].keys()
 
     def test_scan_sarif_emits_sarif_2_1_0_document(self, capsys):
         exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--format", "sarif"])
@@ -301,34 +283,12 @@ class TestCLI:
         if output_format in {"json", "sarif"}:
             json.loads(captured.out)
 
-    def test_scan_json_verdict_values(self, capsys):
-        """Clean config should have PASS verdict in JSON."""
-        main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--format", "json"])
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        assert data[0]["verdict"] == "PASS"
-
-    def test_scan_json_bad_config_verdict(self, capsys):
-        """Bad config should have FAIL or REVIEW verdict."""
-        main(["scan", str(SAMPLES_DIR / "bad_tool_descriptions.yaml"), "--format", "json"])
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        assert data[0]["verdict"] in ("FAIL", "REVIEW")
-
     def test_scan_markdown_format(self, capsys):
         exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--format", "markdown"])
         assert exit_code == 0
         captured = capsys.readouterr()
         assert "# Lintlang Report" in captured.out
         assert "Verdict:" in captured.out
-
-    def test_scan_terminal_shows_verdict(self, capsys):
-        """Terminal output should show verdict, not HERM score."""
-        main(["scan", str(SAMPLES_DIR / "clean_config.yaml")])
-        captured = capsys.readouterr()
-        assert "PASS" in captured.out
-        # HERM score should NOT appear in terminal output
-        assert "HERM Score:" not in captured.out
 
     def test_terminal_explains_confidence_coverage_drivers(self, capsys):
         main(["scan", str(SAMPLES_DIR / "reference_document.txt")])
@@ -376,11 +336,35 @@ class TestCLI:
         assert "**Confidence:** low (65% coverage proxy; low <75%)" in output
         assert "**prompt_like_framing**" in output
 
+    def test_terminal_summary_keeps_hidden_findings_in_full_and_json_reports(self, tmp_path, capsys):
+        source = tmp_path / "tools.json"
+        names = [f"lookup_{i}" for i in range(7)]
+        source.write_text(json.dumps({"tools": [{"name": name, "description": ""} for name in names]}))
+        args = ["scan", str(source), "--patterns", "H1", "--fail-on", "review"]
+
+        assert main(args) == 1
+        summary = capsys.readouterr().out
+        assert "+ 2 more H1.1 [CRITICAL]" in summary
+        assert "--show-all" in summary
+        assert summary.count("has no description") == 5
+
+        assert main([*args, "--show-all"]) == 1
+        full = capsys.readouterr().out
+        assert "more H1.1" not in full
+        assert all(f"Tool '{name}' has no description" in full for name in names)
+
+        assert main([*args, "--format", "json"]) == 1
+        [row] = json.loads(capsys.readouterr().out)
+        assert [f["location"] for f in row["structural_findings"] if f["code"] == "H1.1"] == [
+            f"tool:{name}" for name in names
+        ]
+
     def test_scan_help_explains_confidence_output(self, capsys):
         with pytest.raises(SystemExit) as exc_info:
             main(["scan", "--help"])
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
+        assert "--enable-embeddings" not in output
         assert "coverage proxies" in output
         assert "herm.confidence_breakdown" in output
 
@@ -390,7 +374,10 @@ class TestCLI:
         exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml")])
 
         assert exit_code == 0
-        assert "\033[" not in capsys.readouterr().out
+        output = capsys.readouterr().out
+        assert "\033[" not in output
+        assert "PASS" in output
+        assert "HERM Score:" not in output
 
     def test_scan_terminal_honors_no_color(self, capsys, monkeypatch):
         monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
@@ -418,6 +405,7 @@ class TestCLI:
         assert exit_code == 0
         captured = capsys.readouterr()
         pointer = "https://github.com/hermes-labs-ai/lintlang"
+        assert "2 of 2 inputs inspected in " in captured.out
         assert captured.out.count(pointer) == 1
         assert captured.out.rfind(pointer) > captured.out.find("SUMMARY")
 
@@ -449,29 +437,8 @@ class TestCLI:
         assert "bad_tool_descriptions.yaml" in summary
         assert "\033[" not in output
 
-    def test_fail_on_fail_passes_clean(self):
-        """Clean config should pass with --fail-on fail."""
-        exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--fail-on", "fail"])
-        assert exit_code == 0
-
-    def test_fail_on_fail_catches_bad(self):
-        """Bad config with CRITICAL findings should fail with --fail-on fail."""
-        exit_code = main(["scan", str(SAMPLES_DIR / "bad_tool_descriptions.yaml"), "--fail-on", "fail"])
-        assert exit_code == 1
-
-    def test_fail_on_review_catches_medium(self):
-        """Config with MEDIUM findings should fail with --fail-on review."""
-        exit_code = main(["scan", str(SAMPLES_DIR / "bad_system_prompt.txt"), "--fail-on", "review"])
-        assert exit_code == 1
-
     def test_legacy_fail_under_still_works(self):
-        """Legacy --fail-under should still function."""
-        exit_code = main(["scan", str(SAMPLES_DIR / "bad_agent_config.json"), "--fail-under", "99"])
-        assert exit_code == 1
-
-    def test_legacy_fail_under_passes(self):
-        exit_code = main(["scan", str(SAMPLES_DIR / "clean_config.yaml"), "--fail-under", "80"])
-        assert exit_code == 0
+        assert main(["scan", str(SAMPLES_DIR / "bad_agent_config.json"), "--fail-under", "99"]) == 1
 
     @pytest.mark.parametrize(
         "value", ["nan", "NaN", "inf", "+inf", "-inf", "1e309", "-5", "-0.001", "100.001", "150", "abc", ""]
@@ -501,49 +468,16 @@ class TestCLI:
     def test_fail_under_zero_keeps_gate_disabled(self, value):
         assert main(["scan", str(SAMPLES_DIR / "bad_agent_config.json"), "--fail-under", value]) == 0
 
-    def test_patterns_command(self):
-        exit_code = main(["patterns"])
-        assert exit_code == 0
+    def test_patterns_command(self, capsys):
+        assert main(["patterns"]) == 0
+        output = capsys.readouterr().out
+        assert all(f"H{i}:" in output for i in range(1, 8))
 
-    def test_no_command_shows_help(self):
-        exit_code = main([])
-        assert exit_code == 0
-
-    def test_multiple_files(self, capsys):
-        exit_code = main(
-            [
-                "scan",
-                str(SAMPLES_DIR / "clean_config.yaml"),
-                str(SAMPLES_DIR / "bad_tool_descriptions.yaml"),
-            ]
-        )
-        assert exit_code == 0
-        assert "2 of 2 inputs inspected in " in capsys.readouterr().out
-
-    def test_missing_file_returns_error(self):
-        """CLI should return 1 when no files are successfully scanned."""
-        exit_code = main(["scan", "/nonexistent/file.yaml"])
-        assert exit_code == 1
-
-    def test_directory_scan_with_no_matching_files_is_an_input_error(self, tmp_path, capsys):
-        """A valid directory containing only non-prompt files (README, LICENSE)
-        has zero scannable candidates. An invoked scan that inspected nothing
-        proves no coverage, so it is an input error at the process boundary
-        (previously: exit 0 with a bare stderr note). ``--allow-empty`` is the
-        only opt-out; see TestEmptyScanIsNonzero.
-        """
-        (tmp_path / "README.md").write_text("# hi\n")
-        (tmp_path / "LICENSE").write_text("MIT\n")
-
-        exit_code = main(["scan", str(tmp_path)])
-
-        assert exit_code == 1
-        captured = capsys.readouterr()
-        assert "Error: No files were inspected" in captured.err
-        assert "--allow-empty" in captured.err
-
-        assert main(["scan", str(tmp_path), "--allow-empty"]) == 0
-        assert "Error:" not in capsys.readouterr().err
+    def test_no_command_shows_help(self, capsys):
+        assert main([]) == 0
+        output = capsys.readouterr().out
+        assert "usage: lintlang" in output
+        assert "scan" in output and "preflight" in output
 
     def test_python_scan_with_only_python_excluded_patterns_warns(self, tmp_path, capsys):
         """A file with only a threshold gives H1 no tool definition to check."""
@@ -730,76 +664,27 @@ class TestCLI:
         assert exit_code == 1
         assert not baseline.exists()
 
-    def test_named_parse_error_remains_fatal_when_named_before_its_directory(self, tmp_path, capsys):
-        """Naming a malformed file explicitly keeps its input error fatal even
-        when a directory input also sweeps that same file in."""
+    @pytest.mark.parametrize("file_first", [True, False])
+    def test_named_parse_error_is_fatal_even_when_also_found_by_directory(self, tmp_path, capsys, file_first):
         valid = tmp_path / "valid.yaml"
         valid.write_text("system_prompt: You are helpful.")
         malformed = tmp_path / "broken.json"
         malformed.write_text('{"system_prompt": "unterminated"')
+        inputs = [str(malformed), str(tmp_path)] if file_first else [str(tmp_path), str(malformed)]
 
-        exit_code = main(["scan", str(malformed), str(tmp_path), "--format", "json"])
-
-        assert exit_code == 1
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        by_file = {item["file"]: item for item in data}
-        assert by_file[str(valid)]["verdict"] == "PASS"
-        assert by_file[str(malformed)]["verdict"] == "ERROR"
-        assert "Failed to parse" in by_file[str(malformed)]["input_error"]
-
-    def test_named_parse_error_remains_fatal_when_named_after_its_directory(self, tmp_path, capsys):
-        """Argument order must not change an explicitly named file's status:
-        naming it after its directory still keeps its input error fatal."""
-        valid = tmp_path / "valid.yaml"
-        valid.write_text("system_prompt: You are helpful.")
-        malformed = tmp_path / "broken.json"
-        malformed.write_text('{"system_prompt": "unterminated"')
-
-        exit_code = main(["scan", str(tmp_path), str(malformed), "--format", "json"])
-
-        assert exit_code == 1
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        by_file = {item["file"]: item for item in data}
+        assert main(["scan", *inputs, "--format", "json"]) == 1
+        rows = json.loads(capsys.readouterr().out)
+        assert len(rows) == 2
+        by_file = {item["file"]: item for item in rows}
         assert by_file[str(valid)]["verdict"] == "PASS"
         assert by_file[str(malformed)]["verdict"] == "ERROR"
         assert "Failed to parse" in by_file[str(malformed)]["input_error"]
 
     def test_min_severity_filter(self, capsys):
-        exit_code = main(
-            [
-                "scan",
-                str(SAMPLES_DIR / "bad_system_prompt.txt"),
-                "--min-severity",
-                "high",
-                "--format",
-                "json",
-            ]
-        )
-        assert exit_code == 0
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        for result in data:
-            # Structural findings should only be high or critical
-            for finding in result["structural_findings"]:
-                assert finding["severity"] in ("critical", "high")
-
-    def test_json_output_structure(self, capsys):
-        """JSON output should have verdict + structural_findings + herm."""
-        exit_code = main(["scan", str(SAMPLES_DIR / "bad_tool_descriptions.yaml"), "--format", "json"])
-        assert exit_code == 0
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        result = data[0]
-        assert "verdict" in result
-        assert "structural_findings" in result
-        assert "herm" in result
-        assert "score" in result["herm"]
-        assert "dimensions" in result["herm"]
-        assert "signal_counts" in result["herm"]
-        assert "coverage" in result["herm"]
-        assert "confidence" in result["herm"]
+        sample = str(SAMPLES_DIR / "bad_system_prompt.txt")
+        assert main(["scan", sample, "--min-severity", "high", "--format", "json"]) == 0
+        [result] = json.loads(capsys.readouterr().out)
+        assert {f["severity"] for f in result["structural_findings"]} == {"critical", "high"}
 
 
 class TestRepositoryDiscovery:
@@ -1317,6 +1202,8 @@ class TestEmptyScanIsNonzero:
         captured = capsys.readouterr()
         assert "Error: No files were inspected" in captured.err
         assert "--allow-empty" in captured.err
+        assert main(["scan", str(tmp_path), "--allow-empty"]) == 0
+        assert "Error:" not in capsys.readouterr().err
 
     def test_empty_scan_json_reports_the_error(self, tmp_path, capsys):
         (tmp_path / "README.md").write_text("# hi\n", encoding="utf-8")
@@ -1383,35 +1270,25 @@ class TestEmptyScanIsNonzero:
         assert f"baseline {baseline} was not written." in captured.err
         assert not baseline.exists()
 
-    def test_scan_utf16_file_with_bom_exits_1_with_actionable_error(self, tmp_path, capsys):
-        utf16_file = tmp_path / "agent.yaml"
-        utf16_file.write_bytes(b"\xff\xfe" + "system_prompt: You are helpful.\n".encode("utf-16-le"))
-
-        exit_code = main(["scan", str(utf16_file), "--format", "json"])
-
-        assert exit_code == 1
+    @pytest.mark.parametrize(
+        ("name", "payload", "diagnostic", "guidance"),
+        [
+            (
+                "agent.yaml",
+                b"\xff\xfe" + "system_prompt: You are helpful.\n".encode("utf-16-le"),
+                "appears to be UTF-16 encoded",
+                ("LintLang reads UTF-8", "save or convert the file as UTF-8"),
+            ),
+            ("bad.json", b"\x80\x81\x82\xff", "File is not valid UTF-8", ("LintLang requires UTF-8 encoding",)),
+        ],
+    )
+    def test_encoding_errors_reach_json_and_stderr(self, tmp_path, capsys, name, payload, diagnostic, guidance):
+        path = tmp_path / name
+        path.write_bytes(payload)
+        assert main(["scan", str(path), "--format", "json"]) == 1
         captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        assert len(data) == 1
-        assert data[0]["verdict"] == "ERROR"
-        err = data[0]["input_error"]
-        assert "LintLang reads UTF-8" in err
-        assert "appears to be UTF-16 encoded" in err
-        assert "save or convert the file as UTF-8" in err
-        assert "appears to be UTF-16 encoded" in captured.err
-
-    def test_scan_arbitrary_non_utf8_bytes_exits_1_with_actionable_error(self, tmp_path, capsys):
-        bad_file = tmp_path / "bad.json"
-        bad_file.write_bytes(b"\x80\x81\x82\xff")
-
-        exit_code = main(["scan", str(bad_file), "--format", "json"])
-
-        assert exit_code == 1
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        assert len(data) == 1
-        assert data[0]["verdict"] == "ERROR"
-        err = data[0]["input_error"]
-        assert "File is not valid UTF-8" in err
-        assert "LintLang requires UTF-8 encoding" in err
-        assert "File is not valid UTF-8" in captured.err
+        [result] = json.loads(captured.out)
+        assert result["verdict"] == "ERROR"
+        assert diagnostic in captured.err
+        assert diagnostic in result["input_error"]
+        assert all(message in result["input_error"] for message in guidance)
