@@ -615,8 +615,18 @@ For an explicit selection definition path with `name`/`description` front matter
 HIGH) and H1.2 (under 20 characters, MEDIUM) apply to it, located at
 `frontmatter.description` with its line. H1.8 looks for trigger vocabulary ("use
 when", "if the user", "before", a description written as the situation); it is a
-finite vocabulary, which is why a long description is only LOW. H1.9's directory
-comparison runs only for a file named `SKILL.md`.
+finite vocabulary, which is why a long description is only LOW.
+
+In the development checkout, a description made up solely of explicit exclusions
+such as "Never use when the user requests invoice summaries" can raise H1.8.
+Add a selection condition, for example "Use for public invoices. Do not use
+for private records." This English heuristic recognizes direct "never use",
+"do not use" and "don't use" instructions. It treats sentence breaks, commas,
+parentheses, literal newlines and common conjunctions as possible boundaries.
+Another clause can keep the original verdict. A list of excluded items can
+therefore still pass. YAML folds ordinary lines in `>` blocks before this check.
+H1.9's directory comparison runs only for a file named
+`SKILL.md`.
 
 H1.3's vague verbs are handle, process, manage, do, perform, deal, work, and it
 reports only a description under 60 characters: a vague opener followed by the
