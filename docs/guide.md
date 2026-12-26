@@ -351,6 +351,47 @@ depth. Discovery uses exact, case-sensitive names. Explicit file and directory
 scans match supported extensions case-insensitively, so malformed `.JSON` and
 `.YAML` files report parsing errors.
 
+### See the review gate on one tool
+
+Should `book_id` contain an ISBN or a library catalog number? The
+`lookup_book` tool requires that field but leaves its description blank.
+Run this in Bash or zsh with [uv](https://docs.astral.sh/uv/). The demo
+prints each scan's exit code and keeps going so you can compare all three.
+
+```bash
+(
+tool='{"tools": [{
+  "name": "lookup_book",
+  "description": "Look up a book title by its catalog identifier.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {"book_id": {"type": "string"}},
+    "required": ["book_id"]
+  }
+}]}'
+
+scan_book() {
+  code=0
+  uvx --isolated lintlang scan - --stdin-filename book-tools.json "$@" || code=$?
+  printf 'Scan exit %s\n' "$code"
+}
+
+printf '%s\n' "$tool" | scan_book
+printf '%s\n' "$tool" | scan_book --fail-on review
+printf '%s\n' "$tool" |
+  sed 's/{"type": "string"}/{"type": "string", "description": "Library catalog number, e.g. BK-42."}/' |
+  scan_book --fail-on review
+)
+```
+
+The first two scans report the same `MEDIUM` H3 finding for `book_id`.
+The default scan exits `0`. Adding `--fail-on review` changes the exit code
+to `1`. The last scan supplies the missing description and passes with exit
+`0` under the same gate.
+
+See [CI gate exit codes](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/real-world/ci-gate-exit-codes)
+for more examples, including an input the scanner can't read.
+
 ### Install the Pi skill
 
 [Read the skill source](https://github.com/hermes-labs-ai/lintlang/blob/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/skills/lintlang/SKILL.md)
