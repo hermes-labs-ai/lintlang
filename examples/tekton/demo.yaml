@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lintlang-tekton-examples
+data:
+  clean.md: |
+    # Support reply instructions
+
+    Describe only what the workspace administrator can observe.
+    Return the reply as Markdown.
+  hold.md: |
+    # Support reply instructions
+
+    Return the reply as Markdown and JSON.
+---
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  generateName: lintlang-pass-
+spec:
+  podTemplate:
+    automountServiceAccountToken: false
+    securityContext:
+      fsGroup: 65532
+  taskRef:
+    name: lintlang
+  params:
+    - name: file
+      value: clean.md
+  workspaces:
+    - name: source
+      configMap:
+        name: lintlang-tekton-examples
+---
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  generateName: lintlang-hold-
+spec:
+  podTemplate:
+    automountServiceAccountToken: false
+    securityContext:
+      fsGroup: 65532
+  taskRef:
+    name: lintlang
+  params:
+    - name: file
+      value: hold.md
+  workspaces:
+    - name: source
+      configMap:
+        name: lintlang-tekton-examples
+---
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  generateName: lintlang-error-
+spec:
+  podTemplate:
+    automountServiceAccountToken: false
+    securityContext:
+      fsGroup: 65532
+  taskRef:
+    name: lintlang
+  params:
+    - name: file
+      value: missing.md
+  workspaces:
+    - name: source
+      configMap:
+        name: lintlang-tekton-examples

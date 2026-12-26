@@ -152,14 +152,12 @@ def _expect_object(value: Any, *, allowed: set[str]) -> dict[str, Any]:
 
 
 def _context_from_json(raw: bytes) -> ContextContract:
-    if not raw:
-        return ContextContract()
     if len(raw) > MAX_CONTEXT_UTF8_BYTES:
         raise _ContextDecodeError("context exceeds byte limit")
     try:
         decoded = raw.decode("utf-8", errors="strict")
         value = json.loads(decoded, object_pairs_hook=_reject_duplicate_object_keys)
-    except (UnicodeDecodeError, json.JSONDecodeError, _ContextDecodeError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise _ContextDecodeError("invalid context JSON") from exc
 
     root = _expect_object(value, allowed={"requirements", "bindings", "constraints"})
@@ -312,7 +310,7 @@ def _run_request(args: argparse.Namespace, prompt_bytes: bytes, context_bytes: b
         return result.exit_code
 
     try:
-        context = _context_from_json(context_bytes)
+        context = ContextContract() if args.context is None else _context_from_json(context_bytes)
     except _ContextDecodeError:
         result = _boundary_result(
             BoundaryErrorCode.INVALID_CONTEXT_JSON,

@@ -1,0 +1,39 @@
+version: 0.1
+cli:
+  version: 1.29.0
+plugins:
+  sources:
+    - id: trunk
+      ref: v1.11.0
+      uri: https://github.com/trunk-io/plugins
+runtimes:
+  enabled:
+    - python@3.12.2
+tools:
+  definitions:
+    - name: lintlang
+      runtime: python
+      package: lintlang
+      shims: [lintlang]
+      known_good_version: 0.10.0
+lint:
+  enabled:
+    - lintlang@0.10.0
+  files:
+    - name: lintlang-agent-instructions
+      filenames: [AGENTS.md, SKILL.md, agent.yaml]
+  definitions:
+    - name: lintlang
+      files: [lintlang-agent-instructions]
+      tools: [lintlang]
+      suggest_if: never
+      commands:
+        - name: lint
+          run: lintlang scan --format sarif -- ${target}
+          output: sarif
+          success_codes: [0]
+          read_output_from: stdout
+          disable_upstream: true
+  threshold:
+    - linters: [lintlang]
+      level: none

@@ -1,0 +1,28 @@
+[
+  {
+    "tag": "aligned",
+    "file": "ship-check/SKILL.md",
+    "verdict": "PASS",
+    "codes": [],
+    "skillDescription": 1,
+    "sha256": "d38cbb030070d353247cc370da2e09de63ccb8fc61a99c38b70a704930983502"
+  },
+  {
+    "tag": "mismatch",
+    "file": "release-step/SKILL.md",
+    "verdict": "REVIEW",
+    "codes": [
+      "H1.9"
+    ],
+    "skillDescription": 1,
+    "sha256": "d38cbb030070d353247cc370da2e09de63ccb8fc61a99c38b70a704930983502"
+  },
+  {
+    "tag": "ordinary",
+    "file": "note.md",
+    "verdict": "PASS",
+    "codes": [],
+    "skillDescription": 0,
+    "sha256": "d38cbb030070d353247cc370da2e09de63ccb8fc61a99c38b70a704930983502"
+  }
+]

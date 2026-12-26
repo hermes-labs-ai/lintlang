@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-import lintlang
 from lintlang.cli import main
 from lintlang.report import compute_verdict
 from lintlang.scanner import scan_file
@@ -104,10 +103,10 @@ def test_section_publishes_exactly_the_scans_it_promises():
     assert "run three scans" in section
 
 
-def test_section_pins_the_packaged_release():
+def test_section_pins_the_packaged_release(stable_version):
     section = _section()
-    assert f"pip install lintlang=={lintlang.__version__}" in section
-    assert f"`lintlang {lintlang.__version__}` reports" in section
+    assert f"pip install lintlang=={stable_version}" in section
+    assert f"`lintlang {stable_version}` reports" in section
 
 
 def test_section_does_not_claim_the_install_is_offline():
@@ -219,13 +218,13 @@ def test_documented_paths_run_with_outbound_network_denied(fixtures, tmp_path):
     }
     proof = subprocess.run(
         [sys.executable, "-c", _DENY_OUTBOUND + "\nimport socket\nsocket.socket()\n"],
-        capture_output=True, text=True, env=env, cwd=os.fspath(tmp_path), check=False,
+        capture_output=True, text=True, encoding="utf-8", env=env, cwd=os.fspath(tmp_path), check=False,
     )
     assert proof.returncode != 0
     assert "OutboundNetworkDenied" in proof.stderr
     run = subprocess.run(
         [sys.executable, "-c", _DENY_OUTBOUND + _OFFLINE_DRIVER, str(bad), str(fixed), str(missing)],
-        capture_output=True, text=True, env=env, cwd=os.fspath(tmp_path), check=False,
+        capture_output=True, text=True, encoding="utf-8", env=env, cwd=os.fspath(tmp_path), check=False,
     )
     assert run.returncode == 0, run.stderr
     line = next(ln for ln in run.stdout.splitlines() if ln.startswith("RESULT "))
@@ -237,3 +236,36 @@ def test_documented_paths_run_with_outbound_network_denied(fixtures, tmp_path):
     assert payload["cli_bad"] == 1
     assert payload["cli_fixed"] == 0
     assert payload["cli_missing"] != 0
+
+
+def test_top_level_help_commands_work_in_a_users_project(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COLUMNS", "60")
+    with pytest.raises(SystemExit) as help_exit:
+        main(["--help"])
+    assert help_exit.value.code == 0
+    help_text = capsys.readouterr().out
+    assert main([]) == 0
+    assert capsys.readouterr().out == help_text
+
+    commands = [
+        line.split()[1:] for line in help_text.splitlines()
+        if line.strip().startswith("lintlang ")
+    ]
+    assert commands == [
+        ["scan", "--discover", "."],
+        ["scan", "--discover", ".", "--fail-on", "review"],
+    ]
+    assert "https://github.com/hermes-labs-ai/lintlang/blob/main/SUPPORT.md" in help_text
+
+    prompt = tmp_path / "AGENTS.md"
+    prompt.write_text("Reply in JSON and Markdown.\n", encoding="utf-8")
+    for command, expected in zip(commands, [0, 1], strict=True):
+        assert main(command) == expected
+        report = capsys.readouterr().out
+        assert "H6" in report and "REVIEW" in report
+        assert "SUPPORT.md" not in report
+
+    prompt.write_text("Reply in JSON.\n", encoding="utf-8")
+    assert main(commands[1]) == 0
+    assert "PASS" in capsys.readouterr().out

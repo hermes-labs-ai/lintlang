@@ -1,0 +1,14 @@
+{
+  "tools": [
+    {
+      "name": "find_story_by_title",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "description": "Story title to match"}
+        },
+        "required": ["title"]
+      }
+    }
+  ]
+}

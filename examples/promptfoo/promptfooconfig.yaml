@@ -1,0 +1,11 @@
+description: Check that the support ticket variable reaches the rendered chat prompt.
+prompts:
+  - file://prompts/support-triage.json
+providers:
+  - echo
+tests:
+  - vars:
+      ticket: I was billed twice.
+    assert:
+      - type: contains
+        value: "Classify this support ticket: I was billed twice."

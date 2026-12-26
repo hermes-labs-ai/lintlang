@@ -14,9 +14,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_DOCS = (
-    "INTENT.md", "CONTRIBUTING.md", "llms-full.txt",
+    "INTENT.md", "CONTRIBUTING.md", "SUPPORT.md", "llms-full.txt",
+    "docs/compatibility.md", "docs/rc1.md",
     "docs/research.md", "docs/integrations.md", "docs/github.md", "docs/baselines.md",
-    "docs/gemini-cli-extension.md",
+    "docs/gemini-cli-extension.md", "docs/guide.md",
 )
 
 
@@ -28,19 +29,23 @@ def _prose(path: str) -> str:
     return re.sub(r"\s+", " ", _text(path))
 
 
-def _changelog_test_count_claim() -> int | None:
-    text = _text("CHANGELOG.md")
-    headers = list(re.finditer(r"^## \[", text, re.MULTILINE))
-    if not headers:
-        return None
-    start = headers[0].start()
-    end = headers[1].start() if len(headers) >= 2 else len(text)
-    match = re.search(r"(\d+)\s+tests?\b", text[start:end])
-    return int(match.group(1)) if match else None
+def test_current_changelog_avoids_brittle_test_count_claim():
+    current = re.split(r"(?m)^## \[", _text("CHANGELOG.md"), maxsplit=2)[1]
+    assert not re.search(r"\d+\s+tests?\b", current)
 
 
-def test_unreleased_changelog_avoids_brittle_test_count_claim():
-    assert _changelog_test_count_claim() is None
+def test_qwenpaw_guide_keeps_the_skill_and_its_runner_in_sync():
+    guide = _text("docs/integrations.md")
+    row = next(line for line in guide.splitlines() if line.startswith("| QwenPaw |"))
+    setup = guide.split("## QwenPaw\n", 1)[1].split("\n## ", 1)[0]
+    # ClawHub versions independently of the CLI. Check the published pair.
+    assert "ClawHub skill 1.0.4" in row and "LintLang 0.10.0" in row
+    assert "file?path=SKILL.md&version=1.0.4" in setup
+    assert "`lintlang 0.10.0`" in setup
+    assert setup.index("`lintlang --version`") < setup.index(
+        "`uvx --from lintlang==0.10.0 lintlang --version`"
+    ) < setup.index("`python -m pip install lintlang==0.10.0`")
+    assert "`uvx --from lintlang==0.10.0 lintlang scan --format json -- path/to/tools.yaml`" in setup
 
 
 def test_intent_does_not_claim_a_clean_scan_proves_safety():
@@ -48,20 +53,19 @@ def test_intent_does_not_claim_a_clean_scan_proves_safety():
     assert "clean scan does not establish safety or correctness" in intent
 
 
-def test_reference_labels_the_failing_demo_and_its_clean_comparison():
+def test_reference_describes_the_actual_failing_demo():
+    from collections import Counter
+
+    from lintlang.scanner import scan_file
+
     reference = _text("llms-full.txt")
     section = reference.split("## Reading a repository sample", 1)[1].split("## First run", 1)[0]
     assert "This is a deliberately failing fixture" in section
     assert "`lintlang scan samples/clean_config.yaml --fail-on fail`" in section
-    assert "from a source\ncheckout" in section
+    assert "from a source checkout" in " ".join(section.split())
     assert "[checkout-free clean example](#first-run-without-a-checkout)" in section
     assert "A clean static scan is not evidence" in section
 
-
-def test_reference_failing_demo_count_matches_the_fixture():
-    from collections import Counter
-
-    from lintlang.scanner import scan_file
 
     findings = scan_file(REPO_ROOT / "samples/bad_tool_descriptions.yaml").structural_findings
     counts = Counter(finding.severity.name for finding in findings)
@@ -72,7 +76,7 @@ def test_reference_failing_demo_count_matches_the_fixture():
     )
 
     assert summary
-    assert f"FAIL — {summary}" in _text("llms-full.txt")
+    assert f"FAIL — {summary}" in section
 
 
 def test_owning_guides_match_baseline_and_scan_default_contracts():
@@ -149,14 +153,33 @@ def test_reference_api_example_executes_with_real_findings(tmp_path, monkeypatch
     section = _text("llms-full.txt").split("## Programmatic API", 1)[1]
     example = re.search(r"```python\n(.*?)\n```", section, re.DOTALL)
     assert example is not None
+    program = compile(example.group(1), "llms-full.txt API example", "exec")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.yaml").write_text(
         'tools:\n  - name: process_ticket\n    description: ""\n', encoding="utf-8",
     )
     (tmp_path / "prompts").mkdir()
-    exec(compile(example.group(1), "llms-full.txt API example", "exec"), {})
+    exec(program, {})
     output = capsys.readouterr().out
     assert "FAIL" in output and "H1.1" in output
     (tmp_path / "config.yaml").unlink()
-    exec(compile(example.group(1), "llms-full.txt API example", "exec"), {})
+    exec(program, {})
     assert "ERROR" in capsys.readouterr().out
+
+
+def test_guide_demo_output_matches_the_scanner(capsys, tmp_path):
+    from lintlang.cli import main
+
+    guide = _text("docs/guide.md")
+    files = []
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        content = guide.split(f"**{name}**\n\n```markdown\n", 1)[1].split("\n```", 1)[0]
+        instruction = tmp_path / name
+        instruction.write_text(content + "\n", encoding="utf-8")
+        files.append(str(instruction))
+
+    assert main(["scan", "--orchestration", *files]) == 0
+    output = capsys.readouterr().out
+    excerpt = guide.split("Look for these lines in the report:\n\n```text\n", 1)[1].split("\n```", 1)[0]
+    for line in excerpt.splitlines():
+        assert line in output

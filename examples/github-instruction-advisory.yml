@@ -1,0 +1,15 @@
+name: LintLang instruction review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-instructions:
+    uses: hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@17e1305937f6150f401274f45138f95af804c946
+    with:
+      paths: |
+        AGENTS.md
+        CLAUDE.md

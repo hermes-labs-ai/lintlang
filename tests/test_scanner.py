@@ -7,7 +7,6 @@ from lintlang.report import compute_verdict
 from lintlang.scanner import (
     ScanResult,
     _glob_to_regex,
-    _is_non_prompt_file,
     _matches,
     compute_health_score,
     scan_config,
@@ -25,19 +24,19 @@ class TestScanConfig:
         assert isinstance(result, ScanResult)
         assert result.structural_findings == []
 
-    def test_clean_config_high_herm_score(self, clean_tools_config):
+    def test_clean_config_scores_and_coverage(self, clean_tools_config):
         result = scan_config(clean_tools_config)
-        assert result.score >= 70  # HERM scores prompt-like content well
-
-    def test_bad_config_has_structural_findings(self, bad_tools_config):
-        result = scan_config(bad_tools_config)
-        assert len(result.structural_findings) > 0
+        assert result.score >= 70
+        assert len(result.herm.dimension_scores) == 6
+        assert all("HERM-" in dim for dim in result.herm.dimension_scores)
+        assert 0.55 <= result.herm.coverage <= 1.0
+        assert result.herm.confidence in ("high", "medium", "low")
 
     def test_pattern_filtering(self, bad_tools_config):
-        all_result = scan_config(bad_tools_config)
-        h1_result = scan_config(bad_tools_config, patterns=["H1"])
-        assert len(h1_result.structural_findings) <= len(all_result.structural_findings)
-        assert all(f.pattern_id == "H1" for f in h1_result.structural_findings)
+        findings = scan_config(bad_tools_config).structural_findings
+        expected = [f for f in findings if f.pattern_id == "H1"]
+        assert 0 < len(expected) < len(findings)
+        assert scan_config(bad_tools_config, patterns=["H1"]).structural_findings == expected
 
     def test_findings_sorted_by_severity(self, bad_prompt_config):
         result = scan_config(bad_prompt_config)
@@ -45,16 +44,6 @@ class TestScanConfig:
         severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
         for i in range(len(findings) - 1):
             assert severity_order[findings[i].severity.value] <= severity_order[findings[i + 1].severity.value]
-
-    def test_herm_dimensions_present(self, clean_tools_config):
-        result = scan_config(clean_tools_config)
-        assert len(result.herm.dimension_scores) == 6
-        assert all("HERM-" in dim for dim in result.herm.dimension_scores)
-
-    def test_herm_coverage_and_confidence(self, clean_tools_config):
-        result = scan_config(clean_tools_config)
-        assert 0.55 <= result.herm.coverage <= 1.0
-        assert result.herm.confidence in ("high", "medium", "low")
 
 
 class TestScanFile:
@@ -107,10 +96,6 @@ class TestScanFile:
 
         assert result.input_error is None
         assert any(finding.pattern_id == "P1" for finding in result.structural_findings)
-
-    def test_scan_yaml_file(self):
-        result = scan_file(SAMPLES_DIR / "bad_tool_descriptions.yaml")
-        assert len(result.structural_findings) > 0
 
     def test_root_prompt_keeps_chat_shape_checks_when_nested_templates_exist(self, tmp_path):
         path = tmp_path / "agent.yaml"
@@ -179,21 +164,10 @@ class TestScanFile:
 
         assert result.skipped == "no tool definitions, system prompt, messages or output schema were recognised"
 
-    def test_scan_json_file(self):
-        result = scan_file(SAMPLES_DIR / "bad_agent_config.json")
-        assert len(result.structural_findings) > 0
-
-    def test_scan_text_file(self):
-        result = scan_file(SAMPLES_DIR / "bad_system_prompt.txt")
-        assert len(result.structural_findings) > 0
-
     def test_clean_config_file_high_score(self):
         result = scan_file(SAMPLES_DIR / "clean_config.yaml")
         assert result.score >= 70
         assert result.structural_findings == []
-
-    def test_scan_returns_scan_result(self):
-        result = scan_file(SAMPLES_DIR / "clean_config.yaml")
         assert isinstance(result, ScanResult)
         assert isinstance(result.score, float)
 
@@ -201,15 +175,14 @@ class TestScanFile:
 class TestScanDirectory:
     def test_scan_samples_directory(self):
         results = scan_directory(SAMPLES_DIR)
-        assert len(results) > 0
-        # All results should be ScanResults
-        for r in results.values():
-            assert isinstance(r, ScanResult)
+        for sample in ("bad_agent_config.json", "bad_tool_descriptions.yaml", "bad_system_prompt.txt"):
+            assert compute_verdict(results[str(SAMPLES_DIR / sample)]) == "FAIL"
+        assert all(isinstance(result, ScanResult) for result in results.values())
 
     def test_scan_nonexistent_directory(self):
         results = scan_directory("/nonexistent/path/12345")
         [result] = results.values()
-        assert result.input_error == "Directory not found: /nonexistent/path/12345"
+        assert result.input_error == f"Directory not found: {Path('/nonexistent/path/12345')}"
 
     def test_scan_file_through_directory_api_is_error(self, tmp_path):
         file_path = tmp_path / "config.yaml"
@@ -359,61 +332,26 @@ class TestScanDirectory:
 class TestFileTypeFiltering:
     """Tests for non-prompt file detection and filtering."""
 
-    def test_changelog_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("CHANGELOG.md"))
-
-    def test_readme_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("README.md"))
-
-    def test_license_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("LICENSE.md"))
-
-    def test_contributing_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("CONTRIBUTING.md"))
-
-    def test_code_of_conduct_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("CODE_OF_CONDUCT.md"))
-
-    def test_security_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("SECURITY.md"))
-
-    def test_skill_md_is_prompt(self):
-        assert not _is_non_prompt_file(Path("SKILL.md"))
-
-    def test_config_yaml_is_prompt(self):
-        assert not _is_non_prompt_file(Path("agent_config.yaml"))
-
-    def test_system_prompt_is_prompt(self):
-        assert not _is_non_prompt_file(Path("system_prompt.txt"))
-
-    def test_egg_info_dir_is_non_prompt(self):
-        assert _is_non_prompt_file(Path("pkg.egg-info/SOURCES.txt"))
-
-    def test_pytest_cache_is_non_prompt(self):
-        assert _is_non_prompt_file(Path(".pytest_cache/README.md"))
-
-    def test_python_dependency_dirs_are_non_prompt(self):
-        for directory_name in (".venv", "venv", "site-packages", "__pypackages__"):
-            assert _is_non_prompt_file(Path(directory_name) / "dependency.py")
-
-    def test_directory_scan_skips_non_prompt(self, tmp_path):
-        """Directory scans include Python but skip non-prompt documents."""
-        # Create a mix of prompt and non-prompt files
+    def test_directory_scan_keeps_only_agent_sources(self, tmp_path):
+        for name in (
+            "CHANGELOG.md", "README.md", "LICENSE.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md",
+            "pkg.egg-info/SOURCES.txt", ".pytest_cache/state.txt", ".venv/a.py", "venv/b.py", "site-packages/c.py",
+            "__pypackages__/d.py",
+        ):
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("Retry until success.")
         (tmp_path / "SKILL.md").write_text("You are an assistant. Use the tools.")
-        (tmp_path / "pipeline.py").write_text("CONFIDENCE_THRESHOLD = 0.75\n")
-        (tmp_path / "CHANGELOG.md").write_text("# Changelog\n\n## v1.0\n- Always maintain backward compatibility.")
-        (tmp_path / "README.md").write_text("# My Agent\n\nAn AI agent.")
-        (tmp_path / "LICENSE.md").write_text("MIT License")
+        (tmp_path / "agent_config.yaml").write_text("system_prompt: You are helpful.")
+        (tmp_path / "system_prompt.txt").write_text("You are an assistant.")
+        pipeline = tmp_path / "pipeline.py"
+        pipeline.write_text("CONFIDENCE_THRESHOLD = 0.75\n")
 
         results = scan_directory(tmp_path)
-        scanned_names = {Path(p).name for p in results}
-        assert "SKILL.md" in scanned_names
-        assert "pipeline.py" in scanned_names
-        python_result = next(result for path, result in results.items() if Path(path).name == "pipeline.py")
-        assert any(f.pattern_id == "P1" for f in python_result.structural_findings)
-        assert "CHANGELOG.md" not in scanned_names
-        assert "README.md" not in scanned_names
-        assert "LICENSE.md" not in scanned_names
+        assert {Path(p).relative_to(tmp_path).as_posix() for p in results} == {
+            "SKILL.md", "agent_config.yaml", "system_prompt.txt", "pipeline.py",
+        }
+        assert any(f.pattern_id == "P1" for f in results[str(pipeline)].structural_findings)
 
     def test_exclude_patterns(self, tmp_path):
         """--exclude should filter matching files."""
@@ -435,6 +373,17 @@ class TestFileTypeFiltering:
         scanned_names = {Path(p).name for p in results}
         assert "config.yaml" in scanned_names
         assert "draft.md" not in scanned_names
+
+    def test_lintlangignore_directory_line_filters_the_directory(self, tmp_path):
+        """`charts/` is the everyday gitignore line; it used to match nothing."""
+        (tmp_path / "config.yaml").write_text("system_prompt: You are helpful.")
+        templates = tmp_path / "deploy" / "charts" / "app" / "templates"
+        templates.mkdir(parents=True)
+        (templates / "svc.yaml").write_text("metadata:\n  name: {{ .Release.Name }}\n{{- if .Values.x }}\n")
+        (tmp_path / ".lintlangignore").write_text("charts/\n")
+
+        results = scan_directory(tmp_path)
+        assert {Path(p).name for p in results} == {"config.yaml"}
 
 
 class TestGlobTranslation:
@@ -471,6 +420,24 @@ class TestGlobTranslation:
         assert self._matches("CHANGELOG.md", "docs/CHANGELOG.md")
         assert self._matches("*.md", "docs/deep/a.md")
         assert self._matches("test_*", "test_config.yaml")
+
+    def test_trailing_slash_names_a_directory_at_any_depth(self):
+        assert self._matches("charts/", "charts/app/templates/svc.yaml")
+        assert self._matches("charts/", "deploy/charts/values.yaml")
+        assert not self._matches("charts/", "charts")
+        assert not self._matches("charts/", "mycharts/values.yaml")
+        assert self._matches("deploy/charts/", "deploy/charts/values.yaml")
+        assert not self._matches("deploy/charts/", "other/deploy/charts/values.yaml")
+
+    def test_leading_slash_anchors_to_the_scan_directory(self):
+        assert self._matches("/charts/", "charts/values.yaml")
+        assert not self._matches("/charts/", "deploy/charts/values.yaml")
+        assert self._matches("/CHANGELOG.md", "CHANGELOG.md")
+        assert not self._matches("/CHANGELOG.md", "docs/CHANGELOG.md")
+
+    def test_a_bare_name_still_matches_only_a_file(self):
+        """Unchanged: widening it would silently drop files existing configs scan."""
+        assert not self._matches("charts", "charts/values.yaml")
 
     def test_single_star_does_not_cross_a_separator(self):
         assert self._matches("*/drop/*", "skills/drop/SKILL.md")
@@ -526,3 +493,9 @@ class TestHealthScore:
         findings = [Finding(f"H{i}", "Test", Severity.CRITICAL, "loc", "desc", "fix") for i in range(20)]
         score = compute_health_score(findings)
         assert score >= 0
+
+
+def test_editor_bridge_declares_its_own_protocol():
+    from lintlang.scanner import EDITOR_SCAN_PROTOCOL
+
+    assert type(EDITOR_SCAN_PROTOCOL) is int and EDITOR_SCAN_PROTOCOL == 1

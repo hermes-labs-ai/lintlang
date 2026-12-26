@@ -1,0 +1,2 @@
+scan fixtures/broken/release-drafter/SKILL.md --patterns H1 --fail-on fail
+scan fixtures/fixed/release-drafter/SKILL.md --patterns H1 --fail-on fail

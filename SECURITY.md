@@ -1,26 +1,32 @@
 # Security Policy
 
-## Reporting a Vulnerability
+## Report a vulnerability privately
 
-If you discover a security vulnerability in lintlang, please report it responsibly.
+Email [roli@hermes-labs.ai](mailto:roli@hermes-labs.ai). Include the LintLang
+version, installation source, affected integration and a minimal description
+of the impact. Share only sanitized example inputs and diagnostics. Keep
+credentials, private prompts and other sensitive content out of reports and
+public issues.
 
-**Do not open a public issue for security vulnerabilities.**
+Maintainers assess reports and coordinate disclosure with reporters.
 
-Instead, email us at: **roli@hermes-labs.ai**
+## Supported versions
 
-Include:
-- A description of the vulnerability.
-- Steps to reproduce the issue.
-- Any relevant logs or output.
+Security fixes are made for the latest stable [LintLang release](https://github.com/hermes-labs-ai/lintlang/releases/latest).
+Updates to integrations and marketplaces follow their respective release paths.
+Check which CLI version your integration actually runs.
 
-## Response Timeline
+## Trust boundaries
 
-- **Acknowledgment**: Within 48 hours of your report.
-- **Assessment**: Within 7 days we will confirm the issue and outline next steps.
-- **Fix**: We aim to release a patch within 30 days of confirmation.
-
-## Supported Versions
-
-Security updates are applied to the latest release only.
-
-Thank you for helping keep lintlang safe.
+- CLI scans and preflight run locally without model calls. Installation and
+  integration hosts may separately use the network to retrieve packages or
+  upload reports.
+- LintLang reads the named input or eligible files in the selected directories.
+  Explicitly requested fixes and output options write files. Repository scans do
+  not follow discovered symlinks. Treat the selected workspace, working
+  directory and installed tooling as part of the scan's trust boundary.
+- Reports can contain paths and excerpts from inputs. Share JSON, SARIF and
+  terminal output only with readers allowed to see those inputs.
+- Run scans of untrusted repositories with least-privilege credentials,
+  appropriate process limits and read-only inputs where possible. A clean
+  result covers the selected static checks and recognized inputs.

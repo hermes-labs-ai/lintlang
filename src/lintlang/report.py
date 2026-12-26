@@ -226,14 +226,14 @@ def format_terminal(
                 # never actually appears anywhere a human reads.
                 code = f"{f.sub_id} " if f.sub_id else ""
                 where = f.location
-                if f.source_region is not None and result.file:
+                if f.source_region is not None and result.file and not f.related_locations:
                     where = f"{result.file}:{f.source_region.start_line}  {DIM}{f.location}{RESET}"
                 lines.append(
                     f"    {color}{icon_f} [{f.severity.value.upper()}]{RESET} "
                     f"{BOLD}{code}{RESET}{where}"
                 )
                 lines.append(f"      {f.description}")
-                if f.evidence:
+                if f.evidence and not f.related_locations:
                     lines.append(f'      {DIM}Evidence: "{f.evidence}"{RESET}')
                 if show_suggestions:
                     lines.append(f"      {DIM}→ {f.suggestion}{RESET}")
@@ -326,12 +326,14 @@ def format_markdown(
             for f in pattern_findings:
                 severity_badge = f"**[{f.severity.value.upper()}]**"
                 code = f"{f.sub_id} " if f.sub_id else ""
-                line_md = f" (line {f.source_region.start_line})" if f.source_region is not None else ""
+                line_md = ""
+                if f.source_region is not None and not f.related_locations:
+                    line_md = f" (line {f.source_region.start_line})"
                 lines.append(f"#### {severity_badge} {code}`{f.location}`{line_md}")
                 lines.append("")
                 lines.append(f"{f.description}")
                 lines.append("")
-                if f.evidence:
+                if f.evidence and not f.related_locations:
                     lines.append(f'> Evidence: *"{f.evidence}"*')
                     lines.append("")
                 if show_suggestions:
@@ -375,11 +377,43 @@ def _verdict_short(verdict: str) -> tuple[str, str]:
     }.get(verdict, ("\u274c ERROR", BRIGHT_RED))
 
 
-def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
-    """Format a summary table for multi-file scans.
+def _summary_examples(results: dict[str, ScanResult]) -> list[str]:
+    """Keep the next file to inspect visible after a long terminal table."""
+    counts: dict[tuple[str, Severity], int] = {}
+    examples: dict[tuple[str, Severity], tuple[str, int | None]] = {}
+    errors = []
+    for path, result in results.items():
+        label = path if path.isprintable() else repr(path)
+        if result.input_error is not None:
+            errors.append(label)
+            continue
+        if result.skipped is not None:
+            continue
+        for finding in result.structural_findings:
+            key = finding.code, finding.severity
+            counts[key] = counts.get(key, 0) + 1
+            line = finding.source_region.start_line if finding.source_region else None
+            if key not in examples or (examples[key][1] is None and line is not None):
+                examples[key] = label, line
 
-    Only produced when more than one file was scanned.
-    """
+    lines = []
+    if errors:
+        lines.append(f"  Input errors ({len(errors)})  {errors[0]}")
+    if counts:
+        lines.append("  Findings by severity and rule (one example each)")
+        ranked = sorted(counts, key=lambda k: (-k[1].score, -counts[k], k[0]))
+        for code, severity in ranked[:3]:
+            path, line = examples[code, severity]
+            location = f"{path}:{line}" if line is not None else path
+            lines.append(f"  [{severity.value.upper()}] {code} ({counts[code, severity]})  {location}")
+        if len(ranked) > 3:
+            extra = len(ranked) - 3
+            lines.append(f"  + {extra} more group{'s' if extra != 1 else ''} above")
+    return lines
+
+
+def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
+    """Format a summary table when more than one input has a result."""
     if len(results) <= 1:
         return ""
 
@@ -406,9 +440,9 @@ def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
     col_findings = max(col_findings, 23)
 
     # Also need room for footer text
-    n_files = len(results)
-    footer_file = f"{n_files} files scanned in {elapsed:.2f}s"
-    col_file = max(col_file, len(footer_file))
+    inspected = verdict_counts["PASS"] + verdict_counts["REVIEW"] + verdict_counts["FAIL"]
+    footer_coverage = f"{inspected} of {len(results)} inputs inspected in {elapsed:.2f}s"
+    col_file = max(col_file, len(footer_coverage))
 
     lines: list[str] = []
     lines.append("")
@@ -443,10 +477,10 @@ def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
     fail_str = f"{BRIGHT_RED}{verdict_counts['FAIL']} FAIL{RESET}"
     error_str = f"{BRIGHT_RED}{verdict_counts['ERROR']} ERROR{RESET}"
 
-    # Row 1: file count + PASS + cost
+    # Row 1: coverage + PASS + cost
     cost_str = "$0.00 | 0 LLM calls"
     lines.append(
-        f"  \u2502 {footer_file:<{col_file}} "
+        f"  \u2502 {footer_coverage:<{col_file}} "
         f"\u2502 {pass_str}{' ' * (col_verdict - _ansi_len(pass_str))} "
         f"\u2502 {cost_str:<{col_findings}} \u2502"
     )
@@ -479,6 +513,7 @@ def format_summary_table(results: dict[str, ScanResult], elapsed: float) -> str:
 
     # Bottom border
     lines.append(f"  \u2514{'─' * (col_file + 2)}\u2534{'─' * (col_verdict + 2)}\u2534{'─' * (col_findings + 2)}\u2518")
+    lines.extend(_summary_examples(results))
     lines.append("")
 
     return "\n".join(lines)

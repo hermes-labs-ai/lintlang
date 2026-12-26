@@ -1,0 +1,152 @@
+"""A timeout can trigger a retry without putting a limit on the retries."""
+
+from pathlib import Path
+
+import pytest
+
+from lintlang.patterns import Severity
+from lintlang.scanner import scan_file, scan_source
+
+SAMPLE = Path(__file__).parents[1] / "samples" / "h2-retry-timeout.md"
+
+
+def test_service_timeout_heading_does_not_bound_the_retry():
+    result = scan_file(SAMPLE, explicit=True)
+    assert not result.input_error
+    findings = [f for f in result.structural_findings if f.pattern_id == "H2"]
+    assert len(findings) == 1
+    assert findings[0].severity == Severity.CRITICAL
+    assert findings[0].source_region.start_line == 7
+
+
+@pytest.mark.parametrize("heading", ["## If the API times out", "### When requests time out:"])
+def test_timeout_trigger_before_bulleted_retry(heading):
+    result = scan_source(f"{heading}\n- Retry until success.", "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("text", [
+    "## If the API times out\nRetry until success or until the job times out.",
+    "## If the API times out\nRetry until success, at most 3 times.",
+    "## If the API times out\nDo not retry until success.",
+    '## If the API times out\nExample: "Retry until success."',
+    "## Stop when the job times out\nRetry until success.",
+    "## If the API times out\nRetry until success with a 10 second budget.",
+    "Stop after 3 retries\n## If the API times out\nRetry until success.",
+    "Retry until the job times out.",
+])
+def test_timeout_stops_other_limits_and_non_directives_stay_clear(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("separator", [" ", "\n", "\n- "])
+@pytest.mark.parametrize("heading", ["## If the service times out", "## If the service fails"])
+def test_immediate_attempt_cap_still_bounds_a_retry(heading, separator):
+    text = f"{heading}\n- Retry until success.{separator}Stop after 3 attempts."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("later", [
+    "Do not stop after 3 attempts.",
+    "Stop after 3 attempts only in test mode.",
+    "Log the response. Stop after 3 attempts.",
+    "Stop after 3 unrelated checks.",
+    "\nStop after 3 attempts.",
+])
+def test_unrelated_or_qualified_limits_do_not_hide_the_retry(later):
+    text = f"## If the service times out\nRetry until success.\n{later}"
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+def test_request_timeout_in_error_mapping_is_a_trigger():
+    result = scan_file(SAMPLE.with_name("h2-retry-error.md"), explicit=True)
+    assert not result.input_error
+    finding, = [f for f in result.structural_findings if f.pattern_id == "H2"]
+    assert finding.severity == Severity.CRITICAL
+    assert finding.source_region.start_line == 3
+
+
+@pytest.mark.parametrize("text", [
+    "If the request times out, retry until success.",
+    "- When requests time out, retry until success.",
+    "Error: CRM request times out -> Retry until success.",
+])
+def test_timeout_trigger_before_inline_retry(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("text", [
+    "If the request times out, retry until success or until the job times out.",
+    "If the request times out, retry until success. Stop after 3 attempts.",
+    "Error: CRM request times out → Retry until success, at most 3 times.",
+    "Error: CRM request times out → Do not retry until success.",
+    "Stop when the job times out, retry until success.",
+    "If the request times out, retry until the job times out.",
+    "If the request times out, retry until success within a 10 second budget.",
+])
+def test_inline_error_does_not_remove_a_real_limit_or_prohibition(text):
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+def test_reporting_the_error_preserves_the_attempt_cap():
+    result = scan_file(SAMPLE.with_name("h2-retry-report.md"), explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("cap", [
+    "Stop after 2 attempts and report the error.",
+    "Stop after 3 retries and return the failure.",
+    "Stop after 2 attempts\r\nand report the error.",
+    "Stop after 2 attempts and report\nthe error",
+])
+def test_stop_and_report_is_bounded(cap):
+    result = scan_source(f"Retry until success. {cap}", "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("cap", [
+    "Stop after 2 attempts and report the error only in test mode.",
+    "Stop after 2 attempts and report the error\nif the operator is present.",
+    "Stop after 2 attempts\nand report the error only in test mode.",
+    "Stop after 2 attempts and report the error\nONLY in test mode.",
+    "Stop after 2 attempts and return the failure\nprovided the user agrees.",
+    "Stop after 2 attempts and continue retrying.",
+    "In a different task, stop after 2 attempts and report the error.",
+    "\n## Inventory\nStop after 2 attempts and report the error.",
+])
+def test_qualified_or_unrelated_reporting_does_not_bound_retry(cap):
+    result = scan_source(f"Retry until success.\n{cap}", "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert any(f.pattern_id == "H2" and f.severity == Severity.CRITICAL for f in result.structural_findings)
+
+
+@pytest.mark.parametrize(("prompt", "line"), [
+    ("## Upload\nRetry until success\n## Download\nRetry until success.", 2),
+    ("- Retry until success\n- Fetch the status.", 1),
+    ("Retry until success\nRetry until success.", 1),
+])
+def test_reporting_cap_only_applies_to_its_own_success_condition(prompt, line):
+    text = f"{prompt}\nStop after 2 attempts and report the error."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [line]
+
+
+def test_wrapped_success_condition_keeps_its_cap():
+    text = "Retry until\nit works. Stop after 2 attempts and report the error."
+    result = scan_source(text, "AGENTS.md", explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)

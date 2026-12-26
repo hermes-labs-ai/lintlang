@@ -22,10 +22,14 @@ Architecture:
 from __future__ import annotations
 
 import ast
+import io
 import re
+import tokenize
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .parsers import read_file_text
 from .patterns import AgentConfig, Finding, Severity, SourceRegion
 
 # ── Prompt detection heuristics ──────────────────────────────────────
@@ -115,22 +119,13 @@ class ExtractedTool:
 _TOOL_SCHEMA_KEYWORDS = ("inputSchema", "input_schema", "parameters", "parameters_json_schema", "args_schema")
 
 
-def _enclosing_collection(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str:
-    """Tools in one list literal are offered together; tools elsewhere in the file
-    (another function, another test) are not, and must not be compared."""
-    parent = parents.get(node)
-    if isinstance(parent, (ast.List, ast.Tuple, ast.Set)):
-        return f"list@{parent.lineno}"
-    return f"single@{getattr(node, 'lineno', 0)}"
-
-
-def _literal_tools(tree: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[ExtractedTool]:
+def _literal_tools(parents: dict[ast.AST, ast.AST]) -> list[ExtractedTool]:
     """Tools declared as `Tool(name=..., description=..., inputSchema=...)` calls
     or as dict literals with the same keys — how MCP servers written in Python
     declare them. Only literal names and descriptions are read; nothing runs."""
     found: list[ExtractedTool] = []
-    for node in ast.walk(tree):
-        fields: dict[str, ast.AST] = {}
+    groups: dict[ast.AST, int] = {}
+    for node in parents:
         if isinstance(node, ast.Call):
             fields = {kw.arg: kw.value for kw in node.keywords if kw.arg}
         elif isinstance(node, ast.Dict):
@@ -138,6 +133,8 @@ def _literal_tools(tree: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[Extra
                 k.value: v for k, v in zip(node.keys, node.values, strict=False)
                 if isinstance(k, ast.Constant) and isinstance(k.value, str)
             }
+        else:
+            continue
         if "name" not in fields or not any(key in fields for key in _TOOL_SCHEMA_KEYWORDS):
             continue
         name_node = fields["name"]
@@ -160,6 +157,12 @@ def _literal_tools(tree: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[Extra
             schema_readable = False
         else:
             schema_readable = isinstance(schema, dict)
+        # Only direct siblings of a collection literal are offered together.
+        # Nested tuples and chained calls can share a start position, so use
+        # node identity internally and expose a deterministic ordinal.
+        parent = parents.get(node)
+        owner = parent if isinstance(parent, (ast.List, ast.Tuple, ast.Set)) else node
+        ordinal = groups.setdefault(owner, len(groups))
         found.append(
             ExtractedTool(
                 name=name,
@@ -167,7 +170,7 @@ def _literal_tools(tree: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[Extra
                 parameters=schema if isinstance(schema, dict) else {},
                 has_schema=schema_readable,
                 line=getattr(node, "lineno", 1),
-                group=_enclosing_collection(node, parents),
+                group=f"literal@{ordinal}",
             )
         )
     return found
@@ -211,42 +214,57 @@ def _classify_prompt(text: str) -> list[str]:
     return matches
 
 
-def _get_assignment_target(node: ast.Assign) -> str:
-    """Get the variable name from an assignment, if simple."""
-    if len(node.targets) == 1:
+def _get_assignment_target(node: ast.Assign | ast.AnnAssign) -> str:
+    """Get the variable name from a single-target assignment."""
+    if isinstance(node, ast.AnnAssign):
+        target = node.target
+    elif len(node.targets) == 1:
         target = node.targets[0]
-        if isinstance(target, ast.Name):
-            return target.id
-        if isinstance(target, ast.Attribute):
-            return target.attr
+    else:
+        return ""
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute):
+        return target.attr
     return ""
 
 
-def _has_calibration_comment(source_lines: list[str], line_idx: int) -> tuple[bool, str]:
-    """Check if there's a calibration/justification comment near a threshold assignment."""
-    calibration_words = {
-        "calibrat",
-        "tuned",
-        "measured",
-        "empirical",
-        "validated",
-        "tested",
-        "experiment",
-        "ablation",
-        "from distribution",
-        "derived",
-    }
-    # Check 3 lines before and the line itself
-    for offset in range(-3, 2):
-        idx = line_idx + offset
-        if 0 <= idx < len(source_lines):
-            line = source_lines[idx]
-            comment_match = re.search(r"#\s*(.+)", line)
-            if comment_match:
-                comment = comment_match.group(1).lower()
-                if any(w in comment for w in calibration_words):
-                    return True, comment_match.group(1)
-    return False, ""
+_EVIDENCE = (
+    r"(?:(?:re|pre)?calibrat\w*|(?:(?:fine|hand)_?)?tuned|measured|empirical\w*|validated|"
+    r"(?:back)?tested|experiment\w*|ablation\w*|from distributions?|derived)\b"
+)
+_CALIBRATION = re.compile(
+    r"\b(?P<negated>(?:not|never|no|without|hasn['’]t)(?:\s+(?:yet|properly|been))?\s+|un-?)?"
+    + _EVIDENCE, re.I,
+)
+_JOIN = re.compile(r"\s+|\s*[/,]\s*|\s*(?:,\s*)?(?:and|or)\s+", re.I)
+_PENDING = re.compile(r"(?:\s+|\s*:\s*)(?:pending|needed|missing)\b", re.I)
+
+
+def _has_calibration(text: str) -> bool:
+    """Apply denials and pending markers to contiguous runs of evidence words."""
+    end = 0
+    denied = False
+    for match in _CALIBRATION.finditer(text):
+        if not end or match["negated"] or not _JOIN.fullmatch(text, end, match.start()):
+            if end and not denied and not _PENDING.match(text, end):
+                return True
+            denied = bool(match["negated"])
+        end = match.end()
+    return bool(end and not denied and not _PENDING.match(text, end))
+
+
+def _calibration_comments(source: str) -> dict[int, str]:
+    """Index actual Python comments, using the same physical lines as the AST."""
+    comments = {}
+    stream = io.StringIO(source, newline=None)
+    for token in tokenize.generate_tokens(stream.readline):
+        if token.type != tokenize.COMMENT:
+            continue
+        text = token.string[1:].lstrip()
+        if _has_calibration(text):
+            comments[token.start[0]] = text
+    return comments
 
 
 _PROMPT_NAME = re.compile(
@@ -259,18 +277,20 @@ _NOT_PROMPT_CALL = re.compile(
 )
 
 
-def _docstring_nodes(tree: ast.AST) -> set[ast.AST]:
-    """String nodes that are documentation for a human, not a prompt for a model."""
-    found: set[ast.AST] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            body = getattr(node, "body", [])
-            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                found.add(body[0].value)
-        # A bare string statement anywhere (attribute docstring, commented-out block)
-        if isinstance(node, ast.Expr) and isinstance(node.value, (ast.Constant, ast.JoinedStr)):
-            found.add(node.value)
-    return found
+def _index_parents(tree: ast.Module) -> dict[ast.AST, ast.AST]:
+    """Index child nodes in the same breadth-first order as ast.walk.
+
+    The module root is never a candidate. Operators and contexts can be
+    shared across expressions, but none of those nodes are candidates either.
+    """
+    parents: dict[ast.AST, ast.AST] = {}
+    pending: deque[ast.AST] = deque([tree])
+    while pending:
+        parent = pending.popleft()
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
+            pending.append(child)
+    return parents
 
 
 def _call_name(call: ast.Call) -> str:
@@ -345,7 +365,9 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
         ExtractionResult with extracted prompts, thresholds, and any parse errors.
     """
     result = ExtractionResult(source_file=source_file)
-    source_lines = source.splitlines()
+    # ast.parse accepts decoded text but treats an initial UTF-8 signature as syntax.
+    source = source.removeprefix("\ufeff")
+    calibration_comments: dict[int, str] | None = None
 
     try:
         tree = ast.parse(source)
@@ -353,18 +375,15 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
         result.parse_errors.append(f"SyntaxError at line {e.lineno}: {e.msg}")
         return result
 
-    parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
-        for child in ast.iter_child_nodes(parent):
-            parents[child] = parent
-    result.tools = _literal_tools(tree, parents)
-    docstrings = _docstring_nodes(tree)
+    parents = _index_parents(tree)
+    result.tools = _literal_tools(parents)
 
-    # Walk the AST
-    for node in ast.walk(tree):
+    for node in parents:
         # ── Extract prompts from string literals ──
         if isinstance(node, (ast.Constant, ast.JoinedStr)):
-            if node in docstrings or isinstance(parents.get(node), ast.JoinedStr):
+            # Docstrings and other bare string statements are Expr values.
+            # Parts of an f-string are handled by their enclosing JoinedStr.
+            if isinstance(parents[node], (ast.Expr, ast.JoinedStr)):
                 continue
             text = _get_string_value(node)
             if text is None:
@@ -381,7 +400,7 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
                 result.prompts.append(prompt)
 
         # ── Extract thresholds from numeric assignments ──
-        if isinstance(node, ast.Assign):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
             target_name = _get_assignment_target(node)
             if not target_name:
                 continue
@@ -397,16 +416,25 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
             if (
                 isinstance(value_node, ast.Constant)
                 and isinstance(value_node.value, (int, float))
+                and not isinstance(value_node.value, bool)
                 and value_node.value != 0
             ):
-                line_idx = (node.lineno or 1) - 1
-                has_cal, cal_text = _has_calibration_comment(source_lines, line_idx)
+                if calibration_comments is None:
+                    try:
+                        calibration_comments = _calibration_comments(source)
+                    except (tokenize.TokenError, SyntaxError):
+                        # Older tokenizers can reject AST-valid continuations.
+                        # Discard partial evidence and never retry per threshold.
+                        calibration_comments = {}
+                        result.parse_errors.append("Could not inspect threshold calibration comments")
+                nearby = range(node.lineno - 3, node.lineno + 2)
+                cal_text = next((calibration_comments[n] for n in nearby if n in calibration_comments), "")
                 threshold = ExtractedThreshold(
                     name=target_name,
                     value=float(value_node.value),
                     source_file=source_file,
                     line=node.lineno or 0,
-                    has_comment=has_cal,
+                    has_comment=bool(cal_text),
                     comment_text=cal_text,
                 )
                 result.thresholds.append(threshold)
@@ -415,9 +443,8 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
     seen_texts: set[str] = set()
     unique_prompts: list[ExtractedPrompt] = []
     for p in result.prompts:
-        key = p.text[:200]  # First 200 chars as dedup key
-        if key not in seen_texts:
-            seen_texts.add(key)
+        if p.text not in seen_texts:
+            seen_texts.add(p.text)
             unique_prompts.append(p)
     result.prompts = unique_prompts
 
@@ -427,7 +454,10 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
 def extract_from_python_file(path: str | Path) -> ExtractionResult:
     """Extract LLM prompts and thresholds from a Python file."""
     path = Path(path)
-    source = path.read_text(encoding="utf-8", errors="ignore")
+    try:
+        source = read_file_text(path)
+    except UnicodeDecodeError as error:
+        return ExtractionResult(source_file=str(path), parse_errors=[str(error)])
     return extract_from_python(source, source_file=str(path))
 
 
@@ -442,6 +472,9 @@ def detect_uncalibrated_thresholds(result: ExtractionResult) -> list[Finding]:
     boost multipliers) are a common source of silent failures. This detector
     flags threshold-like assignments that lack a calibration comment.
     """
+    # An incomplete comment index cannot establish that a comment is absent.
+    if result.parse_errors:
+        return []
     findings: list[Finding] = []
     for t in result.thresholds:
         if not t.has_comment:

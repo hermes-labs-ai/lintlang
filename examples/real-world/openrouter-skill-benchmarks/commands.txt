@@ -1,1 +1,1 @@
-scan input/SKILL.md
+scan input/openrouter-benchmarks/SKILL.md

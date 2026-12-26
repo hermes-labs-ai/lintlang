@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import unittest
+from unittest.mock import patch
 
 from lintlang.preflight import (
     ActionId,
@@ -113,6 +114,59 @@ class StatusAndRuleTests(unittest.TestCase):
                 self.assertIs(result.status, expected_status)
                 self.assertEqual(result.exit_code, expected_exit)
                 self.assertEqual(len(result.actions), 4)
+
+    def test_malformed_context_values_return_errors_without_crashing(self) -> None:
+        cyclic: list = []
+        cyclic.append(cyclic)
+        nested: list = []
+        for _ in range(1100):
+            nested = [nested]
+        for value in (cyclic, nested, 10**5000):
+            with self.subTest(value_type=type(value).__name__):
+                request = PreflightRequest(
+                    "Hello",
+                    context=ContextContract(
+                        bindings=(ContextBinding("key", value, ContextSource.USER, Delivery.SIDE_CHANNEL),),
+                    ),
+                )
+                result = preflight_text(request)
+                self.assertIs(result.status, Status.ERROR)
+                self.assertEqual(result.diagnostics[0].code, "INVALID_BINDING")
+                self.assertEqual(result.diagnostics[0].context_pointer, "/bindings/0")
+                self.assertEqual(result.to_json(), preflight_text(request).to_json())
+
+        valid = PreflightRequest(
+            "Hello",
+            context=ContextContract(
+                bindings=(ContextBinding("key", "value", ContextSource.USER, Delivery.SIDE_CHANNEL),),
+            ),
+        )
+        self.assertIs(preflight_text(valid).status, Status.ALLOW)
+
+    def test_context_serialization_recursion_error_is_reported(self) -> None:
+        from lintlang.preflight import engine
+
+        original = engine._canonical_bytes
+        calls = 0
+
+        def fail_once(value):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RecursionError("simulated encoder recursion limit")
+            return original(value)
+
+        request = PreflightRequest(
+            "Hello",
+            context=ContextContract(
+                bindings=(ContextBinding("key", [], ContextSource.USER, Delivery.SIDE_CHANNEL),),
+            ),
+        )
+        with patch.object(engine, "_canonical_bytes", side_effect=fail_once):
+            result = preflight_text(request)
+        self.assertIs(result.status, Status.ERROR)
+        self.assertEqual(result.diagnostics[0].code, "INVALID_BINDING")
+        self.assertGreater(calls, 1)
 
     def test_pf001_exact_original_unicode_span(self) -> None:
         prompt = "🐊 e\N{COMBINING ACUTE ACCENT} — Is it true that wetlands help?"
@@ -225,67 +279,36 @@ class StatusAndRuleTests(unittest.TestCase):
         self.assertEqual(finding["proposition"]["source"], "context")
         self.assertEqual(finding["proposition"]["json_pointer"], "/constraints/0/value")
 
-    def test_pf005_checks_every_format_mention_in_both_orders(self) -> None:
+    def test_pf005_alternatives_resolve_but_sequences_and_conjunctions_conflict(self) -> None:
         cases = (
+            ("Return JSON or markdown.", "markdown", ()),
+            ("Return markdown or JSON.", "json", ()),
+            ("Return either JSON, or markdown.", "markdown", ()),
+            ("Either return markdown or return JSON.", "json", ()),
+            ("Return JSON and/or markdown.", "markdown", ()),
+            ("Return markdown/JSON.", "json", ()),
+            ("Return JSON and markdown.", "markdown", ("JSON",)),
             ("Return JSON, then markdown.", "markdown", ("JSON",)),
             ("Return markdown, then JSON.", "json", ("markdown",)),
+            ("Return JSON, markdown.", "markdown", ("JSON",)),
+            ("Return JSON or markdown, then JSON.", "markdown", ("JSON",)),
+            ("Return JSON or YAML, then markdown.", "markdown", ("JSON",)),
         )
-        for prompt, expected_format, conflicting_mentions in cases:
-            with self.subTest(prompt=prompt):
-                result = preflight_text(
-                    PreflightRequest(
-                        prompt,
-                        context=ContextContract(
-                            constraints=(ContextConstraint(ConstraintKind.OUTPUT_FORMAT, expected_format),)
-                        ),
-                    )
-                )
-                self.assertIs(result.status, Status.HOLD)
-                self.assertEqual([item.rule_id for item in result.findings], ["PF005"])
-                self.assertEqual(
-                    tuple(prompt[item.trigger.span.start : item.trigger.span.end] for item in result.findings),
-                    conflicting_mentions,
-                )
-
-    def test_pf005_accepts_typed_format_that_resolves_an_explicit_alternative(self) -> None:
-        cases = (
-            ("Return JSON or markdown.", "markdown"),
-            ("Return markdown or JSON.", "json"),
-            ("Return either JSON, or markdown.", "markdown"),
-            ("Either return markdown or return JSON.", "json"),
-            ("Return JSON and/or markdown.", "markdown"),
-            ("Return markdown/JSON.", "json"),
-        )
-        for prompt, expected_format in cases:
+        for prompt, expected_format, conflicts in cases:
             with self.subTest(prompt=prompt, expected_format=expected_format):
-                result = preflight_text(
-                    PreflightRequest(
-                        prompt,
-                        context=ContextContract(
-                            constraints=(ContextConstraint(ConstraintKind.OUTPUT_FORMAT, expected_format),)
-                        ),
-                    )
-                )
-                self.assertIs(result.status, Status.ALLOW)
-                self.assertEqual(result.findings, ())
-
-    def test_pf005_alternatives_do_not_mask_conjoined_or_sequential_conflicts(self) -> None:
-        cases = (
-            ("Return JSON and markdown.", ("JSON",)),
-            ("Return JSON, then markdown.", ("JSON",)),
-            ("Return JSON, markdown.", ("JSON",)),
-            ("Return JSON or markdown, then JSON.", ("JSON",)),
-            ("Return JSON or YAML, then markdown.", ("JSON",)),
-        )
-        context = ContextContract(constraints=(ContextConstraint(ConstraintKind.OUTPUT_FORMAT, "markdown"),))
-        for prompt, conflicting_mentions in cases:
-            with self.subTest(prompt=prompt):
+                constraint = ContextConstraint(ConstraintKind.OUTPUT_FORMAT, expected_format)
+                context = ContextContract(constraints=(constraint,))
                 result = preflight_text(PreflightRequest(prompt, context=context))
-                self.assertIs(result.status, Status.HOLD)
+                self.assertIs(result.status, Status.HOLD if conflicts else Status.ALLOW)
+                self.assertEqual([item.rule_id for item in result.findings], ["PF005"] * len(conflicts))
                 self.assertEqual(
                     tuple(prompt[item.trigger.span.start : item.trigger.span.end] for item in result.findings),
-                    conflicting_mentions,
+                    conflicts,
                 )
+                if conflicts:
+                    self.assertEqual(result.findings[0].trigger.span.start, prompt.rindex(conflicts[0]))
+                else:
+                    self.assertEqual(result.findings, ())
 
     def test_pf005_preserves_repeated_conflicting_format_spans(self) -> None:
         prompt = "Return JSON, JSON, then markdown, then JSON."
@@ -360,48 +383,26 @@ class ScopeTests(unittest.TestCase):
                 self.assertTrue(all(not item.required for item in result.coverage))
                 self.assertTrue(all(item.state.value == "NOT_REQUIRED" for item in result.coverage))
 
-    def test_enabled_optional_rules_report_parser_loss_without_unavailable(self) -> None:
-        policy = PreflightPolicy(enabled_rules=("PF001",), required_rules=())
-        for prompt in ("`", '"', "Explain (this"):
-            with self.subTest(prompt=prompt):
-                result = preflight_text(PreflightRequest(prompt, policy=policy))
-                self.assertIs(result.status, Status.ALLOW)
-                self.assertEqual([item.code for item in result.diagnostics], ["UNSAFE_SCOPE"])
-                self.assertEqual(result.diagnostics[0].severity.value, "WARNING")
-                scope_coverage = next(item for item in result.coverage if item.component == "scope-parser")
-                rule_coverage = next(item for item in result.coverage if item.component == "PF001")
-                self.assertFalse(scope_coverage.required)
-                self.assertFalse(rule_coverage.required)
-                self.assertEqual(scope_coverage.state.value, "NONE")
-                self.assertEqual(rule_coverage.state.value, "NONE")
-
-    def test_enabled_optional_rules_report_language_loss_without_unavailable(self) -> None:
-        policy = PreflightPolicy(enabled_rules=("PF001",), required_rules=())
-        result = preflight_text(PreflightRequest("Assess the evidence.", language="fr", policy=policy))
-
-        self.assertIs(result.status, Status.ALLOW)
-        self.assertEqual([item.code for item in result.diagnostics], ["UNSUPPORTED_LANGUAGE"])
-        self.assertEqual(result.diagnostics[0].severity.value, "WARNING")
-        scope_coverage = next(item for item in result.coverage if item.component == "scope-parser")
-        rule_coverage = next(item for item in result.coverage if item.component == "PF001")
-        self.assertFalse(scope_coverage.required)
-        self.assertFalse(rule_coverage.required)
-        self.assertEqual(scope_coverage.state.value, "NONE")
-        self.assertEqual(rule_coverage.state.value, "NONE")
-
-    def test_required_rules_keep_genuine_scope_loss_unavailable(self) -> None:
-        policy = PreflightPolicy(enabled_rules=("PF001",), required_rules=("PF001",))
-        for prompt in ("`", '"', "Explain (this"):
-            with self.subTest(prompt=prompt):
-                result = preflight_text(PreflightRequest(prompt, policy=policy))
-                self.assertIs(result.status, Status.UNAVAILABLE)
-                self.assertEqual(result.diagnostics[0].code, "UNSAFE_SCOPE")
-                scope_coverage = next(item for item in result.coverage if item.component == "scope-parser")
-                rule_coverage = next(item for item in result.coverage if item.component == "PF001")
-                self.assertTrue(scope_coverage.required)
-                self.assertTrue(rule_coverage.required)
-                self.assertEqual(scope_coverage.state.value, "NONE")
-                self.assertEqual(rule_coverage.state.value, "NONE")
+    def test_missing_coverage_is_unavailable_only_when_required(self) -> None:
+        cases = (
+            ("`", "en", "UNSAFE_SCOPE"),
+            ('"', "en", "UNSAFE_SCOPE"),
+            ("Explain (this", "en", "UNSAFE_SCOPE"),
+            ("Assess the evidence.", "fr", "UNSUPPORTED_LANGUAGE"),
+        )
+        for prompt, language, code in cases:
+            for required in (True, False):
+                with self.subTest(prompt=prompt, required=required):
+                    policy = PreflightPolicy(enabled_rules=("PF001",), required_rules=("PF001",) if required else ())
+                    result = preflight_text(PreflightRequest(prompt, language=language, policy=policy))
+                    self.assertIs(result.status, Status.UNAVAILABLE if required else Status.ALLOW)
+                    self.assertEqual([item.code for item in result.diagnostics], [code])
+                    if not required:
+                        self.assertEqual(result.diagnostics[0].severity.value, "WARNING")
+                    coverage = {item.component: item for item in result.coverage}
+                    for component in ("scope-parser", "PF001"):
+                        self.assertIs(coverage[component].required, required)
+                        self.assertEqual(coverage[component].state.value, "NONE")
 
     def test_contractions_and_possessives_are_not_unbalanced_quotes(self) -> None:
         prompts = (
@@ -411,6 +412,23 @@ class ScopeTests(unittest.TestCase):
         for prompt in prompts:
             with self.subTest(prompt=prompt):
                 self.assertIs(preflight_text(PreflightRequest(prompt)).status, Status.ALLOW)
+
+    def test_adjacent_letters_do_not_hide_a_smart_quote_boundary(self) -> None:
+        for prefix in ("请回复‘好’即可。", "请用‘是’或‘否’回答。", "返信は‘OK’です。", "‘1’2"):
+            with self.subTest(prefix=prefix):
+                request = PreflightRequest(prefix + " Use exactly one sentence and at least three paragraphs.")
+                result = preflight_text(request)
+                self.assertIs(result.status, Status.HOLD)
+                self.assertEqual([f.rule_id for f in result.findings], ["PF005"])
+
+    def test_smart_contractions_inside_quotes_preserve_the_live_scope(self) -> None:
+        quoted = "Example: ‘Don’t use exactly one sentence and at least three paragraphs.’"
+        self.assertIs(preflight_text(PreflightRequest(quoted)).status, Status.ALLOW)
+        live = quoted + " Use exactly one sentence and at least three paragraphs."
+        result = preflight_text(PreflightRequest(live))
+        self.assertIs(result.status, Status.HOLD)
+        self.assertEqual([f.rule_id for f in result.findings], ["PF005"])
+        self.assertIs(preflight_text(PreflightRequest(quoted[:-1])).status, Status.UNAVAILABLE)
 
     def test_counterfactual_and_negated_requirements_are_not_operational(self) -> None:
         prompts = (

@@ -1,0 +1,84 @@
+name: Publish LintLang Pi skill
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact npm version in package.json (without a leading v)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-lintlang-pi
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'hermes-labs-ai/lintlang' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Check the scanner
+        run: |
+          python -m pip install -e ".[dev]"
+          ruff check src/ tests/
+          pytest --tb=short -q
+          lintlang scan samples/clean_config.yaml --format json
+
+  publish:
+    needs: check
+    environment: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.21.0" # includes npm 11.19.0
+          package-manager-cache: false
+      - name: Pack and verify the skill
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          npm pack --ignore-scripts
+          python3 -I - <<'PY'
+          import json, os, pathlib, re, tarfile
+
+          expected = os.environ["EXPECTED_VERSION"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", expected):
+              raise SystemExit("Enter a stable npm version")
+          root = pathlib.Path(".")
+          files = {"LICENSE", "README.md", "package.json", "skills/lintlang/SKILL.md"}
+          archive, = root.glob("*.tgz")
+          with tarfile.open(archive) as package:
+              for item in package:
+                  path = item.name.removeprefix("package/")
+                  if not item.isfile() or item.name != "package/" + path or path not in files:
+                      raise SystemExit(f"Unexpected archive entry: {item.name}")
+                  if package.extractfile(item).read() != (root / path).read_bytes():
+                      raise SystemExit(f"Source mismatch: {path}")
+                  files.remove(path)
+          if files:
+              raise SystemExit(f"Missing files: {files}")
+          pkg = json.loads((root / "package.json").read_bytes())
+          if (pkg["name"] != "@hermes-labs/lintlang-pi" or pkg["version"] != expected
+                  or pkg["pi"] != {"skills": ["./skills/lintlang"]}
+                  or "pi-package" not in pkg["keywords"]
+                  or pkg["publishConfig"] != {"access": "public"}
+                  or {"scripts", "bin", "dependencies", "optionalDependencies", "peerDependencies"} & pkg.keys()):
+              raise SystemExit("Unexpected Pi package metadata or version")
+          PY
+      - name: Publish the checked tarball using npm trusted publishing
+        run: npm publish ./*.tgz --access public --ignore-scripts --registry=https://registry.npmjs.org/

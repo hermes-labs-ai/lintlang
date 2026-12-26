@@ -26,7 +26,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = REPO_ROOT / "examples" / "real-world"
 SLUGS = sorted(p.name for p in EXAMPLES.iterdir() if (p / "commands.txt").is_file())
-VERSION = re.compile(r"(?i)\b(lintlang) v\d+\.\d+\.\d+")
+VERSION = re.compile(r"(?i)\b(lintlang) v\d+\.\d+\.\d+(?:rc[1-9]\d*)?\b")
 SHA40 = re.compile(r"\b[0-9a-f]{40}\b")
 
 
@@ -45,7 +45,13 @@ def render_transcript(slug: str, tree: Path) -> str:
             [sys.executable, "-m", "lintlang", *args],
             cwd=tree / slug, env=env, capture_output=True, text=True, encoding="utf-8", check=False,
         )
-        parts.append(f"$ lintlang {shlex.join(args)}\n{done.stdout}{done.stderr}[exit {done.returncode}]\n")
+        output = done.stdout + done.stderr
+        # The checked-in transcripts spell paths as they appear in commands.
+        # Normalize only native spellings of those exact fixture paths.
+        for arg in args:
+            if "/" in arg:
+                output = output.replace(str(Path(arg)), arg)
+        parts.append(f"$ lintlang {shlex.join(args)}\n{output}[exit {done.returncode}]\n")
     return "\n".join(parts)
 
 
@@ -62,7 +68,7 @@ def _scratch_copy(tmp_path: Path) -> Path:
 def _input_available(slug: str) -> bool:
     # The OpenRouterTeam/skills repository publishes no license, so its SKILL.md is
     # pinned by commit and checksum instead of being vendored here.
-    return not (slug == "openrouter-skill-benchmarks" and not (EXAMPLES / slug / "input" / "SKILL.md").is_file())
+    return not (slug == "openrouter-skill-benchmarks" and not (EXAMPLES / slug / "input" / "openrouter-benchmarks" / "SKILL.md").is_file())
 
 
 def test_examples_are_discovered():
@@ -99,7 +105,7 @@ def test_vendored_inputs_match_recorded_checksums():
     }
     for relative, digest in recorded.items():
         assert hashlib.sha256((EXAMPLES / relative).read_bytes()).hexdigest() == digest, relative
-    skill = EXAMPLES / "openrouter-skill-benchmarks" / "input" / "SKILL.md"
+    skill = EXAMPLES / "openrouter-skill-benchmarks" / "input" / "openrouter-benchmarks" / "SKILL.md"
     if skill.is_file():
         assert hashlib.sha256(skill.read_bytes()).hexdigest() == (
             "6bfc172fe75e95c9b2f9df0510d61f5913663e123f70ae4d94e351a9401940fd"

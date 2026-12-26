@@ -1,0 +1,16 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "hidden": ["missing-trigger"],
+  "groupings": [
+    {
+      "title": "Compare agent instructions",
+      "description": "Find both lines when AGENTS.md says “Always run tests” and CLAUDE.md says “Never run tests.”",
+      "skills": ["lintlang"]
+    },
+    {
+      "title": "Audit one file",
+      "description": "Get a verdict on a file you name. See which tool lacks a description or which retry instruction needs a limit.",
+      "skills": ["lintlang-audit"]
+    }
+  ]
+}

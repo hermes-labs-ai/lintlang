@@ -23,22 +23,80 @@ The skill is not the hook. Disabling one does not disable the other; installing
 the plugin provides both. Scanning `CLAUDE.md` with the standalone CLI does not
 require installing this plugin.
 
+## Choose a Claude plugin
+
+**Scan files in your project.** Install `lintlang@lintlang` from this
+repository using the [steps below](#prerequisites). It can audit a named
+file and give feedback after edits. If you already use
+`lintlang@hermes-labs` from the Hermes Labs marketplace, you have the
+local plugin. You only need one copy.
+
+**Understand an existing report.** The [Claude Directory plugin](https://claude.ai/customize/plugins/id/1ec97ac8-098c-4f3a-a404-531a50fa3e08%40anthropic-plugin-directory?via=directory)
+works from text you paste into the conversation. It cannot scan your files.
+To install it for Claude Code, run this command in your terminal.
+
+```bash
+claude plugin install lintlang@anthropic-plugin-directory
+```
+
+Try the [sample report](https://github.com/hermes-labs-ai/lintlang/blob/76d3b50eae5e1a9b6ad12ac379110397dc30b97d/integrations/claude-directory/README.md#try-a-report)
+in a new session. Ask “Why does B pass if the instructions conflict?”
+The joint check records the conflict once under A. If the next scan
+omits B, the missing warning does not prove the conflict was fixed.
+Use synthetic or redacted text only. Remove private paths, identifiers
+and excerpts before sharing a report with Claude.
+
+For your own `AGENTS.md` and `CLAUDE.md`, [make a local summary](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-reports-without-pasting-source)
+before and after an edit. Review the two arrays before pasting them.
+The summary keeps verdicts and rule codes and omits paths and source text.
+
+### Switch between installed plugins
+
+Claude Code uses `/lintlang:lintlang-audit` for both tasks. If it asks
+you to paste a report when you want a file scan, run `claude plugin list`
+in your terminal. Check each plugin’s full ID, scope and status.
+
+The commands below assume both plugins are installed at user scope.
+**If both are enabled, run only the first line of the pair you want.**
+Claude Code reports an error if you try to enable an active plugin.
+If both are disabled, run only the second line.
+
+To switch from report review to local scans, run this pair.
+
+```bash
+claude plugin disable lintlang@anthropic-plugin-directory
+claude plugin enable lintlang@lintlang
+```
+
+To switch from local scans to report review, run this pair.
+
+```bash
+claude plugin disable lintlang@lintlang
+claude plugin enable lintlang@anthropic-plugin-directory
+```
+
+If your local plugin is `lintlang@hermes-labs`, use that ID in place of
+`lintlang@lintlang`. Start a new Claude Code session after switching.
+Disabling the local plugin also turns off its post-edit feedback.
+
 ## Prerequisites
 
 Use Claude Code with plugin support. Install the tested scanner release with
 Python 3.10+ so `lintlang` is on the host's `PATH`:
 
 ```bash
-pipx install lintlang==0.8.3
+pipx install lintlang==0.10.0
 lintlang --version
 ```
 
-The hook prefers the installed executable and accepts version 0.8.3 or newer.
-It falls back to the installed Python module and runs from its own handler
+The hook prefers the installed executable and accepts version 0.10.0 or newer.
+An explicitly installed release candidate above that floor also works with
+the source hook. An RC of the minimum version itself is too old.
+The hook falls back to the installed Python module and runs from its own handler
 directory, keeping the edited project's directory off the resolver's import
 path. On Python 3.11+, it also uses `-P` and `PYTHONSAFEPATH`. The skill prefers
 the same executable
-and otherwise runs the pinned release through `uvx --from lintlang==0.8.3`.
+and otherwise runs the pinned release through `uvx --from lintlang==0.10.0`.
 That fallback uses an isolated cached environment, not a persistent LintLang
 installation; it can download packages on a cache miss. Neither installed route
 needs a checkout of this repository.

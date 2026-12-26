@@ -14,7 +14,7 @@ unchanged until you pass `--baseline`.
 later. Install the release:
 
 ```bash
-python -m pip install lintlang==0.8.3
+python -m pip install lintlang==0.10.0
 ```
 
 ## Create and review the starting set
@@ -38,6 +38,12 @@ files cannot. The destination's parent directory must already exist. Omit
 `--fail-on` and `--fail-under` for the initial inventory: those gates can make a
 completed inventory return nonzero because of findings or quality scores.
 
+When scanning standard input, choose a `--stdin-filename` distinct from the
+baseline and every disk input in that invocation. A collision stops the scan.
+If a temporary file cannot be removed after creation, the command exits
+nonzero and reports that the baseline was written. Inspect that file before
+retrying.
+
 ## Apply it locally
 
 After review, commit the baseline with the gate configuration:
@@ -57,12 +63,63 @@ Expanding the selected rules or severity range can reveal findings that were
 never acknowledged. Directory scans exclude the active baseline file itself;
 this does not exclude every JSON report or historical baseline in that directory.
 
+## Worked example: a refactor moves a referenced file
+
+This Git repository already has a MEDIUM finding owned by another team, so
+`lintlang scan . --fail-on review` exits 1 before any baseline exists.
+
+`AGENTS.md`:
+
+```markdown
+# AGENTS.md
+
+Instructions for coding agents working in this repository.
+
+## Releases
+
+- Follow `docs/release/checklist.md` before tagging a release.
+- Run `make test` and paste the summary line into the PR description.
+- Be concise.
+
+## Issue triage
+
+The triage bot's prompt lives in `prompts/triage.txt`.
+```
+
+`prompts/triage.txt`, which reports H6 MEDIUM for its two output formats:
+
+```text
+You are the issue triage bot for this repository.
+
+Respond in JSON with keys label and reason. Format your summary in Markdown.
+```
+
+`docs/release/checklist.md` also exists. After reviewing the two findings,
+record the baseline, commit it, and gate:
+
+```bash
+lintlang scan . --write-baseline .lintlang-baseline.json
+lintlang scan . --baseline .lintlang-baseline.json --fail-on review  # exit 0
+```
+
+A later cleanup runs `git mv docs/release/checklist.md docs/releasing.md` and
+leaves `AGENTS.md` unchanged. The same gate now exits 1 on one new finding,
+while the acknowledged `Be concise` finding in that file stays suppressed:
+
+```text
+~ [MEDIUM] H4.5 AGENTS.md:7  reference:docs/release/checklist.md
+```
+
+Pointing `AGENTS.md` at `docs/releasing.md` returns the gate to exit 0. H4.5
+checks paths written as inline code or Markdown links; the same path in plain
+prose is not checked. `tests/test_baseline_worked_example.py` runs these steps.
+
 ## Apply it in GitHub CI
 
 Add the optional `baseline` input to your existing LintLang Action step:
 
 ```yaml
-- uses: hermes-labs-ai/lintlang@175a9a19414aff9a1752d3b9850d6cf58d59fb32 # v0.7.0
+- uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
   with:
     path: AGENTS.md
     baseline: .lintlang-baseline.json
@@ -83,6 +140,40 @@ CI only reads the committed baseline. It never creates or updates one. Review
 baseline edits as carefully as changes to the CI gate itself: anyone who can
 change the baseline can acknowledge findings.
 
+## Did the scanner change or did the skill change?
+
+A team has reviewed a skill named `invoice` in a directory named `receipt`.
+The mismatch is intentional for this example. The team upgrades LintLang
+while a separate change adds an unlimited retry. Which finding should
+block that change?
+
+Run the [upgrade replay](../examples/baseline_upgrade.py) from the repository
+root with Python 3.10+ and [uv](https://docs.astral.sh/uv/). It uses a
+temporary directory and may download Python 3.13, both scanner releases
+and PyYAML 6.0.3 on the first run.
+
+```sh
+python examples/baseline_upgrade.py
+```
+
+| Skill | Scanner | Baseline from reviewed skill | Visible findings | Exit with `--fail-on review` |
+| --- | --- | --- | --- | --- |
+| Reviewed | 0.8.3 | 0.8.3 | None | 0 |
+| Reviewed | 0.10.0 | 0.8.3 | H1.9 | 1 |
+| Reviewed | 0.10.0 | 0.10.0 | None | 0 |
+| Retry added | 0.10.0 | 0.8.3 | H1.9 and H2 | 1 |
+| Retry added | 0.10.0 | 0.10.0 | H2 | 1 |
+
+The diagnostic wording for H1.9 changed. The replay checks that the other
+fingerprint fields stayed the same. The new scanner therefore flags the
+same name mismatch again, even before the edit.
+
+For your own upgrade, compare the full reports on the **same reviewed
+revision** first. If the exception still makes sense, write a candidate
+baseline to a new path on that revision and review the diff. Apply it to
+the proposed change. Generating the baseline from the edited skill would
+also acknowledge H2 and hide the new retry.
+
 ## Exact, count-limited matching
 
 Each entry identifies a repository-relative POSIX path, a SHA-256 finding
@@ -97,7 +188,11 @@ in diagnostic locations are normalized to the repository-relative path; line
 information encoded in the location remains part of the identity.
 
 Additional occurrences beyond the recorded count remain visible. Repeating the
-same file through multiple CLI paths does not enlarge its allowance. HERM
+same file through multiple CLI paths does not enlarge its allowance. A filename
+can change how the scanner interprets the file. If aliases produce different
+coverage, scores or findings, the CLI reports a baseline error and writes no
+baseline. Scan each interpretation separately or use one consistent filename.
+HERM
 scores, quality thresholds, and source input errors are unchanged. Terminal and
 Markdown reports state that their verdict covers remaining findings; JSON adds
 `baseline.suppressed` to each scanned result.

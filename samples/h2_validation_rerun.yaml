@@ -1,0 +1,3 @@
+system_prompt: |
+  Run the unit tests before applying the draft.
+  If the tests fail, revise the draft and retry the tests until they pass.

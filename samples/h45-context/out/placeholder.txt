@@ -1,0 +1,1 @@
+Runtime output directory; the manifest is written here, not checked in.

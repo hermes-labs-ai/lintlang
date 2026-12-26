@@ -1,0 +1,15 @@
+name: LintLang advisory
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lintlang-advisory.yml'
+      - 'skills/release-notes-drafter/SKILL.md'
+
+permissions:
+  contents: read
+jobs:
+  inspect-instructions:
+    uses: hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@55ac1917f75e1153031a2bec16ac05c671190607
+    with:
+      path: 'skills/release-notes-drafter/SKILL.md'

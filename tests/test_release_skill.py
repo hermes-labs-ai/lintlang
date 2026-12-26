@@ -21,10 +21,13 @@ def _skill() -> tuple[dict[str, object], str]:
     return yaml.safe_load(match.group(1)), match.group(2)
 
 
-def test_release_skill_is_discoverable_and_progressively_selects_drive_phase():
+def test_release_skill_is_maintainer_only_and_progressively_selects_drive_phase():
     frontmatter, body = _skill()
 
     assert frontmatter["name"] == SKILL.parent.name == "lintlang-release"
+    metadata = frontmatter["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata.get("internal") is True
     description = str(frontmatter["description"]).lower()
     for trigger in ("prepare", "publish", "resume", "dry-run"):
         assert trigger in description
@@ -76,6 +79,26 @@ def test_release_dry_run_reports_repeatable_plan_without_writing(tmp_path):
 
     assert first.returncode == second.returncode == 1
     assert first.stdout == second.stdout == (
-        "docs/current.md\npyproject.toml\nsrc/lintlang/__init__.py\n"
+        "\n".join(str(Path(path)) for path in ("docs/current.md", "pyproject.toml", "src/lintlang/__init__.py")) + "\n"
     )
     assert {relative: (tmp_path / relative).read_bytes() for relative in files} == before
+
+def test_release_sync_updates_both_megalinter_pins(tmp_path):
+    relative = Path("mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml")
+    dest = tmp_path / relative
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes((ROOT / relative).read_bytes())
+
+    command = [sys.executable, str(SYNC), "--version", "1.2.3", "--root", str(tmp_path)]
+    result = subprocess.run(command, text=True, capture_output=True, check=True)
+
+    assert str(relative) in result.stdout.splitlines()
+    linter = yaml.safe_load(dest.read_text(encoding="utf-8"))["linters"][0]
+    assert linter["install"]["dockerfile"] == ["RUN pip install --no-cache-dir lintlang==1.2.3"]
+    assert linter["native_install"]["version"] == "1.2.3"
+    assert linter["native_install"]["suggest"] == dict.fromkeys(
+        ("darwin", "linux", "windows"), "python -m pip install lintlang==1.2.3"
+    )
+    assert subprocess.run(
+        [*command, "--check"], text=True, capture_output=True, check=True
+    ).stdout == ""

@@ -1,0 +1,4 @@
+{
+  "system_prompt": "Return JSON.",
+  "tools": ["search", null, {"type": "web_search"}]
+}

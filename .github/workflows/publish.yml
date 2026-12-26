@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing v-prefixed release tag to publish
+        description: Existing v-prefixed release tag (select the same tag as the workflow ref)
         required: true
         type: string
 
@@ -20,38 +20,53 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      distributions: ${{ steps.distributions.outputs.artifact-id }}
+      metadata: ${{ steps.metadata.outputs.artifact-id }}
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
     steps:
+      - name: Bind publication to the workflow tag
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
+            echo "Run the workflow from the exact release tag." >&2
+            exit 1
+          fi
+
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.12"
+          python-version: "3.12.13"
 
       - name: Install build tools
-        run: python -m pip install build twine
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/release-tools.txt
 
       - name: Verify tag and documentation parity
         run: |
           python scripts/verify_release_tag.py --tag "$RELEASE_TAG"
-          test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
           git fetch --no-tags origin main:refs/remotes/origin/main
           git merge-base --is-ancestor HEAD origin/main
           python scripts/sync-version-docs.py --version "${RELEASE_TAG#v}" --check
 
       - name: Build package distributions
-        run: python -m build
+        run: |
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          export SOURCE_DATE_EPOCH
+          python -m build --no-isolation
+          python scripts/verify_release_tag.py --tag "$RELEASE_TAG" --dist dist
 
       - name: Check package metadata
         run: python -m twine check --strict dist/*
@@ -61,11 +76,12 @@ jobs:
           notes_file=".github/releases/${RELEASE_TAG}.md"
           test -s "$notes_file"
           release_title="$(sed -n '1s/^# //p' "$notes_file")"
-          test -n "$release_title"
+          [[ "$release_title" == "LintLang $RELEASE_TAG "* ]]
           cp "$notes_file" dist/release-notes.md
           printf '%s\n' "$release_title" > dist/release-title.txt
 
       - name: Preserve checked distributions
+        id: distributions
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-distributions
@@ -76,6 +92,7 @@ jobs:
           overwrite: true
 
       - name: Preserve curated release metadata
+        id: metadata
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-metadata
@@ -85,48 +102,132 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  github-release:
+  attest:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Retrieve checked distributions for attestation
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.distributions }}
+          path: dist/
+      - name: Attest wheel and sdist build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.whl
+            dist/*.tar.gz
+
+  github-release:
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    permissions:
       contents: write
+      actions: read
     env:
-      GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
     steps:
       - name: Retrieve checked distributions
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-distributions
+          artifact-ids: ${{ needs.build.outputs.distributions }}
           path: dist/
 
       - name: Retrieve curated release metadata
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-metadata
+          artifact-ids: ${{ needs.build.outputs.metadata }}
           path: dist/
 
       - name: Publish GitHub Release with curated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -eo pipefail
           release_title="$(cat dist/release-title.txt)"
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # The build accepts only canonical X.Y.Z or X.Y.ZrcN.
+          prerelease=false
+          flags=()
+          if [[ "$RELEASE_TAG" == *rc* ]]; then
+            prerelease=true
+            flags=(--prerelease --latest=false)
+          fi
+
+          # List drafts too. A failed or ambiguous lookup must never mean "create".
+          pages=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          release=$(jq -cs --arg tag "$RELEASE_TAG" '
+            if length == 0 or any(.[]; type != "array") or any(.[][]; (.tag_name | type) != "string")
+            then error("invalid release list") else . end |
+            [ .[][] | select(.tag_name == $tag) ] |
+            if length > 1 then error("ambiguous release") else .[0] end
+          ' <<< "$pages")
+
+          check_release() {
+            jq -e --arg tag "$RELEASE_TAG" --argjson rc "$prerelease" '
+              .tag_name == $tag and .prerelease == $rc and
+              (.draft | type == "boolean") and (.assets | type == "array") and
+              ([.assets[].name] as $names |
+                ($tag | ltrimstr("v")) as $version |
+                ($names | unique | length) == ($names | length) and
+                ($names - ["lintlang-\($version)-py3-none-any.whl", "lintlang-\($version).tar.gz"]) == [])
+            ' <<< "$release" > /dev/null || {
+              echo "Release tag, channel or metadata mismatch." >&2
+              exit 1
+            }
+            draft=$(jq -r '.draft' <<< "$release")
+            missing=()
+            for file in dist/*.whl dist/*.tar.gz; do
+              name=$(basename "$file")
+              expected=$(sha256sum "$file" | cut -d ' ' -f 1)
+              digest=$(jq -r --arg name "$name" '
+                .assets[] | select(.name == $name) | .digest |
+                if type == "string" and length > 0 then . else error("missing asset digest") end
+              ' <<< "$release")
+              if [[ "$digest" == "sha256:$expected" ]]; then
+                continue
+              fi
+              if [[ "$draft" != true || -n "$digest" ]]; then
+                printf 'Cannot verify existing release asset %s against the checked build.\n' "$name" >&2
+                exit 1
+              fi
+              missing+=("$file")
+            done
+          }
+
+          if [[ "$release" == null ]]; then
+            gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag "${flags[@]}" \
+              --title "$release_title" \
+              --notes-file dist/release-notes.md
+          else
+            check_release
+            if [[ "$draft" == false ]]; then
+              exit 0
+            fi
+            if [[ "${#missing[@]}" -gt 0 ]]; then
+              gh release upload "$RELEASE_TAG" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+            fi
             gh release edit "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --title "$release_title" \
               --notes-file dist/release-notes.md \
-              --draft=false
-            gh release upload "$RELEASE_TAG" dist/*.whl dist/*.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz \
-              --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
-              --title "$release_title" \
-              --notes-file dist/release-notes.md
+              --draft=false "${flags[@]}"
           fi
 
+          # Do not unlock PyPI on a draft, wrong channel or unverifiable upload.
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          check_release
+          [[ "$draft" == false ]]
+
   publish:
-    needs: github-release
+    needs: [build, github-release]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -137,7 +238,7 @@ jobs:
       - name: Retrieve checked distributions
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-distributions
+          artifact-ids: ${{ needs.build.outputs.distributions }}
           path: dist/
 
       - name: Publish to PyPI

@@ -95,6 +95,11 @@ def _ascii_single_quote_regions(text: str, scopes: list[ScopeKind]) -> str | Non
     return None
 
 
+# Inside a quotation, recognize only familiar English word endings. A
+# closing mark can have letters on both sides, e.g. 请回复‘好’即可。
+_SMART_WORD_ENDING = re.compile(r"(?<=[a-z])’(?:t|s|d|m|ll|re|ve)\b", re.ASCII | re.IGNORECASE)
+
+
 def _smart_quote_regions(text: str, scopes: list[ScopeKind]) -> str | None:
     pairs = (("“", "”", "smart double-quote"), ("‘", "’", "smart single-quote"))
     for opening_char, closing_char, label in pairs:
@@ -107,8 +112,10 @@ def _smart_quote_regions(text: str, scopes: list[ScopeKind]) -> str | None:
                     return f"nested {label} delimiter"
                 opening = index
             elif char == closing_char:
+                if closing_char == "’" and _SMART_WORD_ENDING.match(text, index):
+                    continue
                 if opening is None:
-                    # Curly apostrophes in contractions are not quote closers.
+                    # Allow trailing possessives outside quotations (users’).
                     if closing_char == "’" and index > 0 and text[index - 1].isalnum():
                         continue
                     return f"misordered {label} delimiter"

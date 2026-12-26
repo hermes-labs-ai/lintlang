@@ -2,49 +2,60 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
+import os
 import re
 import subprocess
-import sys
+import tarfile
+import zipfile
 from pathlib import Path
 
+import pytest
 import yaml
+from scripts.verify_release_tag import main as verify_release_tag
+
+from tests.shell_helpers import bash
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 CI_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
-VERIFY_SCRIPT = REPO_ROOT / "scripts" / "verify_release_tag.py"
 CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 UPLOAD_ARTIFACT_V7_SHA = "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
 DOWNLOAD_ARTIFACT_V8_SHA = "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
 
 
-def test_release_tag_verifier_accepts_only_matching_v_prefixed_version(tmp_path):
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text('[project]\nname = "example"\nversion = "0.4.0"\n', encoding="utf-8")
+def _verify(tmp_path, version, tag, *args):
+    project = tmp_path / "pyproject.toml"
+    project.write_text(f'[project]\nname = "lintlang"\nversion = "{version}"\n', encoding="utf-8")
+    return verify_release_tag(["--tag", tag, "--pyproject", str(project), *args])
 
-    matching = subprocess.run(
-        [sys.executable, str(VERIFY_SCRIPT), "--tag", "v0.4.0", "--pyproject", str(pyproject)],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    unprefixed = subprocess.run(
-        [sys.executable, str(VERIFY_SCRIPT), "--tag", "0.4.0", "--pyproject", str(pyproject)],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    mismatched = subprocess.run(
-        [sys.executable, str(VERIFY_SCRIPT), "--tag", "v0.3.8", "--pyproject", str(pyproject)],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
 
-    assert matching.returncode == 0
-    assert matching.stdout.strip() == "release tag v0.4.0 matches package version 0.4.0"
-    assert unprefixed.returncode == 1
-    assert mismatched.returncode == 1
+def test_release_tag_requires_exact_prefix_and_canonical_channel(tmp_path):
+    for version in ("0.4.0", "1.0.0rc1", "10.22.44rc10"):
+        assert _verify(tmp_path, version, f"v{version}") == 0
+    for version in ("1.0", "1.0.0-rc1", "1.0.0rc0", "1.0.0rc01", "01.0.0", "1.0.0RC1", "1.0.0+local", "1.0.0.dev1"):
+        assert _verify(tmp_path, version, f"v{version}") == 1, version
+    for tag in ("1.0.0rc1", "v1.0.0", "v1.0.0rc2"):
+        assert _verify(tmp_path, "1.0.0rc1", tag) == 1, tag
+
+
+def test_release_tag_checks_inside_both_distributions_and_rejects_extras(tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    args = (tmp_path, "1.0.0rc1", "v1.0.0rc1", "--dist", str(dist))
+    for wheel, sdist in (("1.0.0", "1.0.0rc1"), ("1.0.0rc1", "1.0.0"), ("1.0.0rc1", "1.0.0rc1")):
+        with zipfile.ZipFile(dist / "lintlang-1.0.0rc1-py3-none-any.whl", "w") as archive:
+            archive.writestr("lintlang-1.0.0rc1.dist-info/METADATA", f"Name: lintlang\nVersion: {wheel}\n")
+        with tarfile.open(dist / "lintlang-1.0.0rc1.tar.gz", "w:gz") as archive:
+            data = f"Name: lintlang\nVersion: {sdist}\n".encode()
+            info = tarfile.TarInfo("lintlang-1.0.0rc1/PKG-INFO")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        assert _verify(*args) == (0 if wheel == sdist else 1)
+    (dist / "lintlang-1.0.0.tar.gz").touch()
+    assert _verify(*args) == 1
 
 
 def test_publish_workflow_builds_checked_out_release_tag_with_immutable_actions():
@@ -53,23 +64,28 @@ def test_publish_workflow_builds_checked_out_release_tag_with_immutable_actions(
     assert triggers["push"] == {"tags": ["v*"]}
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert inputs["tag"]["required"] is True
-    assert set(workflow["jobs"]) == {"build", "github-release", "publish"}
+    assert set(workflow["jobs"]) == {"build", "attest", "github-release", "publish"}
     build = workflow["jobs"]["build"]
+    attest = workflow["jobs"]["attest"]
     github_release = workflow["jobs"]["github-release"]
     publish = workflow["jobs"]["publish"]
     assert build["permissions"] == {"contents": "read"}
     release_tag = "${{ inputs.tag || github.ref_name }}"
     assert build["env"] == {"RELEASE_TAG": release_tag}
     assert "environment" not in build
-    assert github_release["needs"] == "build"
-    assert github_release["permissions"] == {"contents": "write"}
-    assert publish["needs"] == "github-release"
+    assert attest["needs"] == "build"
+    assert attest["permissions"] == {
+        "actions": "read", "contents": "read", "id-token": "write", "attestations": "write"
+    }
+    assert github_release["needs"] == ["build", "attest"]
+    assert github_release["permissions"] == {"contents": "write", "actions": "read"}
+    assert publish["needs"] == ["build", "github-release"]
     assert publish["environment"] == "pypi"
     assert publish["permissions"] == {"actions": "read", "id-token": "write"}
     steps = build["steps"]
     action_steps = [
         step
-        for job in (build, github_release, publish)
+        for job in (build, attest, github_release, publish)
         for step in job["steps"]
         if "uses" in step
     ]
@@ -81,7 +97,7 @@ def test_publish_workflow_builds_checked_out_release_tag_with_immutable_actions(
         step for step in steps if step.get("name") == "Verify tag and documentation parity"
     ))
     assert checkout["with"] == {
-        "ref": release_tag,
+        "ref": f"refs/tags/{release_tag}",
         "fetch-depth": 0,
         "persist-credentials": False,
     }
@@ -89,9 +105,16 @@ def test_publish_workflow_builds_checked_out_release_tag_with_immutable_actions(
     assert "scripts/verify_release_tag.py" in verify["run"]
     assert "scripts/sync-version-docs.py" in verify["run"]
     assert "--check" in verify["run"]
-    assert "git rev-list -n 1" in verify["run"]
+    assert 'test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"' in verify["run"]
+    assert '[[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]' in steps[0]["run"]
     assert "git merge-base --is-ancestor HEAD origin/main" in verify["run"]
-    assert any(step.get("run") == "python -m build" for step in steps)
+    build_run = next(step["run"] for step in steps if step.get("name") == "Build package distributions")
+    assert 'SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"' in build_run
+    assert build_run.index("python -m build --no-isolation") < build_run.index(
+        'scripts/verify_release_tag.py --tag "$RELEASE_TAG" --dist dist'
+    )
+    install = next(step["run"] for step in steps if step.get("name") == "Install build tools")
+    assert "--require-hashes --only-binary=:all: -r .github/release-tools.txt" in install
     assert any(step.get("run") == "python -m twine check --strict dist/*" for step in steps)
 
     uploads = [
@@ -107,22 +130,142 @@ def test_publish_workflow_builds_checked_out_release_tag_with_immutable_actions(
 
     downloads = [
         step
-        for job in (github_release, publish)
+        for job in (attest, github_release, publish)
         for step in job["steps"]
         if step.get("uses", "").startswith("actions/download-artifact@")
     ]
-    assert len(downloads) == 3
+    assert len(downloads) == 4
     assert all(download["uses"] == f"actions/download-artifact@{DOWNLOAD_ARTIFACT_V8_SHA}" for download in downloads)
-    assert [download["with"]["name"] for download in downloads].count("release-distributions") == 2
-    assert [download["with"]["name"] for download in downloads].count("release-metadata") == 1
+    ids = [download["with"]["artifact-ids"] for download in downloads]
+    assert ids.count(r"${{ needs.build.outputs.distributions }}") == 3
+    assert ids.count(r"${{ needs.build.outputs.metadata }}") == 1
+    attestation = next(step for step in action_steps if step["uses"].startswith("actions/attest@"))
+    assert attestation["with"]["subject-path"].splitlines() == ["dist/*.whl", "dist/*.tar.gz"]
 
     release_run = next(
         step["run"] for step in github_release["steps"] if step.get("name") == "Publish GitHub Release with curated notes"
     )
     assert "--notes-file dist/release-notes.md" in release_run
     assert "--generate-notes" not in release_run
+    assert "--clobber" not in release_run
     assert "--draft=false" in release_run
     assert "dist/*.whl dist/*.tar.gz" in release_run
+
+
+@pytest.mark.parametrize(
+    ("version", "scenario", "success", "writes"),
+    [
+        ("0.4.0", "new", True, ["create"]),
+        ("0.4.0", "draft", True, ["upload", "edit"]),
+        ("0.4.0", "wrong-channel", False, []),
+        ("1.0.0rc1", "new", True, ["create"]),
+        ("1.0.0rc1", "published", True, []),
+        ("1.0.0rc1", "missing", False, []),
+        ("1.0.0rc1", "mismatch", False, []),
+        ("1.0.0rc1", "draft", True, ["upload", "edit"]),
+        ("1.0.0rc1", "draft-mismatch", False, []),
+        ("1.0.0rc1", "draft-no-digest", False, []),
+        ("1.0.0rc1", "draft-extra", False, []),
+        ("1.0.0rc1", "published-extra", False, []),
+        ("1.0.0rc1", "wrong-channel", False, []),
+        ("1.0.0rc1", "draft-wrong-channel", False, []),
+        ("1.0.0rc1", "ambiguous", False, []),
+        ("1.0.0rc1", "lookup-failed", False, []),
+        ("1.0.0rc1", "lookup-malformed", False, []),
+        ("1.0.0rc1", "readback-stable", False, ["create"]),
+        ("1.0.0rc1", "readback-missing", False, ["create"]),
+        ("1.0.0rc1", "readback-draft", False, ["create"]),
+    ],
+)
+def test_release_create_resume_and_refuse(tmp_path, version, scenario, success, writes):
+    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    run = next(
+        step["run"]
+        for step in workflow["jobs"]["github-release"]["steps"]
+        if step.get("name") == "Publish GitHub Release with curated notes"
+    )
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    tag = f"v{version}"
+    rc = "rc" in version
+    (dist / "release-title.txt").write_text(f"LintLang {tag} test")
+    (dist / "release-notes.md").write_text("Release notes")
+    assets = []
+    for suffix in ("-py3-none-any.whl", ".tar.gz"):
+        path = dist / f"lintlang-{version}{suffix}"
+        path.write_bytes(suffix.encode())
+        assets.append({"name": path.name, "digest": f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"})
+    published = {"tag_name": tag, "prerelease": rc, "draft": False, "assets": assets}
+    draft = dict(published, draft=True, assets=assets[:1])
+    bad_wheel = dict(assets[0], digest="sha256:other")
+    extra = dict(assets[0], name="lintlang-1.0.0-py3-none-any.whl")
+    releases = {
+        "new": [],
+        "published": [published],
+        "missing": [dict(published, assets=assets[:1])],
+        "mismatch": [dict(published, assets=[bad_wheel, assets[1]])],
+        "draft": [draft],
+        "draft-mismatch": [dict(draft, assets=[bad_wheel])],
+        "draft-no-digest": [dict(draft, assets=[dict(assets[0], digest="")])],
+        "draft-extra": [dict(draft, assets=[assets[0], extra])],
+        "published-extra": [dict(published, assets=[*assets, extra])],
+        "wrong-channel": [dict(published, prerelease=not rc)],
+        "draft-wrong-channel": [dict(draft, prerelease=not rc)],
+        "ambiguous": [draft, published],
+        "lookup-failed": [],
+        "lookup-malformed": [{}],
+    }
+    readbacks = {
+        "readback-stable": dict(published, prerelease=False),
+        "readback-missing": dict(published, assets=assets[:1]),
+        "readback-draft": dict(published, draft=True),
+    }
+    initial = [] if scenario in readbacks else releases[scenario]
+
+    # Exercise the real shell and jq against two API pages without calling GitHub.
+    fake_gh = r"""
+    gh() {
+      case "$1 $2" in
+        "api --paginate")
+          printf '%s\n' '[{"tag_name":"v0.3.0"}]' "$PAGES"
+          return "$LOOKUP_STATUS" ;;
+        "api repos/example/example/releases/tags/$RELEASE_TAG")
+          printf '%s\n' "$READBACK" ;;
+        "release "*)
+          printf '%s\n' "$*" >> commands ;;
+        *) exit 99 ;;
+      esac
+    }
+    """
+    commands = tmp_path / "commands"
+    commands.touch()
+    completed = subprocess.run(
+        [bash(), "-e", "-o", "pipefail", "-c", fake_gh + run],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PAGES": json.dumps(initial),
+            "READBACK": json.dumps(readbacks.get(scenario, published)),
+            "LOOKUP_STATUS": "1" if scenario == "lookup-failed" else "0",
+            "RELEASE_TAG": tag,
+            "GITHUB_REPOSITORY": "example/example",
+        },
+        capture_output=True,
+        text=True, encoding="utf-8",
+        check=False,
+    )
+    assert (completed.returncode == 0) is success, completed.stderr
+    calls = [line.split() for line in commands.read_text().splitlines()]
+    assert [call[1] for call in calls] == writes
+    for call in calls:
+        assert call[2] == tag
+        if call[1] == "upload":
+            assert call[3:] == [f"dist/lintlang-{version}.tar.gz", "--repo", "example/example"]
+        else:
+            assert ("--verify-tag" if call[1] == "create" else "--draft=false") in call
+            assert ("--prerelease" in call) is rc
+            assert ("--latest=false" in call) is rc
+            assert "--latest" not in call
 
 
 def test_ci_workflow_uses_immutable_checkout_v7():
@@ -134,5 +277,5 @@ def test_ci_workflow_uses_immutable_checkout_v7():
         if step.get("uses", "").startswith("actions/checkout@")
     ]
 
-    assert len(checkout_steps) == 2
+    assert len(checkout_steps) == 4
     assert all(step["uses"] == f"actions/checkout@{CHECKOUT_V7_SHA}" for step in checkout_steps)

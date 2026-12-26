@@ -6,13 +6,13 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
-
-from lintlang import __version__
 
 ROOT = Path(__file__).parents[1]
 PLUGIN_ROOT = ROOT / "integrations/claude-code"
@@ -113,7 +113,7 @@ def test_marketplace_entry_does_not_restate_a_drifting_plugin_version() -> None:
     assert "version" not in entry
 
 
-def test_agent_plugins_root_manifest_is_present_and_conformant() -> None:
+def test_agent_plugins_root_manifest_is_present_and_conformant(stable_version) -> None:
     """awesome-copilot intake (#3302) requires a plugin.json at the plugin root.
 
     It must mirror the Claude-specific manifest under `.claude-plugin/` for
@@ -131,7 +131,7 @@ def test_agent_plugins_root_manifest_is_present_and_conformant() -> None:
     assert root_manifest["name"] == "lintlang" == claude_manifest["name"]
     # The manifest version must track the current release — a hard-coded version
     # here is exactly the staleness that shipped 0.2.0 manifests for 0.8.1.
-    assert root_manifest["version"] == __version__ == claude_manifest["version"]
+    assert root_manifest["version"] == stable_version == claude_manifest["version"]
 
     # Author-identifying fields must not diverge from the Claude manifest.
     assert set(root_manifest.get("author", {})) <= {"name", "email", "url"}
@@ -158,7 +158,7 @@ def test_on_demand_skill_is_discoverable_at_the_plugin_root() -> None:
     assert body.strip()
 
 
-def test_on_demand_skill_pins_the_released_cli_this_repository_publishes() -> None:
+def test_on_demand_skill_pins_the_released_cli_this_repository_publishes(stable_version) -> None:
     """A stale pin sends users to a release whose codes no longer match.
 
     Every version the skill names must be the one this repository ships, so a
@@ -167,8 +167,8 @@ def test_on_demand_skill_pins_the_released_cli_this_repository_publishes() -> No
     _, body = _skill()
 
     named = set(re.findall(r"lintlang[= ]=?(\d+\.\d+\.\d+)", body))
-    assert named == {__version__}
-    assert f"uvx --from lintlang=={__version__}" in body
+    assert named == {stable_version}
+    assert f"uvx --from lintlang=={stable_version}" in body
 
 
 def test_on_demand_skill_runs_from_a_clean_install_with_no_checkout() -> None:
@@ -319,7 +319,9 @@ def test_executable_is_preferred_over_the_module_route(monkeypatch) -> None:
     # `handler.shutil` is the shared sys.modules singleton, so this patch has to
     # be undone at teardown or it leaks into every later test in the session.
     monkeypatch.setattr(handler.shutil, "which", lambda _name: "/usr/local/bin/lintlang")
-    monkeypatch.setattr(handler, "_is_pinned", lambda command: True)
+    monkeypatch.setattr(
+        handler, "_probe", lambda command: (True, f"reported 'lintlang {handler.PINNED_VERSION}'")
+    )
 
     assert handler._lintlang_command() == ["/usr/local/bin/lintlang"]
 
@@ -334,3 +336,139 @@ def test_isolated_env_drops_relative_pythonpath_entries(monkeypatch) -> None:
 
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([".", "relative/dir"]))
     assert "PYTHONPATH" not in handler._isolated_env()
+
+
+def _fake_lintlang(directory: Path, body: str) -> None:
+    """Put a stand-in `lintlang` executable first on a test PATH."""
+    script = directory / "lintlang"
+    python_script = directory / "lintlang.py"
+
+    python_script.write_text(body + "\n", encoding="utf-8")
+
+    if os.name == "nt":
+        from pip._vendor.distlib.scripts import ScriptMaker
+
+        python_script.write_text("#!python\n" + body + "\n", encoding="utf-8")
+        maker = ScriptMaker(str(directory), str(directory))
+        maker.executable = subprocess.list2cmdline([sys.executable])
+        maker.force = True
+        maker.make("lintlang.py")
+        return
+
+    script.write_text(
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(sys.executable)} "
+        f"{shlex.quote(str(python_script))} \"$@\"\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+
+
+def test_fake_lintlang_handles_python_and_script_paths_with_spaces(tmp_path, monkeypatch) -> None:
+    directory = tmp_path / "path with spaces"
+    directory.mkdir()
+    if os.name == "nt":
+        import venv
+
+        venv.create(directory)
+        interpreter = directory / "Scripts" / "python.exe"
+    else:
+        interpreter = directory / "python"
+        interpreter.symlink_to(Path(sys.executable).resolve())
+    monkeypatch.setattr(sys, "executable", str(interpreter))
+    _fake_lintlang(directory, "import sys; print(sys.argv[1])")
+
+    result = subprocess.run(
+        [str(directory / ("lintlang.exe" if os.name == "nt" else "lintlang")), "argument with spaces"],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "argument with spaces"
+
+
+def test_slow_version_probe_is_not_reported_as_a_missing_install(tmp_path, monkeypatch) -> None:
+    """A loaded machine can answer `--version` late; the fix is not a reinstall."""
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, "import time\ntime.sleep(5)\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "VERSION_PROBE_TIMEOUT", 0.2)
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    message = handler._unavailable_message(observed)
+
+    assert "did not answer `--version` within 0.2 seconds" in message
+    assert "is not available" not in message
+    assert "Install it with" not in message
+
+
+def test_release_candidate_precedes_the_corresponding_stable_hook_floor(monkeypatch):
+    handler = _handler_module()
+    monkeypatch.setattr(handler, "_MINIMUM_VERSION", (1, 0, 0))
+    for version, expected in (("1.0.0rc1", False), ("1.0.0", True), ("1.1.0rc12", True), ("1.1.0rc0", False)):
+        result = subprocess.CompletedProcess([], 0, f"lintlang {version}\n")
+        monkeypatch.setattr(subprocess, "run", lambda *args, result=result, **kwargs: result)
+        assert handler._probe(["lintlang"])[0] is expected
+
+
+def test_other_installed_version_is_named_in_the_hook_message(tmp_path, monkeypatch) -> None:
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, "print('lintlang 0.0.1')\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    message = handler._unavailable_message(observed)
+
+    assert "reported 'lintlang 0.0.1'" in message
+    assert f"requires lintlang {handler.PINNED_VERSION}" in message
+    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message
+
+
+@pytest.mark.parametrize("stdout", [b"", b"version unavailable", b"\xff"])
+def test_unrecognized_version_output_uses_a_fixed_observation(tmp_path, monkeypatch, stdout) -> None:
+    handler = _handler_module()
+    _fake_lintlang(tmp_path, f"import sys\nsys.stdout.buffer.write({stdout!r})")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+    assert observed == [
+        "the installed `lintlang` executable returned an unrecognized `--version` response",
+    ]
+
+
+def test_rejected_candidate_is_probed_exactly_once(tmp_path, monkeypatch) -> None:
+    """The deciding probe is the reported probe: one `--version` per candidate."""
+    handler = _handler_module()
+    counter = tmp_path / "count"
+    body = "\n".join([
+        "from pathlib import Path",
+        f"p = Path({str(counter)!r})",
+        "p.write_text(str(int(p.read_text()) + 1) if p.exists() else '1')",
+        "print('lintlang 0.0.1')",
+    ])
+    _fake_lintlang(tmp_path, body)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+
+    observed: list[str] = []
+    assert handler._lintlang_command(observed) is None
+
+    assert counter.read_text() == "1"
+    assert observed and "reported 'lintlang 0.0.1'" in observed[0]
+
+
+def test_missing_lintlang_keeps_the_install_instruction() -> None:
+    handler = _handler_module()
+
+    message = handler._unavailable_message([])
+
+    assert message.startswith(
+        f"LintLang could not check the changed file because no lintlang {handler.PINNED_VERSION} or newer is available."
+    )
+    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message

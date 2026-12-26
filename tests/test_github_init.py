@@ -9,7 +9,10 @@ import yaml
 
 from lintlang.cli import main
 
-LINTLANG_V070_SHA = "175a9a19414aff9a1752d3b9850d6cf58d59fb32"
+LINTLANG_V0100_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
+CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+SARIF_PATH = Path(".github/workflows/lintlang.yml")
+ADVISORY_PATH = Path(".github/workflows/lintlang-advisory.yml")
 UPLOAD_ARTIFACT_V7_SHA = "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
 DOWNLOAD_ARTIFACT_V8_SHA = "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
 UPLOAD_SARIF_V4_SHA = "5595ccaf912efad79be6eef63a5619ff05969be3"
@@ -36,7 +39,7 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
 
     assert main(["init", "--github"]) == 0
 
-    workflow = root / ".github" / "workflows" / "lintlang.yml"
+    workflow = root / SARIF_PATH
     text = workflow.read_text(encoding="utf-8")
     document = yaml.safe_load(text)
     assert "permissions" not in document
@@ -54,17 +57,11 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert upload["needs"] == "scan"
     assert upload["if"] == FORK_SAFE_UPLOAD_CONDITION
 
-    checkout = next(step for step in scan["steps"] if step["name"] == "Check out repository")
-    lintlang = next(step for step in scan["steps"] if step["name"] == "Scan agent instructions")
-    preserve = next(step for step in scan["steps"] if step["name"] == "Preserve SARIF")
-    upload_checkout = next(
-        step for step in upload["steps"] if step["name"] == "Check out repository for SARIF fingerprinting"
-    )
-    download = next(step for step in upload["steps"] if step["name"] == "Download SARIF")
-    sarif_upload = next(step for step in upload["steps"] if step["name"] == "Upload SARIF")
-
+    checkout, lintlang, preserve = scan["steps"]
+    upload_checkout, download, sarif_upload = upload["steps"]
+    assert checkout["uses"] == upload_checkout["uses"] == f"actions/checkout@{CHECKOUT_V7_SHA}"
     assert checkout["with"]["persist-credentials"] is False
-    assert lintlang["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V070_SHA}"
+    assert lintlang["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V0100_SHA}"
     assert lintlang["with"] == {
         "path": "AGENTS.md",
         "fail-on": "fail",
@@ -83,21 +80,64 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert download["with"]["name"] == preserve["with"]["name"]
     assert sarif_upload["uses"] == f"github/codeql-action/upload-sarif@{UPLOAD_SARIF_V4_SHA}"
     assert sarif_upload["with"]["sarif_file"] == preserve["with"]["path"]
-    assert f"lintlang@{LINTLANG_V070_SHA} # v0.7.0" in text
-    assert "Created: .github/workflows/lintlang.yml" in capsys.readouterr().out
+    assert f"lintlang@{LINTLANG_V0100_SHA} # v0.10.0" in text
+    out = capsys.readouterr().out
+    assert f"Created: {SARIF_PATH}" in out
+    assert f"Review before committing: {SARIF_PATH}" in out
+    assert f"Next: git status --short -- {SARIF_PATH}" in out
 
 
-def test_init_github_is_idempotent(tmp_path, monkeypatch, capsys):
+def test_init_github_advisory_creates_a_read_only_pr_workflow(tmp_path, monkeypatch, capsys):
     root = _repository(tmp_path)
     monkeypatch.chdir(root)
-
     assert main(["init", "--github"]) == 0
-    first = (root / ".github/workflows/lintlang.yml").read_bytes()
+    sarif_path = root / SARIF_PATH
+    sarif_before = sarif_path.read_bytes()
     capsys.readouterr()
-    assert main(["init", "--github"]) == 0
 
-    assert (root / ".github/workflows/lintlang.yml").read_bytes() == first
+    assert main(["init", "--github", "--advisory"]) == 0
+
+    document = yaml.safe_load((root / ADVISORY_PATH).read_text(encoding="utf-8"))
+    assert document[True] == {"pull_request": None}
+    assert document["permissions"] == {"contents": "read"}
+    assert list(document["jobs"]) == ["inspect-instructions"]
+    checkout, scan = document["jobs"]["inspect-instructions"]["steps"]
+    assert checkout["uses"] == f"actions/checkout@{CHECKOUT_V7_SHA}"
+    assert checkout["with"] == {"persist-credentials": False}
+    assert scan["name"] == "Scan agent instructions"
+    assert scan["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V0100_SHA}"
+    assert scan["with"] == {"path": "AGENTS.md"}
+    assert sarif_path.read_bytes() == sarif_before
+    assert f"Next: git status --short -- {ADVISORY_PATH}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("options", "destination", "other"), [
+    ([], SARIF_PATH, ADVISORY_PATH),
+    (["--advisory"], ADVISORY_PATH, SARIF_PATH),
+])
+def test_init_is_idempotent_and_requires_force_on_drift(tmp_path, monkeypatch, capsys, options, destination, other):
+    root = _repository(tmp_path)
+    monkeypatch.chdir(root)
+    command = ["init", "--github", *options]
+    workflow = root / destination
+    assert main(command) == 0
+    first = workflow.read_bytes()
+    capsys.readouterr()
+    assert main(command) == 0
+    assert workflow.read_bytes() == first
     assert "Up to date" in capsys.readouterr().out
+
+    workflow.write_bytes(b"name: existing\n")
+    assert main(command) == 1
+    assert workflow.read_bytes() == b"name: existing\n"
+    assert f"{destination} already exists and differs" in capsys.readouterr().err
+
+    assert main([*command, "--force"]) == 0
+    assert workflow.read_bytes() == first
+    assert not (root / other).exists()
+    out = capsys.readouterr().out
+    assert f"Review before committing: {destination}" in out
+    assert f"Next: git status --short -- {destination}" in out
 
 
 @pytest.mark.parametrize(
@@ -107,6 +147,8 @@ def test_init_github_is_idempotent(tmp_path, monkeypatch, capsys):
         ".github/copilot-instructions.md",
         ".github/instructions",
         "GEMINI.md",
+        "SKILL.md",
+        "AGENTS.override.md",
     ),
 )
 def test_init_github_detects_common_coding_agent_instruction_paths(
@@ -126,37 +168,13 @@ def test_init_github_detects_common_coding_agent_instruction_paths(
 
     assert main(["init", "--github"]) == 0
 
-    text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
+    text = (root / SARIF_PATH).read_text(encoding="utf-8")
     assert f'path: "{instruction_path}"' in text
-
-
-def test_init_github_refuses_to_overwrite_without_force(tmp_path, monkeypatch, capsys):
-    root = _repository(tmp_path)
-    workflow = root / ".github/workflows/lintlang.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("name: existing\n", encoding="utf-8")
-    monkeypatch.chdir(root)
-
-    assert main(["init", "--github"]) == 1
-
-    assert workflow.read_text(encoding="utf-8") == "name: existing\n"
-    assert "already exists and differs" in capsys.readouterr().err
-
-
-def test_init_github_force_replaces_known_destination(tmp_path, monkeypatch):
-    root = _repository(tmp_path)
-    workflow = root / ".github/workflows/lintlang.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("name: existing\n", encoding="utf-8")
-    monkeypatch.chdir(root)
-
-    assert main(["init", "--github", "--force"]) == 0
-
-    assert "name: LintLang" in workflow.read_text(encoding="utf-8")
 
 
 def test_init_github_accepts_explicit_repository_relative_path(tmp_path, monkeypatch):
     root = _repository(tmp_path)
+    (root / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
     config = root / "config" / "agent contract.yaml"
     config.parent.mkdir()
     config.write_text("system_prompt: Be concise.\n", encoding="utf-8")
@@ -164,7 +182,7 @@ def test_init_github_accepts_explicit_repository_relative_path(tmp_path, monkeyp
 
     assert main(["init", "--github", "--path", "config/agent contract.yaml"]) == 0
 
-    text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
+    text = (root / SARIF_PATH).read_text(encoding="utf-8")
     assert 'path: "config/agent contract.yaml"' in text
 
 
@@ -176,7 +194,7 @@ def test_init_github_rejects_path_outside_repository(tmp_path, monkeypatch, caps
 
     assert main(["init", "--github", "--path", str(outside)]) == 1
 
-    assert not (root / ".github/workflows/lintlang.yml").exists()
+    assert not (root / SARIF_PATH).exists()
     assert "must stay inside" in capsys.readouterr().err
 
 
@@ -188,7 +206,7 @@ def test_init_github_requires_real_scan_input(tmp_path, monkeypatch, capsys):
 
     assert main(["init", "--github"]) == 1
 
-    assert not (root / ".github/workflows/lintlang.yml").exists()
+    assert not (root / SARIF_PATH).exists()
     assert "rerun with --path" in capsys.readouterr().err
 
 
@@ -223,9 +241,12 @@ def test_init_github_candidate_order_covers_the_recognized_primitive():
         "agent.yml",
         "agent.json",
         "SKILL.md",
+        ".mcp.json",
+        "mcp.json",
+        "AGENTS.override.md",
     ]
     assert {candidate.as_posix() for candidate in DEFAULT_INPUT_ORDER} == (
-        set(RECOGNIZED_INSTRUCTION_BASENAMES)
+        (set(RECOGNIZED_INSTRUCTION_BASENAMES) - {".windsurfrules"})
         | set(RECOGNIZED_INSTRUCTION_RELATIVE_PATHS)
         | set(RECOGNIZED_INSTRUCTION_DIRECTORIES)
     )
@@ -242,19 +263,6 @@ def test_init_github_candidate_order_covers_the_recognized_primitive():
     )
 
 
-def test_init_github_detects_a_root_skill_definition(tmp_path, monkeypatch):
-    root = tmp_path / "repository"
-    root.mkdir()
-    (root / ".git").mkdir()
-    (root / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
-    monkeypatch.chdir(root)
-
-    assert main(["init", "--github"]) == 0
-
-    text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
-    assert 'path: "SKILL.md"' in text
-
-
 def test_init_github_first_match_wins_over_later_candidates(tmp_path, monkeypatch):
     root = tmp_path / "repository"
     root.mkdir()
@@ -265,20 +273,13 @@ def test_init_github_first_match_wins_over_later_candidates(tmp_path, monkeypatc
 
     assert main(["init", "--github"]) == 0
 
-    text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
+    text = (root / SARIF_PATH).read_text(encoding="utf-8")
     assert 'path: "CLAUDE.md"' in text
 
 
-def test_init_github_explicit_path_still_overrides_recognized_defaults(tmp_path, monkeypatch):
-    """An explicit --path is never replaced by a recognized default."""
-    root = _repository(tmp_path)
-    (root / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
-    config = root / "config" / "agent.yaml"
-    config.parent.mkdir()
-    config.write_text("system_prompt: Be concise.\n", encoding="utf-8")
-    monkeypatch.chdir(root)
-
-    assert main(["init", "--github", "--path", "config/agent.yaml"]) == 0
-
-    text = (root / ".github/workflows/lintlang.yml").read_text(encoding="utf-8")
-    assert 'path: "config/agent.yaml"' in text
+def test_legacy_rule_is_not_automatically_sent_to_older_action(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".windsurfrules").write_text("Policy: Always run tests.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "--github"]) == 1
+    assert not (tmp_path / ".github/workflows/lintlang.yml").exists()

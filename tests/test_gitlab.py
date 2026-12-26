@@ -1,6 +1,7 @@
 """GitLab Code Quality report and CLI contracts."""
 
 import json
+import os
 
 import pytest
 
@@ -57,6 +58,67 @@ def test_fingerprints_survive_line_shifts_and_distinguish_repeated_findings(tmp_
     assert [item["fingerprint"] for item in first_items] == [
         item["fingerprint"] for item in moved_items
     ]
+
+
+def test_cli_cross_file_fingerprints_follow_the_pair_not_the_lines(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".git").mkdir()
+    monkeypatch.chdir(tmp_path)
+    first = tmp_path / "AGENTS.md"
+    peer = tmp_path / "one vs two" / "CLAUDE.md"
+    peer.parent.mkdir()
+    other = tmp_path / "other" / "CLAUDE.md"
+    other.parent.mkdir()
+    first.write_text("Always run tests.\n")
+    peer.write_text("Never run tests.\n")
+    other.write_text(peer.read_text())
+
+    def report(*paths):
+        assert main(["scan", *map(str, paths), "--orchestration", "--format", "gitlab"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    [original] = report(first.name, peer.relative_to(tmp_path))
+    assert original["check_name"] == "O1"
+    assert original["location"] == {"path": "AGENTS.md", "lines": {"begin": 1}}
+    first.write_text("\nAlways run tests.\n")
+    [moved] = report(first.name, peer.relative_to(tmp_path))
+    assert moved["location"]["lines"]["begin"] == 2
+    assert moved["fingerprint"] == original["fingerprint"]
+    peer.write_text("\n\nNever run tests.\n")
+    [both_moved] = report(peer, first)
+    assert both_moved["fingerprint"] == original["fingerprint"]
+
+    [different] = report(first, other)
+    assert different["fingerprint"] != original["fingerprint"]
+    assert sorted(row["fingerprint"] for row in report(first, peer, other)) == sorted(
+        [original["fingerprint"], different["fingerprint"]]
+    )
+    peer.write_text("Always run tests.\n")
+    assert report(first, peer) == []
+
+
+def test_cli_conflict_from_subdirectory_with_baseline(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".git").mkdir()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.chdir(docs)
+    first = docs / "AGENTS.md"
+    peer = docs / ("B vs C.md" if os.name == "nt" else "B vs C:2.md")
+    first.write_text("Always run tests.\n")
+    peer.write_text("Never run tests.\n")
+    # This unrelated file has the same invocation path as the peer's
+    # repository-relative path. A baseline must not resolve the peer twice.
+    shadow = docs / "docs" / peer.name
+    shadow.parent.mkdir()
+    shadow.write_text("Use documentation.\n")
+    args = [
+        "scan", first.name, peer.name, str(shadow.relative_to(docs)),
+        "--orchestration", "--format", "gitlab",
+    ]
+    assert main(args) == 0
+    [original] = json.loads(capsys.readouterr().out)
+    assert original["location"]["path"] == "docs/AGENTS.md"
+    assert main([*args, "--write-baseline", "baseline.json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [original]
 
 
 def test_python_fingerprint_does_not_depend_on_absolute_path_or_line(tmp_path):

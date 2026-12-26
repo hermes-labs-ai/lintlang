@@ -4,6 +4,14 @@ Focused fixes, reproducible false positives, disputed findings, and documentatio
 improvements are welcome. Read [AGENTS.md](AGENTS.md) for repository instructions
 and [INTENT.md](INTENT.md) before changing product scope.
 
+## Start with a reproduction
+
+You can [test RC1 in a disposable folder](docs/rc1.md) and share a result
+without a checkout or pull request. If a report already covers the same
+behavior, add your environment and reproduction there. For a code change,
+first reproduce the problem against the installed version or the target
+branch, then run the smallest relevant test while you iterate.
+
 ## Development setup
 
 Use Python 3.10 or later. Fork the canonical
@@ -54,10 +62,46 @@ pre-commit integration change, also exercise the hook used by CI:
 pre-commit try-repo . lintlang --files AGENTS.md --verbose
 ```
 
-CI tests Python 3.10 through 3.13 and checks the first-party Action on clean and
+CI tests Python 3.10 through 3.14 and checks the first-party Action on clean and
 deliberately failing inputs. Optional local coverage is available with
 `pytest --cov=lintlang --cov-report=term-missing`. Record any environmental or
 pre-existing failure rather than suppressing it.
+
+### Checks that use the base commit
+
+On a pull request, two checks take their own code and settings from the base
+commit and finish their setup before the proposed merge is checked out.
+
+| Check | Files read from the base commit |
+| --- | --- |
+| `full` in [hermes-quality.yml](.github/workflows/hermes-quality.yml) | `.hermes/hermes_gate_runner.py`, `.hermes/gate.toml` and the runtime and dev requirements in `pyproject.toml` |
+| Consumer hook step of `test (3.12)` in [ci.yml](.github/workflows/ci.yml) | `examples/pre-commit-index/check.py`, `examples/pre-commit-index/.pre-commit-config.yaml` |
+
+`full` runs Ruff and pytest on the proposed merge without installing it. The
+`test` matrix installs the proposed package with its own dependencies. If tests
+need a new dependency, `full` fails until the base commit declares it.
+
+Pushes to `main` and manual runs use the revision of that event. To try new
+versions of these files before they merge, run them locally with Python 3.11 or
+later:
+
+```bash
+python .hermes/hermes_gate_runner.py full
+python -I -S examples/pre-commit-index/check.py
+```
+
+The consumer step installs pre-commit in a dedicated environment using the
+range in `ci.yml`. The range matches the current development requirement and
+allows new releases within that range. The base Gate's full checks run Ruff
+and pytest. Tests that spawn Python need the proposed `lintlang` package.
+The job requires `src` to contain only that package directory, with neither
+directory symlinked. Review this constraint before adding a second package.
+
+The proposed code and tests still execute on the same machine as the Gate.
+Before merging or approving a workflow run from a new contributor, review
+changes to workflows, `.hermes/`, `examples/pre-commit-index/`,
+`src/`, tests and configuration, including `conftest.py`, `pytest.ini`,
+`ruff.toml`, `.ruff.toml` and `pyproject.toml`.
 
 ## Pull request expectations
 
@@ -77,6 +121,27 @@ A documentation-only change should not alter scanner behavior. When verification
 reveals an existing implementation bug, report it separately rather than silently
 expanding the patch. Do not bump versions or publish a release as incidental
 cleanup.
+
+## Protect public behavior
+
+Check the [1.x commitments](docs/compatibility.md#stability-in-1x) before
+changing an interface. Exercise the caller's path with an example that
+fails before the fix and passes afterward. For a CLI change compare exit
+status, stdout and stderr separately. Start with
+`python -m pytest -q tests/test_public_compatibility.py` for report changes.
+When a format evolves, keep an example from an older release so the new
+reader cannot silently redefine its own expected input.
+
+Prefer one small example per distinct failure mode. Extend an existing
+case when the same check applies to another input. Before removing a
+regression test, show where the surviving check catches the same defect.
+Keep credit for the original report or contribution in the change record.
+For a deprecation, identify the replacement, give a migration example and
+name the earliest removal release in the changelog.
+
+For scanner performance work, [reproduce the benchmark](docs/benchmarks.md)
+on both revisions and compare the result digests before the timings.
+Measure CLI startup or discovery separately if your change affects them.
 
 ## Detector and extraction changes
 

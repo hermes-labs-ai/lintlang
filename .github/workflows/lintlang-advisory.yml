@@ -1,0 +1,74 @@
+name: LintLang advisory
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/lintlang-advisory.yml
+      - integrations/copilot-cli/skills/lintlang-audit/SKILL.md
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-instructions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan agent instructions
+        id: scan
+        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        with:
+          path: integrations/copilot-cli/skills/lintlang-audit/SKILL.md
+          sarif-file: ${{ runner.temp }}/lintlang-advisory.sarif
+      - name: Summarize the advisory scan
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+          SCAN_REPORT: ${{ runner.temp }}/lintlang-advisory.sarif
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+          from uuid import uuid4
+
+          summary = ["### LintLang advisory scan", ""]
+          if os.environ["SCAN_OUTCOME"] != "success":
+              notice = "The scan did not complete. See the job log for details."
+              summary.append(notice)
+          else:
+              report = json.loads(Path(os.environ["SCAN_REPORT"]).read_text(encoding="utf-8"))
+              run, = report["runs"]
+              if run["invocations"][0]["executionSuccessful"] is not True:
+                  raise SystemExit("LintLang reported incomplete coverage. See the scan log.")
+              findings = run["results"]
+              notice = f"Structural findings: {len(findings)}."
+              previews = []
+              summary.extend([f"Structural findings: **{len(findings)}**", ""])
+              for finding in findings[:20]:
+                  code = finding["ruleId"]
+                  label = f"`{code}`" if re.fullmatch(r"[HP][0-9]+(?:\.[0-9]+)?", code) else "Rule unavailable"
+                  region = finding["locations"][0]["physicalLocation"].get("region", {})
+                  line = region.get("startLine")
+                  where = f" at line {line}" if type(line) is int and line > 0 else ""
+                  summary.append(f"- {label}{where}")
+                  previews.append(f"{label.replace('`', '')}{where}")
+              if previews:
+                  notice += " " + ", ".join(previews[:4])
+              if len(findings) > 20:
+                  summary.extend(["", "Showing the first 20 findings."])
+              summary.extend(["", "[LintLang rule reference](https://lintlang.ai/rules)"])
+              if findings:
+                  details = "\n\n".join(f"{item['ruleId']} — {item['message']['text']}" for item in findings)
+                  token = uuid4().hex
+                  print(f"::stop-commands::{token}\n{details}\n::{token}::")
+
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
+              output.write("\n".join(summary) + "\n")
+          print(f"::notice title=LintLang advisory scan::{notice}")
+          PY

@@ -18,6 +18,15 @@ SARIF_SCHEMA_URI = (
     "schemas/sarif-schema-2.1.0.json"
 )
 
+# Only published guides. Never interpolate a finding or source path into a URL.
+_RULE_HELP = {
+    code: f"https://lintlang.ai/rules/{code.lower()}"
+    for code in (
+        "H1", "H1.1", "H1.2", "H1.3", "H1.4", "H1.5", "H1.6", "H1.7", "H1.8", "H1.9",
+        "H2", "H3", "H4", "H4.5", "H5", "H6", "H7", "P1", "P2",
+    )
+}
+
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
 _LEVELS = {
     Severity.CRITICAL: "error",
@@ -78,19 +87,28 @@ def repository_artifact_uri(
             str(source_base) if source_base is not None else None,
         )
     else:
-        root_path = Path(repository_root).resolve(strict=False)
-        base_path = Path(source_base).resolve(strict=False) if source_base is not None else root_path
-        source_path = Path(source)
-        if not source_path.is_absolute():
-            source_path = base_path / source_path
-        source_path = source_path.resolve(strict=False)
+        try:
+            root_path = Path(repository_root).resolve(strict=False)
+            base_path = Path(source_base).resolve(strict=False) if source_base is not None else root_path
+            source_path = Path(source)
+            if not source_path.is_absolute():
+                source_path = base_path / source_path
+            source_path = source_path.resolve(strict=False)
+        except (OSError, RuntimeError, ValueError) as error:
+            # Path.resolve can raise RuntimeError on a symlink loop before
+            # Python 3.13. Keep private paths out of execution notifications.
+            raise SarifLocationError("SARIF sources must have resolvable paths") from error
         try:
             relative = source_path.relative_to(root_path).as_posix()
         except ValueError as error:
             raise SarifLocationError("SARIF sources must be inside the repository root") from error
     if not relative or relative == ".":
         raise SarifLocationError("SARIF sources must identify a file inside the repository root")
-    return quote(relative, safe="/-._~")
+    try:
+        return quote(relative, safe="/-._~")
+    except UnicodeEncodeError as error:
+        # A replacement character would identify a different source file.
+        raise SarifLocationError("SARIF sources must have UTF-8 encodable paths") from error
 
 
 def _message(finding: Finding, show_suggestions: bool) -> str:
@@ -100,10 +118,13 @@ def _message(finding: Finding, show_suggestions: bool) -> str:
 
 
 def _rule(finding: Finding) -> dict[str, object]:
-    return {
+    rule: dict[str, object] = {
         "id": finding.code,
         "shortDescription": {"text": finding.pattern_name},
     }
+    if finding.code in _RULE_HELP:
+        rule["helpUri"] = _RULE_HELP[finding.code]
+    return rule
 
 
 def _result(
@@ -185,6 +206,9 @@ def format_sarif(
     rules: dict[str, dict[str, object]] = {}
     sarif_results: list[tuple[tuple[object, ...], dict[str, object]]] = []
     errors: list[str] = []
+    partial_inspection = False
+    artifacts: dict[str, str] = {}
+    valid_results: list[tuple[str, ScanResult]] = []
 
     for path, scan_result in results.items():
         if scan_result.input_error is not None:
@@ -199,7 +223,19 @@ def format_sarif(
         except SarifLocationError as error:
             errors.append(str(error))
             continue
+        artifacts[Path(scan_result.file or path).as_posix()] = artifact_uri
+        valid_results.append((artifact_uri, scan_result))
+
+    for artifact_uri, scan_result in valid_results:
+        # Notes cover unread content, even in an otherwise skipped manifest.
+        # A routine skip (for example test code) does not itself imply a gap.
+        if scan_result.notes:
+            partial_inspection = True
         for finding in scan_result.structural_findings:
+            # Use only validated repository URIs. A rejected input already
+            # fails the invocation, and a partial group would misstate the evidence.
+            if any(peer not in artifacts for peer, _ in finding.ci_locations):
+                continue
             candidate_rule = _rule(finding)
             existing_rule = rules.get(finding.code)
             if existing_rule is None or json.dumps(candidate_rule, sort_keys=True) < json.dumps(
@@ -207,6 +243,17 @@ def format_sarif(
             ):
                 rules[finding.code] = candidate_rule
             item = _result(finding, artifact_uri, show_suggestions=show_suggestions)
+            if finding.ci_locations:
+                item["relatedLocations"] = [
+                    {
+                        "id": index,
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": artifacts[peer]},
+                            "region": {"startLine": line},
+                        },
+                    }
+                    for index, (peer, line) in enumerate(finding.ci_locations, start=1)
+                ]
             region = finding.source_region
             sort_key = (
                 artifact_uri,
@@ -215,6 +262,7 @@ def format_sarif(
                 finding.code,
                 finding.description,
                 finding.suggestion if show_suggestions else "",
+                tuple((artifacts[peer], line) for peer, line in finding.ci_locations),
             )
             sarif_results.append((sort_key, item))
 
@@ -222,15 +270,24 @@ def format_sarif(
         errors.append("No files were successfully scanned")
 
     invocation: dict[str, object] = {"executionSuccessful": not errors}
-    if errors:
-        invocation["toolExecutionNotifications"] = [
-            {
-                "descriptor": {"id": "LL_INPUT_ERROR"},
-                "level": "error",
-                "message": {"text": error},
-            }
-            for error in sorted(errors)
-        ]
+    notifications = [
+        {
+            "descriptor": {"id": "LL_INPUT_ERROR"},
+            "level": "error",
+            "message": {"text": error},
+        }
+        for error in sorted(errors)
+    ]
+    if partial_inspection:
+        # Notes can include source-derived names and paths. Emit one fixed
+        # warning for the run, separate from failures and lint findings.
+        notifications.append({
+            "descriptor": {"id": "LL_PARTIAL_INSPECTION"},
+            "level": "warning",
+            "message": {"text": "Some content could not be inspected. See not_inspected in the JSON report for details."},
+        })
+    if notifications:
+        invocation["toolExecutionNotifications"] = notifications
 
     document = {
         "$schema": SARIF_SCHEMA_URI,
@@ -241,7 +298,8 @@ def format_sarif(
                     "driver": {
                         "name": "LintLang",
                         "informationUri": "https://github.com/hermes-labs-ai/lintlang",
-                        "semanticVersion": __version__,
+                        "version": __version__,
+                        "semanticVersion": __version__.replace("rc", "-rc."),
                         "rules": [rules[rule_id] for rule_id in sorted(rules)],
                     }
                 },

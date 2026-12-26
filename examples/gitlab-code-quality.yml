@@ -5,16 +5,32 @@ lintlang-code-quality:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  variables:
+    LINTLANG_SCAN_PATH:
+      value: AGENTS.md
+      expand: false
   before_script:
-    - python -m pip install lintlang==0.8.0
+    - python -m pip install lintlang==0.10.0
   script:
     - |
+      set -- --fail-on fail
+      # A root scan must ignore artifacts left by an earlier job in this checkout.
+      if [ -d "$LINTLANG_SCAN_PATH" ] &&
+         [ "$(CDPATH= cd -- "$LINTLANG_SCAN_PATH" && pwd -P)" = "$(pwd -P)" ]; then
+        set -- "$@" --exclude /gl-code-quality-report.json /lintlang-full.json
+      fi
+
+      reports="$(mktemp -d)"
+      trap 'rm -f "$reports/code-quality" "$reports/full"; rmdir "$reports"' EXIT
+      # Stage without JSON extensions, even if the runner sets TMPDIR in the checkout.
       set +e
-      lintlang scan AGENTS.md --format gitlab --fail-on fail > gl-code-quality-report.json
+      lintlang scan --format gitlab "$@" -- "$LINTLANG_SCAN_PATH" > "$reports/code-quality"
       report_status=$?
-      lintlang scan AGENTS.md --format json --fail-on fail > lintlang-full.json
+      lintlang scan --format json "$@" -- "$LINTLANG_SCAN_PATH" > "$reports/full"
       full_status=$?
       set -e
+      mv -f "$reports/code-quality" gl-code-quality-report.json
+      mv -f "$reports/full" lintlang-full.json
       if [ "$report_status" -ne 0 ]; then exit "$report_status"; fi
       exit "$full_status"
   artifacts:

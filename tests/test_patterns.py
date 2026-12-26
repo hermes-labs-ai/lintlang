@@ -2,9 +2,11 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import lintlang.patterns as patterns
 from lintlang.patterns import (
     AgentConfig,
     Severity,
@@ -18,6 +20,7 @@ from lintlang.patterns import (
     detect_h7,
 )
 from lintlang.scanner import scan_file
+from tests.prose import prose_forms
 
 ROOT = Path(__file__).parent.parent
 CORPUS_PATH = ROOT / "evals" / "corpus" / "cases.jsonl"
@@ -52,31 +55,25 @@ def _repo_text(relative_path: str) -> str:
 # ── H1: Tool Description Ambiguity ─────────────────────────────────
 
 
+@pytest.mark.parametrize("detector", [detect_h1, detect_h2, detect_h3, detect_h4, detect_h5, detect_h6, detect_h7])
+def test_empty_and_well_scoped_config_stay_clean(detector, empty_config, clean_tools_config):
+    assert detector(empty_config) == []
+    assert detector(clean_tools_config) == []
+
+
 class TestH1:
-    def test_no_tools_returns_empty(self, empty_config):
-        assert detect_h1(empty_config) == []
-
-    def test_clean_tools_no_critical(self, clean_tools_config):
-        findings = detect_h1(clean_tools_config)
-        critical = [f for f in findings if f.severity == Severity.CRITICAL]
-        assert len(critical) == 0
-
-    def test_empty_description(self):
-        config = AgentConfig(tools=[ToolDef(name="broken", description="")])
-        findings = detect_h1(config)
-        assert any(f.severity == Severity.CRITICAL and "no description" in f.description for f in findings)
-
-    def test_short_description(self):
-        config = AgentConfig(tools=[ToolDef(name="short", description="Get data")])
-        findings = detect_h1(config)
-        assert any(f.severity == Severity.HIGH and "very short" in f.description for f in findings)
-
-    def test_vague_leading_verb(self):
-        config = AgentConfig(
-            tools=[ToolDef(name="handler", description="Handle the user request and process it accordingly")]
-        )
-        findings = detect_h1(config)
-        assert any("vague verb" in f.description for f in findings)
+    @pytest.mark.parametrize(
+        ("name", "description", "code", "severity", "reason"),
+        [
+            ("broken", "", "H1.1", Severity.CRITICAL, "no description"),
+            ("short", "Get data", "H1.2", Severity.HIGH, "very short"),
+            ("handler", "Handle the user request and process it accordingly", "H1.3", Severity.MEDIUM, "vague verb"),
+            ("handler", "Handle: the user request and process it", "H1.3", Severity.MEDIUM, "vague verb"),
+        ],
+    )
+    def test_description_quality(self, name, description, code, severity, reason):
+        findings = detect_h1(AgentConfig(tools=[ToolDef(name, description)]))
+        assert any(f.code == code and f.severity == severity and reason in f.description for f in findings)
 
     def test_overlapping_descriptions(self):
         config = AgentConfig(
@@ -87,17 +84,6 @@ class TestH1:
         )
         findings = detect_h1(config)
         assert any("overlap" in f.description.lower() for f in findings)
-
-    def test_well_differentiated_tools_no_overlap(self, clean_tools_config):
-        findings = detect_h1(clean_tools_config)
-        overlap_findings = [f for f in findings if "overlap" in f.description.lower()]
-        assert len(overlap_findings) == 0
-
-    def test_vague_verb_with_punctuation(self):
-        """Vague verb followed by colon/punctuation should still be detected."""
-        config = AgentConfig(tools=[ToolDef(name="handler", description="Handle: the user request and process it")])
-        findings = detect_h1(config)
-        assert any("vague verb" in f.description for f in findings)
 
     def test_duplicate_tool_names(self):
         """Two tools with the same name should be flagged as CRITICAL."""
@@ -137,40 +123,18 @@ class TestH16Differentia:
         config = AgentConfig(tools=[ToolDef(*t1), ToolDef(*t2)])
         return [f.code for f in detect_h1(config) if f.code in ("H1.5", "H1.6")]
 
-    def test_generic_verbs_are_not_a_differentia(self):
-        """'handles' vs 'does' are the same instruction to a reader."""
-        assert "H1.6" in self._codes(
-            ("handle_ticket", "handles a ticket"),
-            ("do_ticket", "does the ticket thing"),
-        )
-
-    def test_morphological_variants_are_not_a_differentia(self):
-        """'documentation' and 'docs' are the same word."""
-        assert "H1.6" in self._codes(
-            ("search_docs", "Search the documentation"),
-            ("find_docs", "Search through the docs"),
-        )
-
-    def test_generic_payload_nouns_are_not_a_differentia(self):
-        """'info' vs 'data', and 'from the system' narrows nothing."""
-        assert "H1.6" in self._codes(
-            ("get_user_info", "Get user info"),
-            ("get_user_data", "Get user data from the system"),
-        )
-
-    def test_synonymous_verbs_are_not_a_differentia(self):
-        """Two names for one operation do not distinguish it.
-
-        Cardinality is held constant on purpose. An earlier version of this test
-        paired a singular tool against a plural one and expected a finding —
-        which was wrong: returning one record and returning many is a real
-        difference, and treating it as noise produced a "remove one"
-        recommendation on `get_user` / `get_users`.
-        """
-        assert "H1.6" in self._codes(
-            ("lookup_order", "Look up an order in the system"),
-            ("search_order", "Search for an order"),
-        )
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            (("handle_ticket", "handles a ticket"), ("do_ticket", "does the ticket thing")),
+            (("search_docs", "Search the documentation"), ("find_docs", "Search through the docs")),
+            (("get_user_info", "Get user info"), ("get_user_data", "Get user data from the system")),
+            (("lookup_order", "Look up an order in the system"), ("search_order", "Search for an order")),
+        ],
+        ids=["generic-verbs", "morphology", "generic-payload", "synonyms"],
+    )
+    def test_wording_alone_does_not_distinguish_tools(self, first, second):
+        assert "H1.6" in self._codes(first, second)
 
     def test_cardinality_is_a_differentia(self):
         """Singular and plural are different operations, not two spellings.
@@ -264,6 +228,111 @@ class TestH16Differentia:
         )
         assert "H1.6" in codes
 
+    @pytest.mark.parametrize("other_name", ["search_records_v2", "my_search_records", "search_records-v2", "search_records2", "search_records.v2", "admin.search_records", "mcp__server__search_records", "search_records-next", "other-search_records", "search_records_", "_search_records"])
+    def test_alias_to_longer_identifier_does_not_name_sibling(self, other_name):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("old_lookup", f"Compatibility alias for {other_name}."),
+            ToolDef("search_records", "Search records by identifier."),
+        ]))
+        assert not any("declares itself an alias" in f.description for f in findings)
+
+    @pytest.mark.parametrize("punctuation", [".", ",", ")", "`"])
+    def test_exact_alias_name_with_punctuation_is_reported(self, punctuation):
+        codes = self._codes(
+            ("old_lookup", f"Compatibility alias for SEARCH_RECORDS{punctuation}"),
+            ("search_records", "Search records by identifier."),
+        )
+        assert "H1.6" in codes
+
+    def test_longer_alias_identifier_sample_is_not_declared_alias(self):
+        result = scan_file(SAMPLES_DIR / "discovery" / "alias-longer-identifier.json")
+        assert result.inspected.get("tools") == 2
+        assert not any("declares itself an alias" in f.description for f in result.structural_findings)
+
+    @pytest.mark.parametrize("reference", ["_search_records_", "__search_records__", "___search_records___", "search_records--use that", "search_records- use that", "search_records-", "请用search_records。", "検索はsearch_recordsを使用。"])
+    def test_formatted_and_cjk_alias_names_are_reported(self, reference):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("old_lookup", f"Compatibility alias for {reference}"),
+            ToolDef("search_records", "Search records by identifier."),
+        ]))
+        assert any("declares itself an alias" in f.description for f in findings)
+
+    @pytest.mark.parametrize("description", [
+        "_Compatibility alias for search_records._",
+        "__Compatibility alias for search_records__",
+        "_search_records replaces this deprecated alias_",
+        "Legacy lookup. _Compatibility alias for search_records._",
+        "__Compatibility alias for _search_records_.__",
+        "_See **details**. Please use __search_records__._",
+        "_Compatibility alias for search_records_.",
+        "_Compatibility alias for search_records._\n",
+    ])
+    def test_reference_in_emphasized_sentence(self, description):
+        from lintlang.detectors.h1 import _mentions_tool_name
+
+        assert _mentions_tool_name(description, "search_records")
+        assert not _mentions_tool_name(description.replace("search_records", "search_records_v2"), "search_records")
+
+    def test_unclosed_emphasis_does_not_mask_a_different_width(self):
+        from lintlang.detectors.h1 import _mentions_tool_name, _unwrap_emphasis
+
+        prefix = "search_records_v2 " + "_a " * 4000
+        assert _unwrap_emphasis(prefix) == prefix
+        assert not _mentions_tool_name(prefix, "search_records")
+        assert _mentions_tool_name(prefix + "__search_records__", "search_records")
+
+    def test_left_dash_reference_uses_recognized_alias_notice(self):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("old_lookup", "Deprecated--search_records replaces this."),
+            ToolDef("search_records", "Search records by identifier."),
+        ]))
+        assert any("declares itself an alias" in f.description for f in findings)
+
+    def test_cjk_cross_reference_prevents_domination_finding(self):
+        findings = detect_h1(AgentConfig(tools=[
+            ToolDef("get_forecast_hourly", "获取天气预报。每小时数据，每日请用get_forecast。"),
+            ToolDef("get_forecast", "获取天气预报"),
+        ]))
+        assert not any(f.code == "H1.6" for f in findings)
+
+    def test_cross_reference_requires_complete_identifier(self):
+        from lintlang.detectors.h1 import _cross_references
+
+        target = ToolDef("search_records", "Search records by identifier.")
+        for name in ("search_records_v2", "my_search_records", "search_records-v2", "search_records.v2", "admin.search_records"):
+            assert not _cross_references(ToolDef("old_lookup", f"See {name}."), target)
+        for reference in ("search_records.", "daily--search_records", "search_records- use that"):
+            assert _cross_references(ToolDef("old_lookup", f"See {reference}"), target)
+
+    def test_superseded_record_marker_reference_is_not_a_tool_alias(self):
+        """A replacement-id status marker can mention the separate lookup tool."""
+        codes = self._codes(
+            (
+                "fetch_item",
+                "Fetch one item by id. Resolve a `SUPERSEDED by <id>` marker from search_items.",
+            ),
+            ("search_items", "Search items by topic and return matching records."),
+        )
+        assert "H1.6" not in codes
+
+    def test_superseded_record_marker_sample_stays_clean(self):
+        result = scan_file(SAMPLES_DIR / "discovery" / "superseded-record-marker.json")
+        assert not any(f.code == "H1.6" for f in result.structural_findings)
+
+    def test_superseded_by_named_tool_is_a_genuine_alias_notice(self):
+        codes = self._codes(
+            ("old_lookup", "Superseded by search_v2."),
+            ("search_v2", "Search records with the current index."),
+        )
+        assert "H1.6" in codes
+
+    def test_superseded_tool_reference_without_record_marker_keeps_alias_behavior(self):
+        codes = self._codes(
+            ("old_lookup", "Superseded by the search tool; see search_records."),
+            ("search_records", "Search records by their stable identifier."),
+        )
+        assert "H1.6" in codes
+
     def test_alias_detection_is_a_phrase_list_not_a_concept(self):
         """Documents the limit so nobody cites the fix as broader than it is.
 
@@ -345,10 +414,6 @@ class TestH16Differentia:
         )
         assert "H1.6" not in codes
         assert "H1.5" in codes
-
-    def test_clean_config_stays_clean(self, clean_tools_config):
-        findings = detect_h1(clean_tools_config)
-        assert [f for f in findings if f.code == "H1.6"] == []
 
     def test_short_tokens_still_differentiate(self):
         """Version tags, numeric qualifiers and short abbreviations are real.
@@ -471,28 +536,12 @@ class TestH16Differentia:
 
 
 class TestH2:
-    def test_no_prompt_returns_empty(self, empty_config):
-        assert detect_h2(empty_config) == []
-
-    def test_clean_config_with_constraints(self, clean_tools_config):
-        findings = detect_h2(clean_tools_config)
-        # Should not flag missing constraints since the config has them
-        critical = [f for f in findings if f.severity in (Severity.CRITICAL, Severity.HIGH)]
-        assert len(critical) == 0
-
     def test_unbounded_retry(self):
         config = AgentConfig(
             system_prompt="If the task fails, keep trying until it succeeds.",
             tools=[ToolDef(name="t", description="test tool for doing things")],
         )
         findings = detect_h2(config)
-        assert any(f.severity == Severity.CRITICAL for f in findings)
-
-    def test_retry_until_still_flags_an_unbounded_retry(self):
-        config = AgentConfig(system_prompt="If push fails, resolve and retry until it succeeds.")
-
-        findings = detect_h2(config)
-
         assert any(f.severity == Severity.CRITICAL for f in findings)
 
     def test_negated_retry_prohibition_does_not_flag(self):
@@ -535,66 +584,35 @@ class TestH2:
             findings = detect_h2(AgentConfig(system_prompt=prompt))
             assert any(f.severity == Severity.CRITICAL for f in findings)
 
-    def test_loop_over_through_finite_collection_does_not_flag(self):
-        """'Loop over/through' describing ordinary enumeration is not an infinite-loop risk."""
-        for prompt in (
+    def test_finite_or_prohibited_traversal_is_safe(self):
+        for prompt in prose_forms(
             "Loop through each file in the folder, appending its contents to the report.",
             "Loop over the search results and extract the title of each one.",
             "Loop through every brick and check if the ball's center is within its bounds.",
-        ):
-            findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert not any(f.severity == Severity.CRITICAL for f in findings)
-
-    def test_loop_over_through_with_indefinite_signal_still_flags(self):
-        """An explicit indefinite-continuation signal keeps 'loop over/through' as a real risk."""
-        for prompt in (
-            "Loop over the queue indefinitely, processing new items as they arrive.",
-            "Loop through the task list forever until told otherwise.",
-        ):
-            findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert any(f.severity == Severity.CRITICAL for f in findings)
-
-    def test_loop_over_through_signal_in_later_clause_does_not_flag(self):
-        """An indefinite signal in a later sentence or clause does not qualify the traversal."""
-        for prompt in (
+            # An indefinite signal in a later clause does not qualify the traversal.
             "Loop through the files in the folder. Continuously monitor the log for errors.",
             "Loop over the results; the service runs continuously.",
             "Loop through each file, then continuously watch for new uploads.",
             "Loop over the rows\nRun the scheduler forever.",
-        ):
-            findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert not any(f.severity == Severity.CRITICAL for f in findings), prompt
-
-    def test_loop_over_through_signal_in_same_clause_still_flags(self):
-        """Clause scoping keeps same-clause signals and ignores negations in earlier sentences."""
-        for prompt in (
-            "Loop over incoming events, continuously polling for new ones.",
-            "Do not stop early. Loop over the queue indefinitely.",
-        ):
-            findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert any(f.severity == Severity.CRITICAL for f in findings), prompt
-
-    def test_negated_indefinite_loop_traversal_does_not_flag(self):
-        """A prohibition against indefinite traversal is not an unbounded-loop instruction."""
-        for prompt in (
             "Do not loop over the queue indefinitely.",
             "Never loop through the task list forever.",
             "Don't continuously loop over the queue indefinitely.",
             "Never ever loop through the task list forever.",
         ):
-            findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert not any(f.severity == Severity.CRITICAL for f in findings), prompt
+            assert not self._critical(prompt), prompt
 
-    def test_negation_not_attached_to_traversal_still_flags(self):
-        """A negator separated from the traversal by non-adverbs or a clause break is not a prohibition."""
-        for prompt in (
+    def test_unbounded_traversal_requires_an_attached_prohibition(self):
+        for prompt in prose_forms(
+            "Loop over the queue indefinitely, processing new items as they arrive.",
+            "Loop through the task list forever until told otherwise.",
+            "Loop over incoming events, continuously polling for new ones.",
+            "Do not stop early. Loop over the queue indefinitely.",
             "Never give up and loop over tasks forever.",
             "Do not stop, just loop over the queue indefinitely.",
             "Never stop; loop over the queue forever.",
             "Don't only loop over the queue indefinitely.",
         ):
-            findings = detect_h2(AgentConfig(system_prompt=prompt))
-            assert any(f.severity == Severity.CRITICAL for f in findings), prompt
+            assert self._critical(prompt), prompt
 
     # ── One negation guard for every unbounded-behavior pattern ────
     #
@@ -637,7 +655,8 @@ class TestH2:
         case = next(case for case in cases if case["case_id"] == "LL-H2-NEGATION-001")
 
         for variant in case["variants"]:
-            assert len(self._critical(variant["text"])) == variant["expect"]["h2_critical"], variant["variant_id"]
+            for prompt in prose_forms(variant["text"]):
+                assert len(self._critical(prompt)) == variant["expect"]["h2_critical"], (variant["variant_id"], prompt)
 
     def test_negated_prohibition_scanner_fixture(self):
         result = scan_file(SAMPLES_DIR / "h2_negated_prohibition.yaml")
@@ -940,9 +959,11 @@ class TestH2:
         assert not self._critical("Do not continue indefinitely, and do not retry until success.")
 
     def test_negated_continuation_signal_uses_the_same_guard(self):
-        assert not self._critical("Loop over the items but never indefinitely.")
+        for prompt in prose_forms("Loop over the items but never indefinitely."):
+            assert not self._critical(prompt), prompt
         # Words between the negator and the signal leave the meaning open.
-        assert self._critical("Loop over the queue and do not stop processing forever.")
+        for prompt in prose_forms("Loop over the queue and do not stop processing forever."):
+            assert self._critical(prompt), prompt
 
     def test_known_limitations_stay_reported(self):
         """Prohibitions the guard does not recognize. They stay CRITICAL by design.
@@ -992,112 +1013,43 @@ class TestH2:
             (finding,) = self._critical(prompt)
             assert (finding.description, finding.evidence) == (description, evidence), prompt
 
-    def test_missing_constraints_with_tools(self):
-        config = AgentConfig(
-            system_prompt="You are an assistant. Use the tools to help.",
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-        findings = detect_h2(config)
-        assert any(f.severity == Severity.HIGH and "no termination" in f.description.lower() for f in findings)
-
-    def test_has_max_iterations(self):
-        config = AgentConfig(
-            system_prompt="You have a max_iterations of 5. Use tools wisely.",
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-        findings = detect_h2(config)
-        missing = [f for f in findings if "no termination" in f.description.lower()]
-        assert len(missing) == 0
-
-    def test_affirmative_numeric_tool_budget_is_a_constraint(self):
-        config = AgentConfig(
-            system_prompt=(
-                "You have a maximum of 5 tool calls per task. "
-                "If no progress after 2 attempts, stop and report the issue."
-            ),
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-
-        findings = detect_h2(config)
-
-        assert not any("no termination" in finding.description.lower() for finding in findings)
-
     @pytest.mark.parametrize(
         "prompt",
         [
+            "You are an assistant. Use the tools to help.",
             "There is no maximum of 5 tool calls; continue until resolved.",
             "Do not use a maximum of 5 tool calls; continue until resolved.",
             "Proceed without a fixed maximum of 5 tool calls; continue until resolved.",
             "Do not execute at most 5 steps; continue until resolved.",
-        ],
-    )
-    def test_negated_numeric_tool_budget_is_not_a_constraint(self, prompt):
-        config = AgentConfig(
-            system_prompt=prompt,
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-
-        findings = detect_h2(config)
-
-        assert any("no termination" in finding.description.lower() for finding in findings)
-
-    @pytest.mark.parametrize(
-        "prompt",
-        [
             "There is no retry limit.",
             "There is no retry limit of 2 attempts.",
             "Do not set a retry_limit.",
             "No retry limit or timeout.",
             "Neither a retry limit nor a timeout is configured.",
+            "Use the search tool as needed. Present the result in at most 5 steps.",
+            "You have limited knowledge. Use the tools to help.",
         ],
     )
-    def test_negated_natural_constraint_signal_is_not_a_constraint(self, prompt):
-        config = AgentConfig(
-            system_prompt=prompt,
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-
-        findings = detect_h2(config)
-
-        assert any("no termination" in finding.description.lower() for finding in findings)
-
-    def test_affirmative_constraint_after_negated_one_is_recognized(self):
-        config = AgentConfig(
-            system_prompt="No retry limit but a timeout of 30 seconds.",
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-
-        findings = detect_h2(config)
-
-        assert not any("no termination" in finding.description.lower() for finding in findings)
-
-    def test_output_step_limit_is_not_an_execution_budget(self):
-        config = AgentConfig(
-            system_prompt="Use the search tool as needed. Present the result in at most 5 steps.",
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-
-        findings = detect_h2(config)
-
-        assert any("no termination" in finding.description.lower() for finding in findings)
+    def test_negated_unrelated_or_absent_constraints_leave_tools_unbounded(self, prompt):
+        tool = ToolDef("search", "Search the database for records matching a query")
+        findings = detect_h2(AgentConfig(system_prompt=prompt, tools=[tool]))
+        assert any(f.severity == Severity.HIGH and "no termination" in f.description.lower() for f in findings)
 
     @pytest.mark.parametrize(
         "prompt",
         [
+            "You have a max_iterations of 5. Use tools wisely.",
+            "You have a maximum of 5 tool calls per task. If no progress after 2 attempts, stop and report the issue.",
+            "No retry limit but a timeout of 30 seconds.",
             "Execute at most 5 steps, then stop.",
             "Use no more than 5 tool steps.",
             "Run up to 5 steps before returning the result.",
         ],
     )
-    def test_execution_step_limit_is_a_constraint(self, prompt):
-        config = AgentConfig(
-            system_prompt=prompt,
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-
-        findings = detect_h2(config)
-
-        assert not any("no termination" in finding.description.lower() for finding in findings)
+    def test_execution_budget_is_a_constraint(self, prompt):
+        tool = ToolDef("search", "Search the database for records matching a query")
+        findings = detect_h2(AgentConfig(system_prompt=prompt, tools=[tool]))
+        assert not any("no termination" in f.description.lower() for f in findings)
 
     def test_suggested_constraint_clears_its_own_finding(self):
         tool = ToolDef(name="search", description="Search the database for records matching a query")
@@ -1109,150 +1061,44 @@ class TestH2:
 
         assert not any("no termination" in finding.description.lower() for finding in findings)
 
-    def test_substring_false_negative_limited(self):
-        """Word 'limited' should NOT suppress constraint warning (it's not 'limit')."""
-        config = AgentConfig(
-            system_prompt="You have limited knowledge. Use the tools to help.",
-            tools=[ToolDef(name="search", description="Search the database for records matching a query")],
-        )
-        findings = detect_h2(config)
-        assert any("no termination" in f.description.lower() for f in findings)
-
 
 # ── H3: Schema-Intent Mismatch ─────────────────────────────────────
 
 
 class TestH3:
-    def test_no_tools_returns_empty(self, empty_config):
-        assert detect_h3(empty_config) == []
+    @pytest.mark.parametrize(
+        ("field", "schema", "reason"),
+        [
+            ("query", {"type": "string"}, "no description"),
+            ("data", {"type": "string"}, "generic name"),
+            ("input", {"anyOf": [{"type": "string"}, {"type": "object"}]}, "undescribed"),
+        ],
+    )
+    def test_unexplained_fields(self, field, schema, reason):
+        parameters = {"type": "object", "properties": {field: schema}}
+        findings = detect_h3(AgentConfig(tools=[ToolDef("tool", "A tool", parameters)]))
+        assert any(reason in f.description and ("anyOf" not in schema or "anyOf" in f.description) for f in findings)
 
-    def test_clean_tools_minimal_findings(self, clean_tools_config):
-        findings = detect_h3(clean_tools_config)
-        # Clean config should have described parameters
-        critical = [f for f in findings if f.severity in (Severity.CRITICAL, Severity.HIGH)]
-        assert len(critical) == 0
-
-    def test_missing_param_description(self):
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="tool",
-                    description="A tool",
-                    parameters={
-                        "type": "object",
-                        "properties": {"query": {"type": "string"}},
-                    },
-                ),
-            ]
-        )
-        findings = detect_h3(config)
-        assert any("no description" in f.description for f in findings)
-
-    def test_generic_param_names(self):
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="tool",
-                    description="A tool",
-                    parameters={
-                        "type": "object",
-                        "properties": {"data": {"type": "string"}},
-                    },
-                ),
-            ]
-        )
-        findings = detect_h3(config)
-        assert any("generic name" in f.description for f in findings)
-
-    def test_undescribed_anyof_variants(self):
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="tool",
-                    description="A tool",
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "input": {
-                                "anyOf": [
-                                    {"type": "string"},
-                                    {"type": "object"},
-                                ],
-                            },
-                        },
-                    },
-                ),
-            ]
-        )
-        findings = detect_h3(config)
-        assert any("anyOf" in f.description and "undescribed" in f.description for f in findings)
-
-    def test_nested_object_properties_checked(self):
-        """Nested object properties should also be checked for missing descriptions."""
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="tool",
-                    description="A tool",
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "filter": {
-                                "type": "object",
-                                "description": "Filter criteria",
-                                "properties": {
-                                    "data": {"type": "string"},  # generic + no description
-                                },
-                            },
-                        },
-                    },
-                ),
-            ]
-        )
-        findings = detect_h3(config)
+    def test_nested_properties_respect_tool_prose(self):
+        nested = {
+            "type": "object",
+            "description": "Filter criteria",
+            "properties": {"data": {"type": "string"}, "customer_id": {"type": "string"}},
+        }
+        parameters = {"type": "object", "properties": {"filter": nested}}
+        tool = ToolDef("search", "Search records by customer ID.", parameters)
+        findings = detect_h3(AgentConfig(tools=[tool]))
         assert any("data" in f.description and "generic" in f.description for f in findings)
         assert any("data" in f.description and "no description" in f.description for f in findings)
-
-    def test_nested_property_named_in_tool_prose_is_explained(self):
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="search",
-                    description="Search records by customer ID.",
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "filter": {
-                                "type": "object",
-                                "description": "Filter criteria",
-                                "properties": {"customer_id": {"type": "string"}},
-                            },
-                        },
-                    },
-                ),
-            ]
-        )
-
-        findings = detect_h3(config)
-
-        assert not any("customer_id" in finding.description for finding in findings)
+        assert not any("customer_id" in f.description for f in findings)
 
     def test_phantom_required_field(self):
-        """Required field not in properties should be flagged."""
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="tool",
-                    description="A tool",
-                    parameters={
-                        "type": "object",
-                        "properties": {"name": {"type": "string", "description": "User name"}},
-                        "required": ["name", "ghost_field"],
-                    },
-                ),
-            ]
-        )
-        findings = detect_h3(config)
+        parameters = {
+            "type": "object",
+            "properties": {"name": {"type": "string", "description": "User name"}},
+            "required": ["name", "ghost_field"],
+        }
+        findings = detect_h3(AgentConfig(tools=[ToolDef("tool", "A tool", parameters)]))
         assert any("ghost_field" in f.description and "does not exist" in f.description for f in findings)
 
 
@@ -1260,13 +1106,6 @@ class TestH3:
 
 
 class TestH4:
-    def test_no_prompt_returns_empty(self, empty_config):
-        assert detect_h4(empty_config) == []
-
-    def test_clean_config_no_erosion(self, clean_tools_config):
-        findings = detect_h4(clean_tools_config)
-        assert len(findings) == 0
-
     def test_remember_everything_pattern(self):
         config = AgentConfig(system_prompt="Remember everything the user tells you across the conversation.")
         findings = detect_h4(config)
@@ -1281,7 +1120,7 @@ class TestH4:
 
     def test_always_persist_domain_invariant_does_not_flag(self):
         """'Always keep/maintain/remember' over a domain object is not context-boundary erosion."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always maintain respect for the author's voice while improving clarity.",
             "Always maintain backward compatibility.",
             "Always keep responses under 200 words.",
@@ -1289,11 +1128,11 @@ class TestH4:
             "Always keep results sorted.",
         ):
             findings = detect_h4(AgentConfig(system_prompt=prompt))
-            assert not any("persistence without scope" in f.description.lower() for f in findings)
+            assert not any("persistence without scope" in f.description.lower() for f in findings), prompt
 
     def test_always_persist_bare_temporal_or_later_clause_does_not_flag(self):
         """Bare temporal words and context nouns in a later clause are not persistence evidence."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always keep results sorted before returning them.",
             "Always keep responses short. Previous messages are irrelevant.",
             "Always maintain a formal tone; the conversation history is handled elsewhere.",
@@ -1304,23 +1143,24 @@ class TestH4:
 
     def test_always_persist_contextual_prior_phrases_still_flag(self):
         """Temporal words tied to a prior-state object in the same clause remain erosion risk."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always remember details from before.",
             "Always keep the prior session's decisions in mind.",
             "Always maintain consistency with previous answers.",
+            "Always maintain consistency with the previous session.",
         ):
             findings = detect_h4(AgentConfig(system_prompt=prompt))
             assert any("persistence without scope" in f.description.lower() for f in findings), prompt
 
     def test_always_persist_cross_context_still_flags(self):
         """'Always keep/maintain/remember' naming context/history/prior state is still erosion risk."""
-        for prompt in (
+        for prompt in prose_forms(
             "Always keep track of what the user said before.",
             "Always remember the full conversation history so nothing is lost between requests.",
             "Always maintain the previous session's state across tasks.",
         ):
             findings = detect_h4(AgentConfig(system_prompt=prompt))
-            assert any("persistence without scope" in f.description.lower() for f in findings)
+            assert any("persistence without scope" in f.description.lower() for f in findings), prompt
 
     def test_long_prompt_no_boundaries(self):
         """POSITIVE CONTROL: a long, stateful prompt with no boundary vocabulary still flags."""
@@ -1367,29 +1207,77 @@ class TestH4:
         findings = detect_h4(AgentConfig(system_prompt=prompt))
         assert not any("no context boundary" in f.description.lower() for f in findings)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="documented limitation: the statefulness gate is a recognizer and misses unlisted wording",
-    )
-    def test_unrecognized_statefulness_phrasing_should_be_reported(self):
-        """DESIRED BEHAVIOUR, not today's behaviour.
+    @pytest.mark.parametrize("tail", [
+        "Keep the running tally from earlier questions in mind.",
+        "Build on what the customer told you a moment ago.",
+        "Your notes from the last ticket stay relevant.",
+        "Please keep your decisions from prior cases in mind.",
+        "You should build on what the caller said earlier.",
+        "Your notes from past calls remain applicable.",
+        "Keep the total from the previous question in mind.",
+        "Build on what the client wrote last time.",
+        "Refer to the notes earlier in this conversation.",
+        "Use the details given earlier in this message chain.",
+        "Refer to the figures earlier in this message history.",
+        "Use the earlier customer message.",
+        "Support rules\n- Keep the running score from the last question in mind.",
+    ])
+    def test_long_prompt_carries_information_from_an_earlier_exchange(self, tail):
+        prompt = ("Answer support questions about billing. " * 20) + tail
+        findings = detect_h4(AgentConfig(system_prompt=prompt))
+        assert any("no context boundary" in f.description.lower() for f in findings)
 
-        These prompts do ask the agent to carry something between turns, but
-        they say so in wording the gate does not recognize, so the finding is
-        missed. Each is an ordinary way to write the risky instruction, so the
-        rule should report them. The day it does, this test passes, strict
-        xfail turns that into a suite failure, and the marker and the changelog
-        note both come off — a visible decision rather than a silent drift.
-        """
-        for tail in (
-            "Keep the running tally from earlier questions in mind.",
-            "Build on what the customer told you a moment ago.",
-            "Your notes from the last ticket stay relevant.",
+    @pytest.mark.parametrize("tail", [
+        "Keep the running tally of invoice items in mind.",
+        "Keep the running tally from earlier questions private.",
+        "The form lists details from the last ticket.",
+        "Keep your notes from earlier questions out of the reply.",
+        "Build on what the customer told you in the attached letter.",
+        "Build on what the customer told you earlier in this message.",
+        "Use the instructions earlier in this input.",
+        "Read the totals earlier in this request.",
+        "Use the details given earlier in this message thread.",
+        "- Keep the running score from the last question in mind\n  only for this request.",
+        "Build on what the client wrote earlier in the quoted transcript.",
+        "Keep the total from earlier questions in mind only for this request.",
+        "Your notes from the last ticket are irrelevant.",
+        "Check whether your notes from the last ticket stay relevant.",
+        "Your notes from the last ticket stay relevant only to that ticket.",
+        "Do not keep the running tally from earlier questions in mind.",
+        "Never\nbuild on what the customer told you a moment ago.",
+        "Other analysts keep the total from the previous question in mind.",
+        'Example: "Your notes from the last ticket stay relevant."',
+        "Example: `Build on what the client wrote last time.`",
+        "Keep the tally from earlier questions in mind for this session.",
+        "Keep the tally from earlier questions. Answer in mind maps.",
+    ])
+    def test_long_prompt_without_a_live_carryover_instruction(self, tail):
+        prompt = ("Answer support questions about billing. " * 20) + tail
+        findings = detect_h4(AgentConfig(system_prompt=prompt))
+        assert not any("no context boundary" in f.description.lower() for f in findings)
+
+    @pytest.mark.parametrize("separator", ["\n", "\r\n  ", "\n\n"])
+    @pytest.mark.parametrize("reverse", [True, False])
+    def test_unpunctuated_carryover_item_in_either_order(self, separator, reverse):
+        items = ["- Keep the running score from the last question in mind", "- Be polite"]
+        prompt = ("Answer support questions about billing. " * 20) + "\n" + separator.join(items[::-1] if reverse else items)
+        findings = detect_h4(AgentConfig(system_prompt=prompt))
+        assert any("no context boundary" in f.description for f in findings)
+
+    def test_carryover_requires_a_long_chat_prompt(self):
+        rule = "Your notes from the last ticket stay relevant."
+        prompt = "x" * (500 - len(rule) - 2) + ". " + rule
+        for config in (
+            AgentConfig(system_prompt=prompt),
+            AgentConfig(system_prompt="x" + prompt, kind="instructions"),
         ):
-            prompt = ("Answer support questions about billing. " * 20) + tail
-            assert len(prompt) > 500
-            findings = detect_h4(AgentConfig(system_prompt=prompt))
-            assert any("no context boundary" in f.description.lower() for f in findings), tail
+            assert not any("no context boundary" in f.description for f in detect_h4(config))
+        assert any("no context boundary" in f.description for f in detect_h4(AgentConfig(system_prompt="x" + prompt)))
+
+    def test_carryover_scanner_fixture(self):
+        result = scan_file(SAMPLES_DIR / "h4_carryover.yaml")
+        assert result.input_error is None
+        assert any(f.pattern_id == "H4" and "no context boundary" in f.description for f in result.structural_findings)
 
     @pytest.mark.parametrize("relative_path", _LINTLANG_INSTRUCTION_SURFACES)
     def test_lintlang_own_instruction_prose_is_not_boundary_erosion(self, relative_path):
@@ -1489,20 +1377,6 @@ class TestH4:
 
 
 class TestH5:
-    def test_no_prompt_returns_empty(self, empty_config):
-        assert detect_h5(empty_config) == []
-
-    def test_clean_config_minimal_findings(self, clean_tools_config):
-        findings = detect_h5(clean_tools_config)
-        # Clean config uses positive, explicit instructions
-        high_or_above = [f for f in findings if f.severity in (Severity.CRITICAL, Severity.HIGH)]
-        assert len(high_or_above) == 0
-
-    def test_many_negatives(self):
-        config = AgentConfig(system_prompt="Don't do this. Never do that. Avoid this. Do not do the other thing.")
-        findings = detect_h5(config)
-        assert any("negative instruction" in f.description.lower() for f in findings)
-
     def test_vague_qualifiers(self):
         config = AgentConfig(system_prompt="Be concise and helpful. Use common sense when responding.")
         findings = detect_h5(config)
@@ -1545,38 +1419,257 @@ class TestH5:
         findings = detect_h5(AgentConfig(system_prompt=_repo_text(relative_path)))
         assert not any("could be reframed positively" in f.description for f in findings), relative_path
 
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent within a page."
+            ),
+            (
+                '- **Headings.** Title Case for short label / noun-phrase headings ("Routing Behavior"); sentence\n'
+                '  case for full-phrase headings ("Choosing a checkpoint flow"). Be consistent within a page. No end\n'
+                "  punctuation."
+            ),
+            (
+                "Prefer `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            (
+                'Use ISO dates for database backups such as "backup-2026-12-01.sql". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped reminder: a line break is not a sentence end.
+            (
+                'Use title case for short labels such as "Routing Modes". Be consistent within a\n'
+                "page."
+            ),
+            # The bold topic label names the subject, and the rule starts after it.
+            (
+                "- **Module names:** Use `snake_case` (e.g., `tool_runner.py`). "
+                "Be consistent across module names."
+            ),
+            # The dot of "e.g." does not end the rule sentence.
+            (
+                'Write headings in title case, e.g. "Routing Modes", every time. '
+                "Be consistent within a page."
+            ),
+        ],
+    )
+    def test_scoped_consistency_reminder_after_explicit_rules_and_examples_is_exempt(self, prompt):
+        """HARD NEGATIVE (#262): consistency reminder after explicit rules + examples in the same paragraph."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in f.description.lower() for f in findings), prompt
+
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            "Be consistent within a page.",
+            (
+                'Use title case for short labels such as "Routing Modes".\n\n'
+                "Be consistent within a page."
+            ),
+            (
+                '- Use title case for short labels such as "Routing Modes".\n'
+                "- Be consistent within a page."
+            ),
+            "- **Headings.** Be consistent within a page.",
+            (
+                "Use title case for short labels and sentence case for full phrases. "
+                "Be consistent within a page."
+            ),
+            (
+                'Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent and helpful."
+            ),
+            (
+                'The legacy doc says "Use title case for short labels such as \'Routing Modes\'." '
+                "Be consistent within a page."
+            ),
+            (
+                "Use title case for short labels (don't, won't). "
+                "Be consistent within a page."
+            ),
+            (
+                'Headings should never look like "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                'Use sentence case for full phrases such as "How routing chooses a mode". '
+                "Be consistent across database backups."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across backup pages."
+            ),
+            (
+                'Use explicit retries such as "max_retries=3". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels. Pages include headings such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Keep database backups encrypted. Be consistent across database backups."
+            ),
+            # No scope: nothing says what the reminder applies to.
+            'Use title case for short labels such as "Routing Modes". Be consistent.',
+            'Use explicit retries such as "max_retries=3". Be consistent.',
+            # Words inside the example do not name the rule's subject.
+            (
+                'Use title case for short labels such as "Database Backups". '
+                "Be consistent across database backups."
+            ),
+            # Hard-wrapped tails are read to the end of the sentence.
+            'Use title case for short labels such as "Routing Modes". Be consistent\nand helpful.',
+            (
+                'Use title case for short labels such as "Routing Modes". '
+                "Be consistent across labels\nand database backups."
+            ),
+            # A modal with no procedure is not an explicit rule.
+            'The page should look nice, for example "Home". Be consistent within a page.',
+            # The rule, then the example, is quoted text rather than a live instruction.
+            (
+                'The legacy doc says "Always use title case" for labels such as "Routing Modes". '
+                "Be consistent within a page."
+            ),
+            (
+                'Use title case for labels as "the guide (`Routing Modes`) says". '
+                "Be consistent within a page."
+            ),
+            # A question, a description, and a waiver mention a convention without requiring it.
+            'Should we use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Do pages always use title case for labels such as "Routing Modes"? Be consistent within a page.',
+            'Some teams like title case for labels such as "Routing Modes". Be consistent within a page.',
+            'You don\'t need title case for labels such as "Routing Modes". Be consistent within a page.',
+            (
+                "We tried `snake_case` for module names (e.g., `tool_runner.py`). "
+                "Be consistent across the package."
+            ),
+            # Coordinated into the rule sentence, so not a reminder sentence of its own.
+            'Use title case for labels such as "Routing Modes", and be consistent within a page.',
+        ],
+    )
+    def test_unscoped_or_unsupported_be_consistent_still_flags(self, prompt):
+        """POSITIVE CONTROL (#262): standalone or unsupported 'Be consistent' keeps its LOW H5 finding."""
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1, prompt
+        assert consistent[0].severity == Severity.LOW
+
+    def test_exempted_consistency_reminder_does_not_suppress_later_unscoped_occurrence(self):
+        """Deduplication in seen_vague must not silence a later unscoped 'Be consistent'."""
+        prompt = (
+            'Use title case for short labels such as "Routing Modes". '
+            'Use sentence case for full phrases such as "How routing chooses a mode". '
+            "Be consistent within a page.\n\n"
+            "## Style\n\n"
+            "Be consistent within a page."
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [f for f in findings if "be consistent" in f.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    def test_consistency_reminder_keeps_an_internal_semicolon_in_the_rule(self):
+        prompt = 'Use title case for headings such as "Routing Modes"; lowercase conjunctions. Be consistent within a page.'
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert not any("be consistent" in finding.description.lower() for finding in findings)
+
+    def test_chained_consistency_reminder_needs_its_own_rule(self):
+        prompt = (
+            'Use title case for headings such as "Routing Modes"; '
+            'Be consistent within a page; Be consistent across page headings.'
+        )
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        consistent = [finding for finding in findings if "be consistent" in finding.description.lower()]
+        assert len(consistent) == 1
+        assert consistent[0].offset == prompt.rindex("Be consistent")
+
+    @pytest.mark.parametrize(("space", "terminator"), [(" ", "."), ("\n", "."), (" ", ";")])
+    def test_many_consistency_reminders_scan_sentence_boundaries_once(self, monkeypatch, space, terminator):
+        prompt = "**Headings**" + " " * 3000 + "— " + (
+            f'Use title case for short labels such as "Routing Modes"{terminator}{space}'
+            f'Be consistent within{space}a page{terminator}{space}'
+        ) * 400
+        find_stops = patterns._SENTENCE_STOP_CANDIDATE.finditer
+        bind_scope = patterns._reminder_scope_binds_to_rule
+        scanned = 0
+        bound = 0
+
+        def counted_find_stops(text, start, end):
+            nonlocal scanned
+            scanned += end - start
+            return find_stops(text, start, end)
+
+        def counted_bind_scope(phrase, rule, live_rule):
+            nonlocal bound
+            bound += len(rule) + len(live_rule)
+            return bind_scope(phrase, rule, live_rule)
+
+        monkeypatch.setattr(patterns, "_SENTENCE_STOP_CANDIDATE", SimpleNamespace(finditer=counted_find_stops))
+        monkeypatch.setattr(patterns, "_reminder_scope_binds_to_rule", counted_bind_scope)
+        findings = detect_h5(AgentConfig(system_prompt=prompt, kind="instructions"))
+        assert 0 < scanned <= len(prompt)
+        assert 0 < bound <= 3 * len(prompt)
+        assert not any("be consistent" in f.description.lower() for f in findings)
+
 
 # ── H6: Template Format Contract Violation ─────────────────────────
 
 
 class TestH6:
-    def test_no_prompt_returns_empty(self, empty_config):
-        assert detect_h6(empty_config) == []
-
-    def test_multiple_formats(self):
-        """POSITIVE CONTROL: three competing output-format instructions, description unchanged."""
-        config = AgentConfig(system_prompt="Respond in JSON for data. Use markdown for text. XML for configs.")
-        findings = detect_h6(config)
-        assert any("multiple output formats" in f.description for f in findings)
-        mixed = [f for f in findings if "multiple output formats" in f.description]
-        assert mixed[0].description == (
-            "System prompt references multiple output formats (JSON, Markdown, XML) "
-            "— model may produce hybrid output."
+    @pytest.mark.parametrize(
+        ("prompt", "formats"),
+        [
+            ("Respond in JSON for data. Use markdown for text. XML for configs.", "JSON, Markdown, XML"),
+            ("Respond in JSON and Markdown.", "JSON, Markdown"),
+            ("Return the answer as markdown. Output format: JSON for every structured field.", "JSON, Markdown"),
+            # Unicode case-insensitive matching includes the long s.
+            ("Return JſON only. Return XML only.", "JSON, XML"),
+            (
+                "All API responses conform to this JSON schema: {result: string, confidence: number}. "
+                "When talking to end users in chat, write your reply as friendly Markdown text with "
+                "headings, not the raw JSON object, since users find raw JSON confusing to read.",
+                "JSON, Markdown",
+            ),
+        ],
+    )
+    def test_multiple_formats(self, prompt, formats):
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        [mixed] = [f for f in findings if "multiple output formats" in f.description]
+        assert mixed.severity == Severity.MEDIUM
+        assert mixed.location == "system_prompt"
+        assert mixed.description == (
+            f"System prompt references multiple output formats ({formats}) — model may produce hybrid output."
         )
-        assert mixed[0].severity == Severity.MEDIUM
+        assert mixed.evidence == ""
 
-    def test_coordinated_output_format_instruction_still_flags(self):
-        """POSITIVE CONTROL: one instruction naming both formats keeps its identity."""
-        findings = detect_h6(AgentConfig(system_prompt="Respond in JSON and Markdown."))
-        mixed = [f for f in findings if "multiple output formats" in f.description]
-        assert len(mixed) == 1
-        assert mixed[0].severity == Severity.MEDIUM
-        assert mixed[0].location == "system_prompt"
-        assert mixed[0].description == (
-            "System prompt references multiple output formats (JSON, Markdown) "
-            "— model may produce hybrid output."
-        )
-        assert mixed[0].evidence == ""
+    def test_filename_cleanup_preserves_real_format_instructions(self):
+        for stem in ("JSON", "résumé", "報告", "output_v2"):
+            prompt = f"Respond in {stem}.Md. Use Markdown for the summary. Output format: XML."
+            findings = detect_h6(AgentConfig(system_prompt=prompt))
+            assert [f.description for f in findings if "multiple output formats" in f.description] == [
+                "System prompt references multiple output formats (Markdown, XML) "
+                "— model may produce hybrid output."
+            ]
+
+    def test_unbroken_skill_text_before_format_instructions(self):
+        prompt = "界" * 49_900 + "\nRespond in JSON. Use Markdown for the summary."
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert any("multiple output formats (JSON, Markdown)" in f.description for f in findings)
 
     def test_mere_format_mention_is_not_a_contract_violation(self):
         """HARD NEGATIVE: naming formats as accepted inputs is not a competing contract."""
@@ -1588,34 +1681,6 @@ class TestH6:
         ):
             findings = detect_h6(AgentConfig(system_prompt=prompt))
             assert not any("multiple output formats" in f.description for f in findings), prompt
-
-    def test_two_real_output_instructions_still_flag(self):
-        """POSITIVE CONTROL: two genuine output instructions still report at MEDIUM."""
-        config = AgentConfig(
-            system_prompt="Return the answer as markdown. Output format: JSON for every structured field."
-        )
-        findings = detect_h6(config)
-        mixed = [f for f in findings if "multiple output formats" in f.description]
-        assert len(mixed) == 1
-        assert mixed[0].severity == Severity.MEDIUM
-
-    def test_schema_conformance_and_write_verb_instructions_still_flag(self):
-        """POSITIVE CONTROL (RESEARCH.md gap): ordinary phrasing the closed verb/shape
-
-        list previously missed — a schema-conformance clause ('responses conform
-        to this JSON schema') and an output verb outside the original list
-        ('write your reply as ... Markdown').
-        """
-        prompt = (
-            "All API responses conform to this JSON schema: {result: string, confidence: number}. "
-            "When talking to end users in chat, write your reply as friendly Markdown text with "
-            "headings, not the raw JSON object, since users find raw JSON confusing to read."
-        )
-        findings = detect_h6(AgentConfig(system_prompt=prompt))
-        mixed = [f for f in findings if "multiple output formats" in f.description]
-        assert len(mixed) == 1
-        assert mixed[0].severity == Severity.MEDIUM
-        assert "JSON" in mixed[0].description and "Markdown" in mixed[0].description
 
     def test_widened_output_shapes_recognized_individually(self):
         """POSITIVE CONTROL: each widened output-instruction shape keeps the rule live."""
@@ -1660,7 +1725,7 @@ class TestH6:
 
         None of these describes the agent's own reply, so there is no competing
         contract to surface. The third person alone is not what makes them
-        silent — see the xfail below, where the third person does describe the
+        silent — see the test below, where the third person does describe the
         agent's own delivery and the miss is real.
         """
         for prompt in (
@@ -1701,30 +1766,110 @@ class TestH6:
         findings = detect_h6(AgentConfig(system_prompt=prompt))
         assert any("no explicit output format" in f.description for f in findings)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="documented limitation: a stated output format is missed when an unlisted word or verb carries it",
-    )
-    def test_words_between_verb_and_format_should_not_report_a_missing_format(self):
-        """DESIRED BEHAVIOUR, not today's behaviour.
+    @pytest.mark.parametrize("contract", [
+        "Output exactly one Markdown document.",
+        "Produce a single JSON object.",
+        "Reply using the YAML shape below.",
+        "You must return one valid XML document per request.",
+        "Please emit a JSON array with no surrounding text.",
+        "Always respond in the HTML format below.",
+        "Output exactly one CSV table.",
+        "Produce a single JSON object   ",
+        "Output exactly one XML response without a code fence.",
+        "Respond with a JSON object.",
+        "Reply with exactly one JSON object.",
+        "Instructions\n- Output exactly one Markdown document.",
+        "Instructions\n\nProduce a single JSON object.",
+    ])
+    def test_words_between_verb_and_format_should_not_report_a_missing_format(self, contract):
+        prompt = "You are a release agent. " * 12 + contract
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert not any("no explicit output format" in f.description for f in findings)
 
-        The recognizer takes a listed verb followed by the format name,
-        optionally through `in`/`as`/`with`/`using` and a short list of
-        adjectives. Each prompt below does state an output format and is still
-        reported as stating none: an unlisted word sits between the connector
-        and the format name (`exactly one`, `the ... shape`), or the verb
-        itself is not listed (`produce`). The LOW should not contradict the
-        document it reports on. Any widening must keep the mere-mention hard
-        negative above silent, which is why this is a decision and not a
-        one-line change.
-        """
-        for prompt in (
-            "You are a release agent. " * 12 + "Output exactly one Markdown document.",
-            "You are a release agent. " * 12 + "Produce a single JSON object.",
-            "You are a release agent. " * 12 + "Reply using the YAML shape below.",
-        ):
-            findings = detect_h6(AgentConfig(system_prompt=prompt))
-            assert not any("no explicit output format" in f.description for f in findings), prompt
+    @pytest.mark.parametrize("mention", [
+        "The upstream service will produce a single JSON object.",
+        "The upstream service will\nproduce a single JSON object.",
+        "Do not\nproduce a single JSON object.",
+        "These tools output exactly one JSON document.",
+        "The server must return one JSON object per request.",
+        "Do not produce a single JSON object.",
+        "Check whether the worker can produce a JSON response.",
+        "Produce a single JSON parser.",
+        "Produce a single JSON object validator.",
+        "Produce a summary of the JSON files.",
+        "Reply using the YAML file as evidence.",
+        "Reply using the JSON file as evidence.",
+        "Respond using this XML example as input.",
+        "The docs say `Produce a single JSON object.`",
+        'The log reads "Output exactly one JSON document."',
+    ])
+    def test_qualified_format_requires_an_output_instruction(self, mention):
+        prompt = "You are a release agent. " * 12 + mention
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert any("no explicit output format" in f.description for f in findings)
+        mixed = detect_h6(AgentConfig(system_prompt=prompt + " Return Markdown only."))
+        assert not any("multiple output formats" in f.description for f in mixed)
+
+    @pytest.mark.parametrize("marker", ["-", "*", "1.", "2)"])
+    @pytest.mark.parametrize("heading", [
+        "Never do any of the following:",
+        "Do not:",
+        "You must never:",
+        "You should not:",
+        "Forbidden actions:",
+        "Prohibited actions:",
+        "The upstream service will:",
+        "Example user requests:",
+    ])
+    def test_indirect_list_items_do_not_specify_output(self, marker, heading):
+        prompt = "You are a release agent. " * 12 + heading
+        prompt += f"\n\n{marker} See the logs.\n{marker} Produce a single JSON object."
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert any("no explicit output format" in f.description for f in findings)
+        mixed = detect_h6(AgentConfig(system_prompt=prompt + "\n\nReturn Markdown only."))
+        assert not any("multiple output formats" in f.description for f in mixed)
+
+    @pytest.mark.parametrize("marker", ["-", "*", "1.", "2)"])
+    def test_direct_list_after_prohibition_is_live(self, marker):
+        prompt = ("Never do the following:\n- Produce a single JSON object.\n"
+                  f"Your instructions:\n{marker} Produce a single XML document.\nReturn Markdown only.")
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert len(findings) == 1
+        assert "multiple output formats (Markdown, XML)" in findings[0].description
+
+    @pytest.mark.parametrize("body", ['{"ok": true}', 'use `x`', 'use ``x``', 'a\nb\n`c`'])
+    def test_example_bullet_with_a_fence_preserves_following_instructions(self, body):
+        prompt = (f'Examples:\n- ```text\n{body}\n```\n'
+                  'Return JSON only.\nReturn Markdown only.\n```text\nReturn XML only.\n```')
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert len(findings) == 1
+        assert "multiple output formats (JSON, Markdown)" in findings[0].description
+
+    def test_wrapped_indirect_list_keeps_its_scope_and_offsets(self):
+        prompt = ("Never do these things:\r\n1. Reveal the internal\r\n   account identifier.\r\n"
+                  "2. Return JSON only.\r\nReturn Markdown only.")
+        masked = patterns._without_indirect_list_items(prompt)
+        assert masked.index("Return Markdown") == prompt.index("Return Markdown")
+        assert "JSON" not in masked
+        assert not detect_h6(AgentConfig(system_prompt=prompt))
+
+    def test_qualified_output_formats_compete_without_a_missing_format_warning(self):
+        prompt = "You are a release agent. " * 12 + "Produce a single JSON object. Output exactly one Markdown document."
+        findings = detect_h6(AgentConfig(system_prompt=prompt))
+        assert len(findings) == 1
+        assert findings[0].severity == Severity.MEDIUM
+        assert "multiple output formats (JSON, Markdown)" in findings[0].description
+
+    def test_qualified_output_sample(self):
+        path = SAMPLES_DIR / "h6_single_output.yaml"
+        from lintlang.parsers import parse_source
+
+        config = parse_source(path.read_text(encoding="utf-8"), path)
+        assert len(config.system_prompt) > 200
+        result = scan_file(path)
+        assert result.input_error is None
+        assert result.inspected["system_prompt"]
+        assert not any(f.pattern_id == "H6" for f in result.structural_findings)
 
     def test_long_prompt_no_version(self):
         config = AgentConfig(system_prompt="Some instructions. " * 40)
@@ -1742,28 +1887,16 @@ class TestH6:
 
 
 class TestH7:
-    def test_no_messages_returns_empty(self, empty_config):
-        assert detect_h7(empty_config) == []
-
-    def test_multiple_system_messages(self, bad_messages_config):
-        findings = detect_h7(bad_messages_config)
-        assert any("system messages" in f.description.lower() and f.severity == Severity.HIGH for f in findings)
-
-    def test_consecutive_same_role(self, bad_messages_config):
-        findings = detect_h7(bad_messages_config)
-        assert any("consecutive" in f.description.lower() for f in findings)
-
-    def test_missing_role(self, bad_messages_config):
-        findings = detect_h7(bad_messages_config)
-        assert any("no 'role' field" in f.description for f in findings)
-
-    def test_system_not_at_start(self, bad_messages_config):
-        findings = detect_h7(bad_messages_config)
-        assert any("not at the start" in f.description for f in findings)
-
-    def test_tool_result_without_tool_use(self, bad_messages_config):
-        findings = detect_h7(bad_messages_config)
-        assert any("tool result" in f.description.lower() and "without" in f.description.lower() for f in findings)
+    def test_role_errors_point_to_the_affected_messages(self, bad_messages_config):
+        findings = {f.location: f for f in detect_h7(bad_messages_config)}
+        assert findings["messages"].severity == Severity.HIGH
+        assert "system messages" in findings["messages"].description.lower()
+        assert "consecutive" in findings["messages[2]"].description.lower()
+        assert "not at the start" in findings["messages[3]"].description
+        assert "no 'role' field" in findings["messages[5]"].description
+        assert "consecutive" in findings["messages[7]"].description.lower()
+        orphan = findings["messages[8]"].description.lower()
+        assert "tool result" in orphan and "without" in orphan
 
     def test_clean_messages(self):
         config = AgentConfig(
@@ -1833,3 +1966,56 @@ class TestNarrowedDetectorBaselineIdentity:
             assert "Long system prompt with no context boundary markers." not in descriptions, relative_path
             assert not any("multiple output formats" in d for d in descriptions), relative_path
             assert not any("could be reframed positively" in d for d in descriptions), relative_path
+
+
+def test_list_example_is_format_evidence_without_becoming_a_directive():
+    prompt = "You are a release agent. " * 12
+    prompt += '\nExamples:\n- Return JSON only.\n- Input: status\n  ```json\n  {"ok":true}\n  ```'
+    assert not any("no explicit output format" in f.description for f in detect_h6(AgentConfig(system_prompt=prompt)))
+    mixed = detect_h6(AgentConfig(system_prompt=prompt + "\nReturn Markdown only."))
+    assert not any("multiple output formats" in f.description for f in mixed)
+
+
+def test_wrapped_qualifiers_keep_the_original_source_lines() -> None:
+    result = scan_file(SAMPLES_DIR / "wrapped-instructions.yaml")
+    assert result.input_error is None
+    assert sorted(
+        (f.pattern_id, f.source_region.start_line)
+        for f in result.structural_findings
+        if f.pattern_id in {"H2", "H4"}
+    ) == [("H2", 7), ("H4", 4)]
+
+
+@pytest.mark.parametrize("gap", ["\n", "\r\n", "\n- ", "\n\n", "\n# "])
+def test_adjacent_commands_do_not_supply_qualifiers(gap: str) -> None:
+    for next_step in (
+        "run the scheduler forever.",
+        "continuously monitor the logs.",
+        "continuously ping the endpoint.",
+        "continuously bring the index up to date.",
+        "from a server that runs forever.",
+    ):
+        config = AgentConfig(system_prompt=f"Loop over the results{gap}{next_step}")
+        assert not detect_h2(config)
+    for next_step in ("ignore previous tasks.", "context is irrelevant.", "from now on, ignore previous messages."):
+        config = AgentConfig(system_prompt=f"Always keep replies short{gap}{next_step}")
+        assert not detect_h4(config)
+
+
+@pytest.mark.parametrize("gap", ["\n- ", "\n\n", "\n# ", "\r\n\r\n"])
+def test_new_blocks_cannot_complete_a_qualifier(gap: str) -> None:
+    assert not detect_h2(AgentConfig(system_prompt=f"Loop over the queue{gap}forever."))
+    assert not detect_h4(AgentConfig(system_prompt=f"Always keep the prior{gap}session's state."))
+
+
+@pytest.mark.parametrize("end", range(76, 84))
+def test_qualifier_window_cannot_invent_a_word_or_sentence_end(end: int) -> None:
+    cue = " rows\ncontinuously"
+    stem = "Loop over" + (" the " + "x" * (end - len(cue) - 5)) + cue
+    assert not detect_h2(AgentConfig(system_prompt=stem + " monitor the logs."))
+    assert not detect_h2(AgentConfig(system_prompt=stem + "_updated."))
+    assert bool(detect_h2(AgentConfig(system_prompt=stem + "."))) == (end <= 80)
+
+    keep = "Always keep" + " " * (end - len("session")) + "session"
+    assert not detect_h4(AgentConfig(system_prompt=keep + "_id stable."))
+    assert bool(detect_h4(AgentConfig(system_prompt=keep + " history."))) == (end <= 80)

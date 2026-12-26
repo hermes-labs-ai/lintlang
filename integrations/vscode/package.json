@@ -1,0 +1,73 @@
+{
+  "name": "lintlang",
+  "displayName": "LintLang — Agent Instruction Linter",
+  "description": "Lint AGENTS.md, CLAUDE.md and SKILL.md locally. See warnings on unsaved edits in the Problems panel using the LintLang CLI.",
+  "version": "0.9.5",
+  "publisher": "hermes-labs-ai",
+  "license": "Apache-2.0",
+  "icon": "lintlang-mark.png",
+  "homepage": "https://lintlang.ai/",
+  "bugs": {
+    "url": "https://github.com/hermes-labs-ai/lintlang/issues"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "keywords": [
+    "agent instructions",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "SKILL.md",
+    "GEMINI.md",
+    "Cursor rules",
+    "copilot-instructions.md",
+    "linting"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hermes-labs-ai/lintlang.git",
+    "directory": "integrations/vscode"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "LintLang launches a locally configured Python interpreter."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "LintLang scans local agent instruction files in a workspace folder."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "lintlang.scanActiveFile",
+        "title": "Scan Active Instruction File",
+        "category": "LintLang",
+        "enablement": "isWorkspaceTrusted && resourceScheme == file"
+      }
+    ],
+    "configuration": {
+      "title": "LintLang",
+      "properties": {
+        "lintlang.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Absolute path to a local CPython 3.10+ interpreter with a LintLang CLI supporting editor protocol 1 or legacy 0.9.0 or 0.9.1."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies"
+  }
+}

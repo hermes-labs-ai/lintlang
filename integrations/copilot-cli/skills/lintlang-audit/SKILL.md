@@ -1,6 +1,6 @@
 ---
 name: lintlang-audit
-description: Audit a named AI agent config, system prompt, tool definition, or instruction file (YAML, JSON, Markdown, text, or Python) with the released LintLang CLI in GitHub Copilot CLI. Use when the user asks to audit, lint, scan, or review such a file for ambiguous tool descriptions, missing stop conditions, schema mismatches, or embedded prompts. Deterministic static analysis with no model or network call during a scan.
+description: Audit a named AI agent config, system prompt, tool definition, or instruction file (YAML, JSON, Markdown, text, or Python) with the released LintLang CLI. Use when the user asks to audit, lint, scan, or review such a file for ambiguous tool descriptions, missing stop conditions, schema mismatches, embedded prompts, or direct contradictions between files. Deterministic static analysis with no model or network call during a scan.
 license: Apache-2.0
 compatibility: Needs the released `lintlang` CLI on PATH, or `uvx` to run the pinned release without installing. Python 3.10+. No checkout of the LintLang repository, and no network access once the CLI is present.
 ---
@@ -29,24 +29,24 @@ and does not rewrite the file or block a tool call.
 
 2. **Resolve a runner, in this order.** Stop at the first that works.
 
-   - `lintlang --version` prints `lintlang 0.8.3` → use `lintlang` for
+   - `lintlang --version` prints `lintlang 0.10.0` → use `lintlang` for
      both the version check and scan.
    - Otherwise, if `uvx` is available and the pinned release runs, use it
      with no persistent install and no PATH change:
 
      ```bash
-     uvx --from lintlang==0.8.3 lintlang --version
+     uvx --from lintlang==0.10.0 lintlang --version
      ```
 
-     Use `uvx --from lintlang==0.8.3 lintlang` for the scan too. Keep the
-     `==0.8.3` pin so an unreviewed newer release is never fetched.
+     Use `uvx --from lintlang==0.10.0 lintlang` for the scan too. Keep the
+     `==0.10.0` pin so an unreviewed newer release is never fetched.
      This downloads the package into uv's cache once; the scan itself still
      makes no network call.
    - Otherwise, if `lintlang --version` succeeded with another version,
      use that installed `lintlang` command and report its version with the
-     result; available checks and findings may differ from 0.8.3.
+     result; available checks and findings may differ from 0.10.0.
    - If neither runner works, stop and relay the install line:
-     `python -m pip install lintlang==0.8.3`. Do not install anything
+     `python -m pip install lintlang==0.10.0`. Do not install anything
      persistently on the user's machine yourself.
 
 3. **Scan, once, with JSON output.** Run one of these commands, matching the
@@ -59,7 +59,7 @@ and does not rewrite the file or block a tool call.
 
    ```bash
    file='./prompt.md' # replace with the exact selected path, shell-quoted
-   uvx --from lintlang==0.8.3 lintlang scan --format json -- "$file"
+   uvx --from lintlang==0.10.0 lintlang scan --format json -- "$file"
    ```
 
    Set `file` before running the chosen command; `./prompt.md` is only an
@@ -76,6 +76,16 @@ and does not rewrite the file or block a tool call.
    Add `--fail-on fail` (blocks on `CRITICAL`/`HIGH`) or `--fail-on review`
    (blocks on `MEDIUM` and above) **only** when the user asked for a gate or a
    CI exit status. See the exit codes below before you do.
+
+   **Conflicts between files.** The scan above reads each file on its own, so
+   two files that contradict each other can both return `PASS`. When the user
+   asks whether files conflict, add `--orchestration` before `--` and pass all
+   of them in that one run. A conflict is reported as `O1` under only one of the
+   files; its `location` names both lines. `O1` only matches direct opposites
+   with the same action wording (`Always ask before sending email.` against
+   `Never ask before sending email.`) in Markdown and text files, so report a
+   run without it as "no direct opposite found", not as agreement. It needs
+   LintLang 0.10.0 or newer; with an older runner, say conflicts were not checked.
 
 4. **Read `input_error` and `verdict` before anything else.**
 
