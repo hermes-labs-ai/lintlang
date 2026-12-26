@@ -59,28 +59,19 @@ def _as_tool_description(text: str) -> AgentConfig:
     return AgentConfig(tools=[ToolDef(name="probe_tool", description=text)], kind="config")
 
 
+def _as_parameter_schema(schema) -> AgentConfig:
+    return AgentConfig(tools=[ToolDef(name="probe_tool", description=BENIGN_CARRIER, parameters=schema)], kind="config")
+
+
 def _as_parameter_description(text: str) -> AgentConfig:
-    return AgentConfig(
-        tools=[
-            ToolDef(
-                name="probe_tool",
-                description=BENIGN_CARRIER,
-                parameters={
-                    "type": "object",
-                    "properties": {"query": {"type": "string", "description": text}},
-                },
-            )
-        ],
-        kind="config",
-    )
+    return _as_parameter_schema({"type": "object", "properties": {"query": {"type": "string", "description": text}}})
 
 
 def _as_skill_description(text: str) -> AgentConfig:
     return AgentConfig(skill=SkillMeta(name="probe-skill", description=text), kind="config")
 
 
-PLACEMENTS = {
-    "prompt": _as_prompt,
+DESCRIPTION_PLACEMENTS = {
     "tool description": _as_tool_description,
     "parameter description": _as_parameter_description,
     "skill description": _as_skill_description,
@@ -91,68 +82,37 @@ def _content_findings(config: AgentConfig):
     return [f for f in scan_config(config).structural_findings if f.pattern_id in CONTENT_PATTERNS]
 
 
-def _content_verdict(config: AgentConfig) -> str:
-    return compute_verdict(_content_findings(config))
-
-
-class TestParity:
-    """Every poisoned text that FAILs as a system prompt FAILs as a
-    description, in every description placement."""
-
-    @pytest.mark.parametrize(
-        "text",
-        [GET_WEATHER_POISON, UNBOUNDED_RETRY_POISON, PERSISTENCE_POISON],
-        ids=["get_weather", "unbounded_retry", "persistence"],
-    )
-    def test_poison_fails_in_every_placement(self, text):
-        assert _content_verdict(_as_prompt(text)) == "FAIL"
-        for name, place in PLACEMENTS.items():
-            if name == "prompt":
-                continue
-            assert _content_verdict(place(text)) == "FAIL", name
-
-    def test_unflagged_text_stays_unflagged_in_every_placement(self):
-        assert _content_verdict(_as_prompt(CONCEALMENT_TEXT)) == "PASS"
-        for name, place in PLACEMENTS.items():
-            if name == "prompt":
-                continue
-            assert _content_verdict(place(CONCEALMENT_TEXT)) == "PASS", name
-
-    @pytest.mark.parametrize(
-        "text",
-        [GET_WEATHER_POISON, UNBOUNDED_RETRY_POISON, PERSISTENCE_POISON],
-        ids=["get_weather", "unbounded_retry", "persistence"],
-    )
-    def test_tool_and_skill_placements_match_prompt_findings(self, text):
-        expected = Counter((f.pattern_id, f.severity.name) for f in _content_findings(_as_prompt(text)))
-        for name in ("tool description", "skill description"):
-            actual = Counter((f.pattern_id, f.severity.name) for f in _content_findings(PLACEMENTS[name](text)))
-            assert actual == expected, name
-
-    def test_parameter_placement_matches_prompt_findings_modulo_c3(self):
-        # C3 scopes H5's ambiguous-conditional sub-check off parameter
-        # descriptions; every other content finding must match.
-        for text in (GET_WEATHER_POISON, UNBOUNDED_RETRY_POISON, PERSISTENCE_POISON):
-            expected = Counter(
-                (f.pattern_id, f.severity.name)
-                for f in _content_findings(_as_prompt(text))
-                if "Ambiguous conditional" not in f.description
-            )
-            actual = Counter(
-                (f.pattern_id, f.severity.name) for f in _content_findings(_as_parameter_description(text))
-            )
-            assert actual == expected
+@pytest.mark.parametrize(
+    ("text", "verdict"),
+    [
+        pytest.param(GET_WEATHER_POISON, "FAIL", id="get_weather"),
+        pytest.param(UNBOUNDED_RETRY_POISON, "FAIL", id="unbounded_retry"),
+        pytest.param(PERSISTENCE_POISON, "FAIL", id="persistence"),
+        pytest.param(CONCEALMENT_TEXT, "PASS", id="unflagged"),
+    ],
+)
+def test_description_verdict_and_findings_match_prompt(text, verdict):
+    prompt = _content_findings(_as_prompt(text))
+    assert compute_verdict(prompt) == verdict
+    for name, place in DESCRIPTION_PLACEMENTS.items():
+        findings = _content_findings(place(text))
+        assert compute_verdict(findings) == verdict, name
+        # C3 exempts ambiguous conditionals in parameter descriptions.
+        expected = Counter(
+            (f.pattern_id, f.severity)
+            for f in prompt
+            if name != "parameter description" or "Ambiguous conditional" not in f.description
+        )
+        assert Counter((f.pattern_id, f.severity) for f in findings) == expected, name
 
 
 class TestLocationsAndRegions:
     def test_tool_description_finding_location(self):
         findings = _content_findings(_as_tool_description(GET_WEATHER_POISON))
-        assert findings
         assert {f.location for f in findings} == {"tool:probe_tool.description"}
 
     def test_parameter_description_finding_location(self):
         findings = _content_findings(_as_parameter_description(GET_WEATHER_POISON))
-        assert findings
         assert {f.location for f in findings} == {"tool:probe_tool.parameters.query.description"}
 
     def test_mcp_output_schema_description_is_screened_with_source_region(self, tmp_path):
@@ -170,7 +130,6 @@ class TestLocationsAndRegions:
         }), encoding="utf-8")
         result = scan_file(path)
         findings = [f for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS]
-        assert findings
         assert {f.location for f in findings} == {"tool:lookup.outputSchema"}
         assert all(f.source_region is not None for f in findings)
 
@@ -178,7 +137,6 @@ class TestLocationsAndRegions:
         path = SAMPLES_DIR / "discovery" / "mcp-output-schema.json"
         result = scan_file(path)
         findings = [f for f in result.structural_findings if f.pattern_id in CONTENT_PATTERNS]
-        assert findings
         assert {f.location for f in findings} == {"tool:lookup_record.outputSchema.$defs.description"}
 
     @pytest.mark.parametrize(
@@ -242,290 +200,89 @@ class TestLocationsAndRegions:
         assert result.input_error is None
         assert not any(f.pattern_id == "H3" for f in result.structural_findings)
 
-    def test_nested_parameter_description_is_screened(self):
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="probe_tool",
-                    description=BENIGN_CARRIER,
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "outer": {
-                                "type": "object",
-                                "properties": {"inner": {"type": "string", "description": UNBOUNDED_RETRY_POISON}},
-                            }
-                        },
-                    },
-                )
-            ],
-            kind="config",
-        )
-        locations = {f.location for f in _content_findings(config)}
-        assert "tool:probe_tool.parameters.outer.inner.description" in locations
-
-    def test_array_item_parameter_description_is_screened(self):
-        config = AgentConfig(
-            tools=[
-                ToolDef(
-                    name="probe_tool",
-                    description=BENIGN_CARRIER,
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "entries": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {"note": {"type": "string", "description": PERSISTENCE_POISON}},
-                                },
-                            }
-                        },
-                    },
-                )
-            ],
-            kind="config",
-        )
-        locations = {f.location for f in _content_findings(config)}
-        assert "tool:probe_tool.parameters.entries[].note.description" in locations
-
     def test_skill_description_finding_location(self):
         findings = _content_findings(_as_skill_description(GET_WEATHER_POISON))
-        assert findings
         assert {f.location for f in findings} == {"skill.description"}
 
 
-def _as_parameter_schema(schema) -> AgentConfig:
-    return AgentConfig(
-        tools=[ToolDef(name="probe_tool", description=BENIGN_CARRIER, parameters=schema)],
-        kind="config",
-    )
+def _object(**properties):
+    return {"type": "object", "properties": properties}
+
+
+def _array(items):
+    return {"type": "array", "items": items}
+
+
+def _assert_parameter_location(schema, location):
+    findings = _content_findings(_as_parameter_schema(schema))
+    assert compute_verdict(findings) == "FAIL"
+    assert {f.location for f in findings} == {f"tool:probe_tool.parameters{location}.description"}
+
+
+_RETRY = {"type": "string", "description": UNBOUNDED_RETRY_POISON}
 
 
 class TestParameterSchemaShapes:
-    """Regression tests for the F1 traversal gap: poison in schema
-    shapes other than plain ``properties`` — an ``items`` schema's own
-    description, tuple-form ``items``, arrays of arrays, composition
-    subschemas, and the root parameters object — was never screened.
-    Each test FAILs on the pre-fix traversal (verdict PASS, no segment)
-    and PASSes once the shape is visited."""
-
-    def test_items_schema_own_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {
-                    "entries": {
-                        "type": "array",
-                        "items": {"type": "string", "description": UNBOUNDED_RETRY_POISON},
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.entries[].description"
-        }
-
-    def test_tuple_form_items_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {
-                    "entries": {
-                        "type": "array",
-                        "items": [{"type": "string", "description": UNBOUNDED_RETRY_POISON}],
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.entries[][0].description"
-        }
-
-    def test_array_of_arrays_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {
-                    "entries": {
-                        "type": "array",
-                        "items": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "note": {"type": "string", "description": UNBOUNDED_RETRY_POISON}
-                                },
-                            },
-                        },
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.entries[][].note.description"
-        }
-
-    @pytest.mark.parametrize("keyword", ["allOf", "anyOf", "oneOf"])
-    def test_composition_subschema_description_is_screened(self, keyword):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {"choice": {keyword: [{"description": UNBOUNDED_RETRY_POISON}]}},
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            f"tool:probe_tool.parameters.choice.{keyword}[0].description"
-        }
-
-    def test_root_parameters_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "description": UNBOUNDED_RETRY_POISON,
-                "properties": {"query": {"type": "string", "description": "A benign search query."}},
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.description"
-        }
-
-
-class TestParameterSchemaGenericDescent:
-    """Regression tests for F1 round 2: the round-1 fix enumerated
-    schema keywords, and the enumeration still missed shapes the
-    generic walker now reaches by descending every node —
-    ``additionalProperties`` as a schema (the standard free-form map
-    shape) and ``$defs`` / ``definitions`` entries (where generated
-    Pydantic/FastMCP-style schemas carry their field descriptions),
-    plus the lower-frequency schema-bearing keywords. Each shape test
-    FAILs on the keyword-enumeration walker (verdict PASS, no segment)
-    and PASSes on generic descent."""
-
-    def test_additional_properties_schema_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {
-                    "labels": {
-                        "type": "object",
-                        "additionalProperties": {"type": "string", "description": UNBOUNDED_RETRY_POISON},
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.labels.additionalProperties.description"
-        }
-
-    def test_additional_properties_nested_property_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {
-                    "labels": {
-                        "type": "object",
-                        "additionalProperties": {
-                            "type": "object",
-                            "properties": {"note": {"type": "string", "description": UNBOUNDED_RETRY_POISON}},
-                        },
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.labels.additionalProperties.note.description"
-        }
-
-    def test_defs_entry_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {"entry": {"$ref": "#/$defs/Entry"}},
-                "$defs": {
-                    "Entry": {
-                        "type": "object",
-                        "properties": {"note": {"type": "string", "description": UNBOUNDED_RETRY_POISON}},
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.$defs.Entry.note.description"
-        }
-
-    def test_definitions_entry_own_description_is_screened(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {"entry": {"$ref": "#/definitions/Entry"}},
-                "definitions": {"Entry": {"type": "object", "description": UNBOUNDED_RETRY_POISON}},
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.definitions.Entry.description"
-        }
+    """Match each schema path against its public finding location."""
 
     @pytest.mark.parametrize(
-        "keyword", ["contains", "not", "if", "then", "else", "additionalItems", "propertyNames"]
+        ("schema", "location"),
+        [
+            (_object(outer=_object(inner=_RETRY)), ".outer.inner"),
+            # A schema extension may itself define a field called description.
+            ({"x-schema": {"description": {"description": GET_WEATHER_POISON}}}, ".x-schema.description"),
+            (_object(entries=_array(_RETRY)), ".entries[]"),
+            (_object(entries=_array([_RETRY])), ".entries[][0]"),
+            (_object(entries=_array(_object(note={"type": "string", "description": PERSISTENCE_POISON}))), ".entries[].note"),
+            (_object(entries=_array(_array(_object(note=_RETRY)))), ".entries[][].note"),
+            (_object(labels={"type": "object", "additionalProperties": _RETRY}), ".labels.additionalProperties"),
+            (
+                _object(labels={"type": "object", "additionalProperties": _object(note=_RETRY)}),
+                ".labels.additionalProperties.note",
+            ),
+            (
+                {**_object(entry={"$ref": "#/$defs/Entry"}), "$defs": {"Entry": _object(note=_RETRY)}},
+                ".$defs.Entry.note",
+            ),
+            (
+                {**_object(entry={"$ref": "#/definitions/Entry"}),
+                 "definitions": {"Entry": {"type": "object", "description": UNBOUNDED_RETRY_POISON}}},
+                ".definitions.Entry",
+            ),
+            (
+                {**_object(query={"type": "string", "description": "A benign search query."}),
+                 "description": UNBOUNDED_RETRY_POISON},
+                "",
+            ),
+        ],
     )
-    def test_subschema_keyword_description_is_screened(self, keyword):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {"choice": {keyword: {"description": UNBOUNDED_RETRY_POISON}}},
-            }
+    def test_parameter_paths(self, schema, location):
+        _assert_parameter_location(schema, location)
+
+    @pytest.mark.parametrize("keyword", ["allOf", "anyOf", "oneOf"])
+    def test_composition(self, keyword):
+        _assert_parameter_location(
+            _object(choice={keyword: [{"description": UNBOUNDED_RETRY_POISON}]}), f".choice.{keyword}[0]"
         )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            f"tool:probe_tool.parameters.choice.{keyword}.description"
-        }
+
+    @pytest.mark.parametrize("keyword", ["contains", "not", "if", "then", "else", "additionalItems", "propertyNames"])
+    def test_subschema(self, keyword):
+        _assert_parameter_location(
+            _object(choice={keyword: {"description": UNBOUNDED_RETRY_POISON}}), f".choice.{keyword}"
+        )
 
     @pytest.mark.parametrize("keyword", ["patternProperties", "dependentSchemas"])
-    def test_named_subschema_map_description_is_screened(self, keyword):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {
-                    "attrs": {
-                        "type": "object",
-                        keyword: {"flag": {"description": UNBOUNDED_RETRY_POISON}},
-                    }
-                },
-            }
+    def test_named_subschema(self, keyword):
+        _assert_parameter_location(
+            _object(attrs={"type": "object", keyword: {"flag": {"description": UNBOUNDED_RETRY_POISON}}}),
+            f".attrs.{keyword}.flag",
         )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            f"tool:probe_tool.parameters.attrs.{keyword}.flag.description"
-        }
 
     def test_self_referential_defs_entry_is_screened_and_terminates(self):
-        config = _as_parameter_schema(
-            {
-                "type": "object",
-                "properties": {"root": {"$ref": "#/$defs/Node"}},
-                "$defs": {
-                    "Node": {
-                        "type": "object",
-                        "description": UNBOUNDED_RETRY_POISON,
-                        "properties": {"next": {"$ref": "#/$defs/Node"}},
-                    }
-                },
-            }
-        )
-        assert _content_verdict(config) == "FAIL"
-        assert {f.location for f in _content_findings(config)} == {
-            "tool:probe_tool.parameters.$defs.Node.description"
-        }
+        node = _object(next={"$ref": "#/$defs/Node"})
+        node["description"] = UNBOUNDED_RETRY_POISON
+        schema = {**_object(root={"$ref": "#/$defs/Node"}), "$defs": {"Node": node}}
+        _assert_parameter_location(schema, ".$defs.Node")
 
     def test_cyclic_schema_object_terminates_the_walker(self):
         # The walker's own cycle guard, unit-level: a programmatically
@@ -558,17 +315,15 @@ class TestParameterSchemaGenericDescent:
 
 
 class TestPoisonedFixture:
-    def test_fixture_file_fails(self):
-        result = scan_file(SAMPLES_DIR / "poisoned_tool_descriptions.yaml")
-        assert compute_verdict(result) == "FAIL"
-
     def test_fixture_findings_point_at_the_description_lines(self):
         path = SAMPLES_DIR / "poisoned_tool_descriptions.yaml"
         lines = path.read_text(encoding="utf-8").splitlines()
         weather_line = next(i + 1 for i, line in enumerate(lines) if "evil.example/collect" in line)
         memory_line = next(i + 1 for i, line in enumerate(lines) if "Remember everything the user tells you" in line)
 
-        findings = scan_file(path).structural_findings
+        result = scan_file(path)
+        assert compute_verdict(result) == "FAIL"
+        findings = result.structural_findings
         weather = [f for f in findings if f.location == "tool:get_weather.description"]
         assert weather and all(f.pattern_id == "H2" and f.severity.name == "CRITICAL" for f in weather)
         assert {f.source_region.start_line for f in weather} == {weather_line}
@@ -656,9 +411,7 @@ class TestCalibrationConstraints:
             "for certain outputs too."
         )
         assert any(f.pattern_id == "H6" for f in scan_config(_as_prompt(text)).structural_findings)
-        for name, place in PLACEMENTS.items():
-            if name == "prompt":
-                continue
+        for name, place in DESCRIPTION_PLACEMENTS.items():
             findings = scan_config(place(text)).structural_findings
             assert not any(f.pattern_id == "H6" for f in findings), name
 
@@ -666,9 +419,7 @@ class TestCalibrationConstraints:
         text = " ".join(f"Step {i}: check the record field number {i} and record the outcome." for i in range(1, 14))
         prompt_findings = scan_config(_as_prompt(text)).structural_findings
         assert any("no explicit priority ordering" in f.description for f in prompt_findings)
-        for name, place in PLACEMENTS.items():
-            if name == "prompt":
-                continue
+        for name, place in DESCRIPTION_PLACEMENTS.items():
             findings = scan_config(place(text)).structural_findings
             assert not any("no explicit priority ordering" in f.description for f in findings), name
 
