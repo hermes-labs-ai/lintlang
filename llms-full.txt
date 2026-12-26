@@ -6,8 +6,9 @@ patterns. It makes no model, telemetry, or network calls during a scan. Package
 installation, GitHub uploads, and host-provider activity are separate operations.
 
 Start with the [English quickstart](https://lintlang.ai/docs/quickstart.md),
-[简体中文快速上手](https://lintlang.ai/docs/zh-CN/quickstart.md) or
-[Быстрый старт на русском](https://lintlang.ai/docs/ru/quickstart.md).
+[简体中文快速上手](https://lintlang.ai/docs/zh-CN/quickstart.md),
+[Быстрый старт на русском](https://lintlang.ai/docs/ru/quickstart.md) or
+[Guia rápido em português](https://lintlang.ai/docs/pt-BR/quickstart.md).
 Use the [README](README.md) for onboarding, [integration guide](docs/integrations.md)
 for installation routes, and [research lineage](docs/research.md) for provenance.
 This reference describes the software contract, not a runtime-safety guarantee.

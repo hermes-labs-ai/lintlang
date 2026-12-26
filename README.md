@@ -45,7 +45,7 @@ Still seeing the wrong tool called? [Check the description against a real result
 
 [Install the CLI](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#quickstart) · [Guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md) · [Rules](https://lintlang.ai/rules) · [Integrations](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md) · [Technical reference](https://lintlang.ai/llms-full.txt)
 
-[Research](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/research.md) · [Changelog](https://github.com/hermes-labs-ai/lintlang/blob/main/CHANGELOG.md) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md)
+[Research](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/research.md) · [Changelog](https://github.com/hermes-labs-ai/lintlang/blob/main/CHANGELOG.md) · [简体中文](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/zh-CN/README.md) · [Русский](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/ru/README.md) · [Português (Brasil)](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/pt-BR/README.md)
 
 <a name="install-the-codex-skill"></a>
 [Install the Codex skill](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#install-the-codex-skill) · [Install the Pi skill](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#install-the-pi-skill)
