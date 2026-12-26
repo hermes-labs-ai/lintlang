@@ -17,6 +17,39 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
+      # The consumer check and its hook configuration come from the base commit
+      # on pull requests. Finish it before the proposed tree or its pip cache
+      # reaches the runner. A pull request without a base commit must fail here
+      # instead of falling back to the proposed copy.
+      - name: Check out the consumer check from the base commit
+        if: matrix.python-version == '3.12'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && (github.event.pull_request.base.sha || 'base commit missing') || github.sha }}
+          path: consumer-check
+          sparse-checkout: |
+            /examples/pre-commit-index/.pre-commit-config.yaml
+            /examples/pre-commit-index/check.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Python for the consumer check
+        if: matrix.python-version == '3.12'
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install pre-commit for the consumer check
+        if: matrix.python-version == '3.12'
+        run: |
+          python -I -m venv "$RUNNER_TEMP/consumer-tools"
+          "$RUNNER_TEMP/consumer-tools/bin/python" -I -m pip install --no-cache-dir 'pre-commit>=4.5,<5'
+
+      - name: Check the pinned Git index hook in a disposable repository
+        if: matrix.python-version == '3.12'
+        run: PATH="$RUNNER_TEMP/consumer-tools/bin:$PATH" python -I -S consumer-check/examples/pre-commit-index/check.py
+
+      # This checkout clears the workspace, including consumer-check.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -39,10 +72,6 @@ jobs:
       - name: Exercise the pre-commit consumer hook
         if: matrix.python-version == '3.12'
         run: pre-commit try-repo . lintlang --files AGENTS.md --verbose
-
-      - name: Check the pinned Git index hook in a disposable repository
-        if: matrix.python-version == '3.12'
-        run: python -I -S examples/pre-commit-index/check.py
 
       - name: Self-scan samples
         run: lintlang scan samples/clean_config.yaml --format json
