@@ -16,12 +16,11 @@ skip() {
 command -v uv >/dev/null 2>&1 || skip "uv was not found on PATH"
 
 # At the timeout Gemini CLI signals only this shell, then waits for uv to close its output.
-uv_pid=
-trap '[ -z "$uv_pid" ] || kill "$uv_pid"; exit 1' TERM INT HUP
+# uv is the only background job. Use $! even if cancelled before the next command.
+trap '[ -z "$!" ] || kill "$!"; exit 1' TERM INT HUP
 
 exec 3<&0 # bash gives a background command an empty stdin, so pass the event explicitly
 uv run --quiet --no-project --with PyYAML==6.0.3 -- python "${BASH_SOURCE[0]%.sh}.py" <&3 &
-uv_pid=$!
-wait "$uv_pid"
+wait "$!"
 status=$?
 [ "$status" -eq 0 ] || skip "uv could not run the scanner (exit $status)"

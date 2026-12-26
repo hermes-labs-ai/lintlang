@@ -186,6 +186,27 @@ def test_host_timeout_stops_a_stuck_launcher(tmp_path: Path) -> None:
     process.communicate(timeout=10)
 
 
+def test_cancellation_immediately_after_uv_starts() -> None:
+    bash = shutil.which("bash")
+    if os.name == "nt" or bash is None:
+        pytest.skip("needs bash on a POSIX host")
+
+    # DEBUG runs before the next command, even before the shell can copy $! to a variable.
+    probe = """
+    python=$2
+    uv() { exec "$python" -c 'import time; time.sleep(0.5); print("still running")'; }
+    set -T
+    trap 'if [[ -n $! ]]; then trap - DEBUG; kill -TERM "$$"; fi' DEBUG
+    source "$1"
+    """
+    result = subprocess.run(
+        [bash, "-c", probe, "bash", str(HANDLER.with_suffix(".sh")), sys.executable],
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert result.stdout == ""
+
+
 def test_both_launchers_run_the_same_pinned_scanner() -> None:
     assert SCANNER_COMMAND in (ROOT / "hooks/lintlang_after_tool.sh").read_text(encoding="utf-8")
     assert SCANNER_COMMAND in _configured_command()
