@@ -555,7 +555,8 @@ _STATED_BOUND = re.compile(
 # A standalone attempt cap immediately after a retry applies to that retry.
 # Do not reach across paragraphs or absorb conditional or unrelated steps.
 _RETRY_REPORT_LEAD = re.compile(
-    rf"retry{_WORD_GAP}until{_WORD_GAP}(?:success|it{_WORD_GAP}(?:succeeds|works|passes))",
+    rf"retry{_WORD_GAP}until{_WORD_GAP}"
+    rf"(?:success|it{_WORD_GAP}(?:succeeds|works|passes)|the{_WORD_GAP}request{_WORD_GAP}succeeds)",
     re.IGNORECASE,
 )
 _RETRY_STOP_AFTER = re.compile(
