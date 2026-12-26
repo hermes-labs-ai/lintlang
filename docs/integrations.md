@@ -570,29 +570,29 @@ for the named-file workflow.
 
 ## OpenClaw
 
-Install the LintLang skill into the workspace of your running OpenClaw Gateway.
-Use the [LintLang 0.9.0 source release][openclaw-skill] and install its skill
-directory from your checkout.
+Install the [LintLang 0.10.0 skill][openclaw-skill] in a fresh OpenClaw
+workspace. Put LintLang 0.10.0 or `uvx` on the Gateway host's PATH. If a
+sandbox or separate node runs the scan, make the runner available there too.
+With `uvx`, the first fetch of LintLang 0.10.0 can require network access.
+Scans run locally without a model call.
 
 ```bash
-git clone --branch v0.9.0 --depth 1 https://github.com/hermes-labs-ai/lintlang.git lintlang-source
+git clone --branch v0.10.0 --depth 1 https://github.com/hermes-labs-ai/lintlang.git lintlang-source
 openclaw skills install ./lintlang-source/skills/lintlang --as lintlang
 openclaw skills info lintlang --json
 ```
 
-OpenClaw 2026.12.2 reported `source: openclaw-workspace` and `eligible: true`
-in a fresh workspace with LintLang 0.9.0 on the Gateway's PATH. The skill declares
-either an installed `lintlang` command or an available `uvx` as its binary
-requirement. With only
-`uvx` available, the skill requests LintLang 0.9.0 and the initial package
-fetch can require network access. The scan itself is local and makes no model
-calls.
+Look for `source: openclaw-workspace` and `eligible: true`. OpenClaw
+2026.12.21 reported both with LintLang 0.10.0 on PATH. This checks local
+discovery only. If the Gateway refresh fails, the skill can still appear
+here. Confirm the scan result in the session before relying on it.
 
 ### Verify one scan
 
 Start with a fresh test workspace with the skill installed. Save the
-[unclear catalog fixture][openclaw-unclear-fixture] there as `catalog.json`. Use an installed LintLang 0.9.0 runner on the host where OpenClaw
-executes commands. The tool must be permitted by that agent's
+[unclear catalog fixture][openclaw-unclear-fixture] there as `catalog.json`.
+Use an installed LintLang 0.10.0 runner on the host where OpenClaw executes
+commands. The tool must be permitted by that agent's
 [OpenClaw exec approvals][openclaw-exec-approvals]. For a restricted test, keep
 the existing policy and use only a runner approved for this fixture.
 
@@ -615,12 +615,14 @@ Check the exec result for `FAIL` with `H1.1`. For the clean control, save the
 zero. If execution is denied, check the selected agent, the runner path on the
 execution host, and the agent's approval for the exact command.
 
-OpenClaw 2026.12.2 with local Qwen 3.5 4B ran both commands when the prompt
+LintLang 0.10.0 produced both results when run directly in the workspace.
+An earlier session with OpenClaw 2026.12.2, LintLang 0.9.0 and local
+Qwen 3.5 4B ran both commands when the prompt
 supplied the exact command and a fixture-only runner was approved. A prompt that
 only named the skill and the fixture did not reach the scanner in this test.
 Use the exec result to confirm that a scan ran before relying on the reply.
 
-[openclaw-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
+[openclaw-skill]: https://github.com/hermes-labs-ai/lintlang/blob/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/skills/lintlang/SKILL.md
 [openclaw-exec-approvals]: https://github.com/openclaw/openclaw/blob/v2026.12.2/docs/tools/exec-approvals.md
 [openclaw-unclear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/unclear.json
 [openclaw-clear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/clear.json
