@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from lintlang.parsers import _BoundedSafeLoader, _TolerantLoader, parse_source
+from lintlang.scanner import scan_source
 
 
 @pytest.mark.parametrize("loader", [_BoundedSafeLoader, _TolerantLoader])
@@ -98,3 +99,14 @@ def test_merge_alias_pair_storage_is_bounded():
         assert loader.construct_mapping(node) == {"name": "alpha", "description": "sample"}
     finally:
         loader.dispose()
+
+
+def test_repeated_merge_aliases_keep_findings_but_exhaust_location_budget():
+    # Construction collapses reused pairs. Marks still depend on walking the
+    # authored merge graph, which doubles its traversal cost at each level.
+    source = "base: &a0 {name: query, description: Handle data.}\n"
+    for n in range(1, 17):
+        source += f"m{n}: &a{n} {{<<: [*a{n-1}, *a{n-1}]}}\n"
+    result = scan_source(source + "tools: [*a16]\n", "merged.yaml")
+    assert result.structural_findings
+    assert all(f.source_region is None for f in result.structural_findings)

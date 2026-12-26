@@ -167,6 +167,8 @@ _SURROGATE_ERROR = "Invalid text: unpaired Unicode surrogate in structured input
 
 
 class _BoundedSafeLoader(yaml.SafeLoader):
+    _syntax_changed = False
+
     def flatten_mapping(self, node: yaml.MappingNode) -> None:
         # Keep the first and last positions of each inherited pair. That
         # preserves dict insertion order and the winning values while bounding
@@ -190,10 +192,12 @@ class _BoundedSafeLoader(yaml.SafeLoader):
             key, value = node.value[index]
             if key.tag != "tag:yaml.org,2002:merge":
                 if key.tag == "tag:yaml.org,2002:value":
+                    self._syntax_changed = True
                     key.tag = "tag:yaml.org,2002:str"
                 index += 1
                 continue
 
+            self._syntax_changed = True
             del node.value[index]
             if isinstance(value, yaml.MappingNode):
                 self.flatten_mapping(value)
@@ -394,14 +398,24 @@ def _source_map(text: str, data: object) -> SourceMap | None:
     return SourceMap(text, root, data) if root is not None else None
 
 
+class _LocatedLoader(_TolerantLoader):
+    def get_single_data(self) -> tuple[object, yaml.Node | None]:
+        """Follow SafeLoader's single-document path, retaining the syntax tree."""
+        root = self.get_single_node()
+        data = self.construct_document(root) if root is not None else None
+        # Source-map precedence and traversal limits depend on the original
+        # merge nodes. Recompose only when flattening changed the tree.
+        return data, None if self._syntax_changed else root
+
+
 def parse_yaml(text: str, source_file: str = "") -> AgentConfig:
     """Parse YAML agent config."""
-    data = yaml.load(text, Loader=_TolerantLoader)  # noqa: S506 - SafeLoader subclass
-    locations = _source_map(text, data)
+    data, root = yaml.load(text, Loader=_LocatedLoader)  # noqa: S506 - SafeLoader subclass
+    if not isinstance(data, (dict, list)):
+        return AgentConfig(system_prompt=text, source_file=source_file, raw={}, kind="prompt")
+    locations = _source_map(text, data) if root is None else SourceMap(text, root, data)
     if isinstance(data, list):
         return _normalize({}, source_file, document=data, source_map=locations)
-    if not isinstance(data, dict):
-        return AgentConfig(system_prompt=text, source_file=source_file, raw={}, kind="prompt")
     dify_prompts = _dify_prompts(data)
     if dify_prompts is not None:
         config = AgentConfig(raw=data, source_file=source_file, kind="dify")
