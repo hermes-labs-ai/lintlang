@@ -2,7 +2,14 @@
 set nomore
 set noswapfile
 set encoding=utf-8
-let &runtimepath = $LINTLANG_ALE_DIR . ',' . expand('<sfile>:p:h') . ',' . &runtimepath
+let s:linter = 'ale_linters/markdown/lintlang.vim'
+let &runtimepath = $LINTLANG_ALE_DIR . ',' . &runtimepath
+let s:source = 'native'
+if !filereadable($LINTLANG_ALE_DIR . '/' . s:linter)
+    let s:source = 'fallback'
+    let &runtimepath = expand('<sfile>:p:h') . ',' . &runtimepath
+endif
+call assert_equal(1, len(globpath(&runtimepath, s:linter, 0, 1)), 'one LintLang definition')
 let g:ale_linters_explicit = 1
 let g:ale_linters = {'markdown': ['lintlang']}
 let g:ale_markdown_lintlang_executable = $LINTLANG_BIN
@@ -38,6 +45,12 @@ try
 
     silent $delete _
     call assert_equal([], s:LintCurrentBuffer(), 'fixed buffer clears the warning')
+    " An empty location list alone cannot distinguish a repeat from a skipped scan.
+    let s:before = len(ale#history#Get(bufnr('')))
+    call assert_equal([], s:LintCurrentBuffer(), 'repeat lint stays clear')
+    let s:repeat = ale#history#Get(bufnr(''))[s:before :]
+    call filter(s:repeat, 'v:val.status is# "finished"')
+    call assert_equal([0], map(s:repeat, 'v:val.exit_code'), 'repeat scan ran and passed')
 
     silent %delete _
     let s:diagnostics = s:LintCurrentBuffer()
@@ -59,6 +72,7 @@ if !empty(v:errors)
     call writefile(v:errors, $LINTLANG_REPLAY_RESULT)
     cquit
 endif
-call writefile(['PASS: unsaved conflict, clear after fix, empty input, ordinary Markdown, disk preservation'],
+call writefile(['PASS: unsaved conflict, clear after fix and repeat, empty input, ordinary Markdown, disk preservation',
+\   'ALE linter: ' . s:source],
 \   $LINTLANG_REPLAY_RESULT)
 qa!
