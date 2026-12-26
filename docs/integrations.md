@@ -108,7 +108,7 @@ Validate the skill folder first, then optionally scan its instructions. In a
 Python environment for authoring tools, install the versions used here:
 
 ```bash
-python -m pip install "skills-ref==0.1.1" "lintlang==0.9.0"
+python -m pip install "skills-ref==0.1.1" "lintlang==0.10.0"
 skill_dir=path/to/your-skill
 agentskills validate "$skill_dir" && lintlang scan "$skill_dir/SKILL.md"
 ```
