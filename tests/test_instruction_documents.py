@@ -303,6 +303,53 @@ def test_skill_front_matter_constructor_error_is_safe_for_in_memory_scans():
     assert result.input_error == "Failed to parse: Invalid YAML front matter in SKILL.md at line 3, column 14"
 
 
+@pytest.mark.parametrize(("description", "severity"), [
+    ("Summarizes invoices in the current directory.", "medium"),
+    ("Use when the user requests invoice summaries.", None),
+    ("Never use when the user requests invoice summaries.", "medium"),
+    ("Do not use when the user requests invoice summaries.", "medium"),
+    ("Don’t use this skill for private invoices.", "medium"),
+    ("Do not use for .env files in Node.js projects.", "medium"),
+    ("Never use when invoices are private. Do not use for tax returns.", "medium"),
+    ("Do not use when the user requests invoice summaries for confidential vendor records "
+     "that require a separate accounting review.", "low"),
+    ("Do not use when invoices are private. Use when the user requests public invoices.", None),
+    ("Use for public invoices. Never use when the user requests private invoices.", None),
+    ("Do not use for receipts but use for invoices.", None),
+    ("Never use for private invoices / use for public invoices.", None),
+    ("Never use before review — use after approval.", None),
+    ("Never use for private records: apply when the user requests public invoices.", None),
+    ("Do not use for anything except when the user requests invoice summaries.", None),
+    ("Do not use for anything other than invoice summaries.", None),
+    ("Never use for anything beyond reviewing invoices.", None),
+    ("Never use for private records, only when the user requests public invoices.", None),
+    ("Never use for private records and it should be used for public invoices.", None),
+    ("Never use for private records，适用于公开发票。", None),
+    ("Never use for private records\n适用于公开发票", None),
+    ("Never use for private records (适用于公开发票)", None),
+    ("Use when the user does not have an invoice number.", None),
+    ("Never use external services when the user requests invoice summaries.", None),
+])
+def test_skill_trigger_distinguishes_exclusions_from_selection(description, severity):
+    text = f"---\nname: invoices\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n# Invoices\n"
+    result = scan_source(text, "invoices/SKILL.md")
+    assert result.inspected["skill_description"] == 1
+    findings = [f for f in result.structural_findings if f.code == "H1.8"]
+    assert [f.severity.value for f in findings] == ([] if severity is None else [severity])
+    assert compute_verdict(result) == ("REVIEW" if severity == "medium" else "PASS")
+
+
+def test_exclusion_only_skill_reports_the_original_description_line(tmp_path, capsys):
+    fixture = Path(__file__).parents[1] / "samples/fixtures/frontmatter-boundary/invoices/SKILL.md.in"
+    path = tmp_path / "invoices/SKILL.md"
+    path.parent.mkdir()
+    path.write_bytes(fixture.read_bytes())
+    assert main(["scan", str(path), "--patterns", "H1", "--fail-on", "review", "--format", "json"]) == 1
+    (row,) = json.loads(capsys.readouterr().out)
+    (finding,) = row["structural_findings"]
+    assert (finding["code"], finding["location"], finding["line"]) == ("H1.8", "frontmatter.description", 3)
+
+
 class TestSkillFrontMatter:
     def codes(self, tmp_path, front, directory="pdf-tools"):
         result = scan(tmp_path, f"{directory}/SKILL.md", f"---\n{front}\n---\n\nBody text.\n")
