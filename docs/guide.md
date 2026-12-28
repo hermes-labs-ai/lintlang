@@ -65,6 +65,29 @@ Evidence: "- If the deploy fails, retry until it works."
 Evidence: "- Always run tests before committing. | - Never run tests before committing."
 ```
 
+The retry finding needs only `AGENTS.md`. The conflict appears only when
+both files are compared. To see this, scan each file separately:
+
+```bash
+uvx --isolated --from lintlang==0.10.0 lintlang scan AGENTS.md
+uvx --isolated --from lintlang==0.10.0 lintlang scan CLAUDE.md
+```
+
+Then make each edit below and repeat the combined scan.
+
+| Scan | AGENTS.md | CLAUDE.md |
+| --- | --- | --- |
+| Each file separately | `FAIL`, retry only | `PASS` |
+| Combined, original files | `FAIL`, retry and conflict | `PASS` |
+| Combined, after changing `Never` to `Always` in `CLAUDE.md` | `FAIL`, retry only | `PASS` |
+| Combined, after also changing the retry rule to `If the deploy fails, retry up to 3 times, then stop and report the error.` | `PASS` | `PASS` |
+
+These scans exit 0. In your existing check, add `--fail-on review` to the
+combined command. The original pair then exits 1 and the fully corrected
+pair exits 0. In your own files, decide which rule is right before editing.
+A pass can still miss a reworded conflict, such as
+`Never run the test suite before committing.` in `CLAUDE.md`.
+
 **Which instructions do several agents share?** Try this example from the
 root of a source checkout. The published 0.10.0 CLI lacks this flag.
 
