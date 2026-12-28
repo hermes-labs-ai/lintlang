@@ -73,17 +73,6 @@ def _emit(context: str | None = None) -> None:
     print(json.dumps(output))
 
 
-def _parse_version(text: str) -> tuple[int, ...] | None:
-    """Parse `lintlang X.Y.Z` into a version tuple, or None if unparseable."""
-    version = re.fullmatch(r"lintlang ([0-9]+)\.([0-9]+)\.([0-9]+)", text.strip())
-    if version is None:
-        return None
-    try:
-        return tuple(int(part) for part in version.groups())
-    except ValueError:
-        return None
-
-
 def _probe(command: list[str]) -> tuple[bool, str]:
     """Probe `command --version`; return (meets minimum, what was observed).
 
@@ -109,22 +98,17 @@ def _probe(command: list[str]) -> tuple[bool, str]:
         return False, f"could not be run ({error.strerror or error})"
     if completed.returncode != 0:
         return False, f"exited with status {completed.returncode} on `--version`"
-    version = _parse_version(completed.stdout)
-    if version is None:
-        return False, "returned an unrecognized `--version` response"
-    normalized = ".".join(str(part) for part in version)
-    return version >= _MINIMUM_VERSION, f"reported 'lintlang {normalized}'"
-
-
-def _is_pinned(command: list[str]) -> bool:
-    """True when the installed runner meets the minimum version (>= pinned).
-
-    The name is kept for compatibility with the existing test that
-    monkeypatches it; the semantics are a minimum-version gate, not an
-    exact-match pin. The exact `==` pin lives only in the install/fetch
-    guidance the hook emits when no usable runner is found.
-    """
-    return _probe(command)[0]
+    version = re.fullmatch(r"lintlang ([0-9]+)\.([0-9]+)\.([0-9]+)(rc[1-9][0-9]*)?", completed.stdout.strip())
+    if version:
+        try:
+            release = tuple(int(part) for part in version.groups()[:3])
+        except ValueError:
+            pass
+        else:
+            # An installed RC precedes its corresponding stable version.
+            meets = release > _MINIMUM_VERSION or (release == _MINIMUM_VERSION and not version[4])
+            return meets, f"reported '{version[0]}'"
+    return False, "returned an unrecognized `--version` response"
 
 
 def _module_command() -> list[str] | None:

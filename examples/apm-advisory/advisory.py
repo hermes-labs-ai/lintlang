@@ -110,7 +110,11 @@ def report(name: str) -> str:
     [run] = data["runs"]
     [invocation] = run["invocations"]
     driver = run["tool"]["driver"]
-    if driver["name"] != "LintLang" or driver["semanticVersion"] != PINNED:
+    if (
+        driver["name"] != "LintLang"
+        or driver["semanticVersion"] != PINNED.replace("rc", "-rc.")
+        or driver.get("version", PINNED) != PINNED
+    ):
         raise ValueError(f"Install lintlang=={PINNED} for this example.")
     if invocation.get("executionSuccessful") is not True or invocation.get("toolExecutionNotifications"):
         raise ValueError("Incomplete inspection. Check the LintLang JSON report before importing.")

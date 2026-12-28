@@ -5,7 +5,6 @@ from pathlib import Path
 
 import yaml
 
-from lintlang import __version__
 from lintlang.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +32,7 @@ def test_default_docker_example_preserves_megalinter_checks() -> None:
         assert url.endswith(f"/{DESCRIPTOR.relative_to(ROOT).as_posix()}")
 
 
-def test_megalinter_descriptor_contract() -> None:
+def test_megalinter_descriptor_contract(stable_version) -> None:
     descriptor = _descriptor()
 
     assert descriptor["descriptor_id"] == "AI"
@@ -56,19 +55,19 @@ def test_megalinter_descriptor_contract() -> None:
     assert linter["can_output_sarif"] is True
     assert linter["cli_sarif_args"] == ["--format", "sarif"]
     assert linter["install"]["dockerfile"] == [
-        f"RUN pip install --no-cache-dir lintlang=={__version__}"
+        f"RUN pip install --no-cache-dir lintlang=={stable_version}"
     ]
 
-def test_native_descriptor_adds_only_native_host_configuration() -> None:
+def test_native_descriptor_adds_only_native_host_configuration(stable_version) -> None:
     native_path = DESCRIPTOR.parent / "native" / DESCRIPTOR.name
     native = yaml.safe_load(native_path.read_text(encoding="utf-8"))
 
     assert native["linters"][0].pop("native_install") == {
         "method": "runtime_provided",
-        "version": __version__,
+        "version": stable_version,
         "suggest": dict.fromkeys(
             ("darwin", "linux", "windows"),
-            f"python -m pip install lintlang=={__version__}",
+            f"python -m pip install lintlang=={stable_version}",
         ),
         "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"],
     }

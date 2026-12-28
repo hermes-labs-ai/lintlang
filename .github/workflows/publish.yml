@@ -66,6 +66,7 @@ jobs:
           SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
           export SOURCE_DATE_EPOCH
           python -m build --no-isolation
+          python scripts/verify_release_tag.py --tag "$RELEASE_TAG" --dist dist
 
       - name: Check package metadata
         run: python -m twine check --strict dist/*
@@ -75,7 +76,7 @@ jobs:
           notes_file=".github/releases/${RELEASE_TAG}.md"
           test -s "$notes_file"
           release_title="$(sed -n '1s/^# //p' "$notes_file")"
-          test -n "$release_title"
+          [[ "$release_title" == "LintLang $RELEASE_TAG "* ]]
           cp "$notes_file" dist/release-notes.md
           printf '%s\n' "$release_title" > dist/release-title.txt
 
@@ -148,14 +149,46 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -eo pipefail
           release_title="$(cat dist/release-title.txt)"
-          if release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets,isDraft); then
-            draft=$(jq -r '.isDraft' <<< "$release")
+          # The build accepts only canonical X.Y.Z or X.Y.ZrcN.
+          prerelease=false
+          flags=()
+          if [[ "$RELEASE_TAG" == *rc* ]]; then
+            prerelease=true
+            flags=(--prerelease --latest=false)
+          fi
+
+          # List drafts too. A failed or ambiguous lookup must never mean "create".
+          pages=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          release=$(jq -cs --arg tag "$RELEASE_TAG" '
+            if length == 0 or any(.[]; type != "array") or any(.[][]; (.tag_name | type) != "string")
+            then error("invalid release list") else . end |
+            [ .[][] | select(.tag_name == $tag) ] |
+            if length > 1 then error("ambiguous release") else .[0] end
+          ' <<< "$pages")
+
+          check_release() {
+            jq -e --arg tag "$RELEASE_TAG" --argjson rc "$prerelease" '
+              .tag_name == $tag and .prerelease == $rc and
+              (.draft | type == "boolean") and (.assets | type == "array") and
+              ([.assets[].name] as $names |
+                ($tag | ltrimstr("v")) as $version |
+                ($names | unique | length) == ($names | length) and
+                ($names - ["lintlang-\($version)-py3-none-any.whl", "lintlang-\($version).tar.gz"]) == [])
+            ' <<< "$release" > /dev/null || {
+              echo "Release tag, channel or metadata mismatch." >&2
+              exit 1
+            }
+            draft=$(jq -r '.draft' <<< "$release")
             missing=()
             for file in dist/*.whl dist/*.tar.gz; do
               name=$(basename "$file")
               expected=$(sha256sum "$file" | cut -d ' ' -f 1)
-              digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | (.digest // "unavailable")' <<< "$release")
+              digest=$(jq -r --arg name "$name" '
+                .assets[] | select(.name == $name) | .digest |
+                if type == "string" and length > 0 then . else error("missing asset digest") end
+              ' <<< "$release")
               if [[ "$digest" == "sha256:$expected" ]]; then
                 continue
               fi
@@ -165,23 +198,33 @@ jobs:
               fi
               missing+=("$file")
             done
-            if [[ "$draft" == true ]]; then
-              if [[ "${#missing[@]}" -gt 0 ]]; then
-                gh release upload "$RELEASE_TAG" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
-              fi
-              gh release edit "$RELEASE_TAG" \
-                --repo "$GITHUB_REPOSITORY" \
-                --title "$release_title" \
-                --notes-file dist/release-notes.md \
-                --draft=false
-            fi
-          else
+          }
+
+          if [[ "$release" == null ]]; then
             gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz \
               --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
+              --verify-tag "${flags[@]}" \
               --title "$release_title" \
               --notes-file dist/release-notes.md
+          else
+            check_release
+            if [[ "$draft" == false ]]; then
+              exit 0
+            fi
+            if [[ "${#missing[@]}" -gt 0 ]]; then
+              gh release upload "$RELEASE_TAG" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+            fi
+            gh release edit "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$release_title" \
+              --notes-file dist/release-notes.md \
+              --draft=false "${flags[@]}"
           fi
+
+          # Do not unlock PyPI on a draft, wrong channel or unverifiable upload.
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          check_release
+          [[ "$draft" == false ]]
 
   publish:
     needs: [build, github-release]

@@ -729,26 +729,33 @@ def _is_ordinary_loop_in_document(text: str, match: re.Match[str]) -> bool:
     return phrase.startswith(("loop", "repeat", "continue"))
 
 
+def _has_constraint(config: AgentConfig) -> bool:
+    prompt = config.system_prompt.lower()
+    constraints = str(config.constraints).lower()
+    return _has_explicit_numeric_budget(prompt) or any(
+        _has_affirmative_constraint_signal(prompt, signal)
+        or _has_affirmative_constraint_signal(constraints, signal)
+        for signal in CONSTRAINT_SIGNALS
+    )
+
+
+def _step_scope(text: str, scope: ScopeAnalysis) -> ScopeAnalysis:
+    if scope.unavailable_reason != "unclosed single-quote delimiter":
+        return scope
+    # A later unmatched quote cannot enclose an earlier complete line.
+    # Trust only a separately balanced prefix for steps, retaining the
+    # full text for nearby limits, examples and offsets.
+    return analyze_scope(text.partition("'")[0].rpartition("\n")[0])
+
+
 def detect_h2(config: AgentConfig) -> list[Finding]:
     """Detect missing constraint scaffolding."""
     findings: list[Finding] = []
+    text = config.system_prompt
+    if not text:
+        return findings
 
-    # Check system prompt for constraint keywords
-    prompt = config.system_prompt.lower()
-    constraints = config.constraints
-
-    has_any_constraint = _has_explicit_numeric_budget(prompt)
-    constraints_str = str(constraints).lower()
-    for signal in CONSTRAINT_SIGNALS:
-        if has_any_constraint:
-            break
-        if _has_affirmative_constraint_signal(
-            prompt, signal
-        ) or _has_affirmative_constraint_signal(constraints_str, signal):
-            has_any_constraint = True
-            break
-
-    if config.system_prompt and config.kind != "server" and not has_any_constraint and len(config.tools) > 0:
+    if config.tools and config.kind != "server" and not _has_constraint(config):
         findings.append(
             Finding(
                 pattern_id="H2",
@@ -764,31 +771,32 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
         )
 
     # Check for dangerous unbounded patterns
-    text = config.system_prompt
-    scope = analyze_scope(text)
-    step_scope = scope
-    if scope.unavailable_reason == "unclosed single-quote delimiter":
-        # A later unmatched quote cannot enclose an earlier complete line.
-        # Only trust a separately balanced prefix. Keep the full text for
-        # nearby limits, examples and offsets, even across this boundary.
-        prefix = text.partition("'")[0].rpartition("\n")[0]
-        step_scope = analyze_scope(prefix)
+    scope = step_scope = None
     for pattern, message in DANGEROUS_PATTERNS:
         source = text
         if pattern == _UNLIMITED_LOOP and config.kind != "instructions":
             continue  # Other config types already report "loop until".
         direct_step = pattern in (_RERUN_CHECK, _UNLIMITED_RETRY, _UNLIMITED_LOOP)
+        # Classify the prompt only when a rule has a candidate. Steps
+        # still need the original-text match before masking examples.
+        if not re.search(pattern, text, re.IGNORECASE):
+            continue
+        if scope is None:
+            scope = analyze_scope(text)
+        match_scope = scope
         if direct_step:
-            if step_scope.unavailable_reason or not re.search(pattern, text, re.IGNORECASE):
+            if step_scope is None:
+                step_scope = _step_scope(text, scope)
+            if step_scope.unavailable_reason:
                 continue
+            match_scope = step_scope
             source = _rerun_instructions(text)
-        matches = list(re.finditer(pattern, source, re.IGNORECASE))
-        for match in matches:
+        for match in re.finditer(pattern, source, re.IGNORECASE):
             if direct_step and config.initial_code_indent and text.find("\n", 0, match.start()) == -1:
                 continue
             if direct_step and not _is_rerun_step(text, match):
                 continue
-            if not _is_direct_match(step_scope if direct_step else scope, match.start(), match.end()):
+            if not _is_direct_match(match_scope, match.start(), match.end()):
                 continue
             if _is_bounded_verification_loop(text, match):
                 continue
@@ -2135,7 +2143,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     - on a line that does not talk about creating, renaming, removing or
       exemplifying it.
     """
-    if config.kind != "instructions" or not config.source_file:
+    if config.kind != "instructions" or not config.source_file or "/" not in config.system_prompt:
         return []
     source = Path(config.source_file)
     # Only documents written FOR an agent. A user guide that tells a person to
@@ -2300,30 +2308,27 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     return findings
 
 
+def _is_chat_prompt(config: AgentConfig) -> bool:
+    return config.kind not in ("instructions", "templates", "server")
+
+
+def _has_boundary(prompt: str, scope: ScopeAnalysis) -> bool:
+    return any(
+        _is_direct_match(scope, match.start(), match.end())
+        for signal in BOUNDARY_SIGNALS
+        for match in re.finditer(rf"\b{re.escape(signal)}\b", prompt, re.IGNORECASE)
+    )
+
+
 def detect_h4(config: AgentConfig) -> list[Finding]:
     """Detect context boundary erosion risks."""
     findings: list[Finding] = _detect_dangling_references(config)
     prompt = config.system_prompt
 
     if prompt:
-        scope = analyze_scope(prompt)
-
-        # Check for boundary markers (word boundary matching)
-        has_boundary = any(
-            _is_direct_match(scope, match.start(), match.end())
-            for signal in BOUNDARY_SIGNALS
-            for match in re.finditer(rf"\b{re.escape(signal)}\b", prompt, re.IGNORECASE)
-        )
-
-        # Absence of boundary vocabulary is a property of a chat system prompt;
-        # a Markdown reference document that mentions "conversation history"
-        # is describing an API, not failing to scope a session.
-        if (
-            config.kind not in ("instructions", "templates", "server")
-            and len(prompt) > 500
-            and not has_boundary
-            and _shows_cross_context_statefulness(prompt, scope)
-        ):
+        # Only long chat prompts can trigger the missing-boundary check.
+        scope = analyze_scope(prompt) if _is_chat_prompt(config) and len(prompt) > 500 else None
+        if scope is not None and not _has_boundary(prompt, scope) and _shows_cross_context_statefulness(prompt, scope):
             findings.append(
                 Finding(
                     pattern_id="H4",
@@ -2337,8 +2342,9 @@ def detect_h4(config: AgentConfig) -> list[Finding]:
 
         # Check for erosion patterns
         for pattern, message in EROSION_PATTERNS:
-            matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
-            for match in matches:
+            for match in re.finditer(pattern, prompt, re.IGNORECASE):
+                if scope is None:
+                    scope = analyze_scope(prompt)
                 if not _is_direct_match(scope, match.start(), match.end()):
                     continue
                 if pattern == _ALWAYS_PERSIST_PATTERN and not _is_cross_context_persistence(prompt, match):
@@ -2798,24 +2804,15 @@ def _scoped_consistency_reminders(
     return offsets
 
 
-def detect_h5(config: AgentConfig) -> list[Finding]:
-    """Detect implicit instruction failures."""
-    findings: list[Finding] = []
-    prompt = config.system_prompt
-
-    if not prompt:
-        return findings
-
-    scope = analyze_scope(prompt)
-
-    # Negative instructions — layered exemption filtering
-    neg_matches = []
-    for pattern, _category in NEGATIVE_PATTERNS:
-        matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
-        for match in matches:
-            if not _is_h5_negative_match(scope, match.start(), match.end()):
-                continue
-            neg_matches.append((match.start(), match.end(), match.group()))
+def _problematic_negatives(prompt: str, scope: ScopeAnalysis) -> list[tuple[int, str]]:
+    neg_matches = [
+        (match.start(), match.end(), match.group())
+        for pattern, _category in NEGATIVE_PATTERNS
+        for match in re.finditer(pattern, prompt, re.IGNORECASE)
+        if _is_h5_negative_match(scope, match.start(), match.end())
+    ]
+    if len(neg_matches) <= 3:
+        return []
 
     # ── Layer 1: Build set of structurally-exempt character ranges ──
     exempt_ranges: list[tuple[int, int]] = []
@@ -2825,13 +2822,11 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
 
     # ── Layered filtering ──────────────────────────────────────────
     safety_context_window = 100  # chars before/after — covers most full sentences
-    legitimate_negatives = 0  # negatives exempted (these are GOOD)
     problematic_negatives = []  # negatives NOT exempted
 
     for neg_start, neg_end, neg_text in neg_matches:
         # Layer 1: Skip if inside a structurally-exempt region
         if any(rs <= neg_start and neg_end <= re for rs, re in exempt_ranges):
-            legitimate_negatives += 1
             continue
 
         # Layer 2: Skip if the surrounding text matches a known-good phrase
@@ -2841,7 +2836,6 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
         phrase_ctx = prompt[phrase_start:phrase_end]
 
         if any(pat.search(phrase_ctx) for pat in H5_PHRASE_EXEMPTIONS):
-            legitimate_negatives += 1
             continue
 
         # Layer 3 (fallback): Skip if near a safety keyword
@@ -2851,10 +2845,18 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
 
         in_safety_context = any(keyword in context for keyword in SAFETY_CONTEXT_KEYWORDS)
 
-        if in_safety_context:
-            legitimate_negatives += 1
-        else:
+        if not in_safety_context:
             problematic_negatives.append((neg_start, neg_text))
+
+    return problematic_negatives
+
+
+def detect_h5(config: AgentConfig) -> list[Finding]:
+    """Detect implicit instruction failures."""
+    findings: list[Finding] = []
+    prompt = config.system_prompt
+    if not prompt:
+        return findings
 
     # The two density heuristics below judge the SHAPE of a chat system prompt.
     # An instruction document (AGENTS.md, CLAUDE.md, a SKILL.md body) is a
@@ -2862,10 +2864,12 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
     # corpus, "N instructions with no priority ordering" fired broadly and
     # named no sentence to repair. A finding that cannot point at its evidence,
     # on a surface it was not designed for, is noise.
-    is_chat_prompt = config.kind not in ("instructions", "templates", "server")
+    is_chat_prompt = _is_chat_prompt(config)
 
     # Flag problematic negatives (those NOT near safety keywords)
-    if is_chat_prompt and len(problematic_negatives) > 3:
+    scope = analyze_scope(prompt) if is_chat_prompt else None
+    problematic_negatives = _problematic_negatives(prompt, scope) if scope is not None else []
+    if len(problematic_negatives) > 3:
         findings.append(
             Finding(
                 pattern_id="H5",
@@ -2897,6 +2901,10 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
         if getattr(config, "segment_role", "") == "parameter" and category.startswith("Ambiguous conditional"):
             continue
         matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
+        if not matches:
+            continue
+        if scope is None:
+            scope = analyze_scope(prompt)
         reminders = [match for match in matches if _BE_CONSISTENT_MATCH.fullmatch(match.group())]
         exempt_reminders = _scoped_consistency_reminders(prompt, scope, reminders) if reminders else set()
         for match in matches:
@@ -2923,23 +2931,17 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
                 )
             )
 
-    # Check for conflicting instructions without priority
-    has_priority = any(
-        keyword in prompt.lower()
-        for keyword in ["priority", "most important", "above all", "first and foremost", "override"]
-    )
-    # Count instructions more accurately (sentence-ending periods + list items)
+    # Priority ordering applies to a whole chat prompt, not individual
+    # descriptions or reference documents (calibration constraint C2).
+    if not is_chat_prompt or getattr(config, "segment_role", ""):
+        return findings
     instruction_count = (
         len(re.findall(r"[.!?]\s+[A-Z]", prompt)) + prompt.count("\n-") + prompt.count("\n*") + prompt.count("\n1")
     )
-    # The count is a property of a whole prompt: it asks whether ONE set of
-    # instructions, read together, orders its own priorities. A description
-    # segment is not that set — a long tool description full of usage prose
-    # has nothing to priority-order against, and the WP5 calibration measured
-    # this sub-check producing only false positives on real descriptions
-    # (constraint C2). It stays off segments; the pattern checks above and
-    # below still read them.
-    if is_chat_prompt and not getattr(config, "segment_role", "") and instruction_count > 10 and not has_priority:
+    lower = prompt.lower()
+    if instruction_count > 10 and not any(
+        keyword in lower for keyword in ("priority", "most important", "above all", "first and foremost", "override")
+    ):
         findings.append(
             Finding(
                 pattern_id="H5",
@@ -3090,13 +3092,16 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     # (RESEARCH.md section 5). Each format must carry its own output-format
     # instruction before it counts towards a competing contract.
     qualified = {(m[1] or m[2]).lower() for m in _QUALIFIED_OUTPUT.finditer(cleaned)}
-    has_json = "json" in qualified or _instructs_output_format(cleaned, "json")
-    has_markdown = "markdown" in qualified or _instructs_output_format(cleaned, "markdown")
-    has_xml = "xml" in qualified or _instructs_output_format(cleaned, "xml")
-    format_count = sum([has_json, has_markdown, has_xml])
-
-    if format_count > 1:
-        formats = [f for f, present in [("JSON", has_json), ("Markdown", has_markdown), ("XML", has_xml)] if present]
+    # Every output instruction requires its literal format name. Use
+    # the same Unicode case matching as the full grammar (e.g. JſON).
+    candidates = [label for label in ("JSON", "Markdown", "XML") if re.search(label, cleaned, re.IGNORECASE)]
+    formats = []
+    if len(candidates) > 1:
+        formats = [
+            label for label in candidates
+            if label.lower() in qualified or _instructs_output_format(cleaned, label.lower())
+        ]
+    if len(formats) > 1:
         findings.append(
             Finding(
                 pattern_id="H6",
@@ -3107,6 +3112,10 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
                 suggestion="Specify ONE primary output format per response type, or clearly delineate: 'For data queries, respond in JSON. For explanations, use Markdown.'",
             )
         )
+
+    # A Markdown reference document has no single response to contract.
+    if not _is_chat_prompt(config) or len(prompt) <= 200:
+        return findings
 
     # No output format specification at all. The recognizer has to accept the
     # ordinary ways of stating one, or the finding contradicts the document it
@@ -3128,10 +3137,7 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     example_text = _without_indirect_list_items(prompt, keep_examples=True) if direct != prompt else prompt
     has_format_example = bool(re.search(r"```|example\s*(?:output|response)", example_text, re.IGNORECASE))
 
-    # An output contract is a property of a chat/system prompt. A Markdown
-    # instruction document has no single response to contract.
-    is_chat_prompt = config.kind not in ("instructions", "templates", "server")
-    if is_chat_prompt and len(prompt) > 200 and not has_output_format and not has_format_example:
+    if not has_output_format and not has_format_example:
         findings.append(
             Finding(
                 pattern_id="H6",
@@ -3144,10 +3150,9 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
         )
 
     # Check for versioning
-    has_version = bool(
-        re.search(r"(?:^|\s)v\d+\.\d|version\s*[:\d]|prompt\s*v\d", prompt, re.IGNORECASE | re.MULTILINE)
-    )
-    if is_chat_prompt and config.kind != "python" and len(prompt) > 500 and not has_version:
+    if config.kind != "python" and len(prompt) > 500 and not re.search(
+        r"(?:^|\s)v\d+\.\d|version\s*[:\d]|prompt\s*v\d", prompt, re.IGNORECASE | re.MULTILINE
+    ):
         findings.append(
             Finding(
                 pattern_id="H6",

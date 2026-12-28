@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-import lintlang
 from lintlang.cli import main
 from lintlang.report import compute_verdict
 from lintlang.scanner import scan_file
@@ -104,10 +103,10 @@ def test_section_publishes_exactly_the_scans_it_promises():
     assert "run three scans" in section
 
 
-def test_section_pins_the_packaged_release():
+def test_section_pins_the_packaged_release(stable_version):
     section = _section()
-    assert f"pip install lintlang=={lintlang.__version__}" in section
-    assert f"`lintlang {lintlang.__version__}` reports" in section
+    assert f"pip install lintlang=={stable_version}" in section
+    assert f"`lintlang {stable_version}` reports" in section
 
 
 def test_section_does_not_claim_the_install_is_offline():

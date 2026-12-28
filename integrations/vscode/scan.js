@@ -106,7 +106,7 @@ function parseScan(code, stdout, stderr = "") {
     const compatible = protocols.length === 0
       ? legacyRunnerVersions.includes(runnerVersion)
       : protocols.length === 1 && protocols[0] === "LL_EDITOR_PROTOCOL=1";
-    if (!compatible || !/^\d+\.\d+\.\d+$/.test(runnerVersion)) {
+    if (!compatible || !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:rc[1-9]\d*)?$/.test(runnerVersion)) {
       return { kind: "runner-version" };
     }
     const report = JSON.parse(stdout);
@@ -115,7 +115,9 @@ function parseScan(code, stdout, stderr = "") {
       report.version !== "2.1.0" ||
       !Array.isArray(report.runs) || report.runs.length !== 1 ||
       run.tool?.driver?.name !== "LintLang" ||
-      run.tool.driver.semanticVersion !== runnerVersion ||
+      run.tool.driver.semanticVersion !== runnerVersion.replace("rc", "-rc.") ||
+      (runnerVersion.includes("rc") && run.tool.driver.version !== runnerVersion) ||
+      (run.tool.driver.version !== undefined && run.tool.driver.version !== runnerVersion) ||
       !Array.isArray(run.invocations) || run.invocations.length !== 1 ||
       run.invocations[0].executionSuccessful !== (code === 0) ||
       !Array.isArray(run.results)

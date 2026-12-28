@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,13 +25,7 @@ def _git(*args, data=None):
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    for name in tuple(os.environ):
-        if name.startswith("GIT_"):
-            monkeypatch.delenv(name)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+def repo(tmp_path, monkeypatch, isolated_git):
     root = tmp_path / "sample project"
     root.mkdir()
     monkeypatch.chdir(root)

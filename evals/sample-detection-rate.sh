@@ -1,58 +1,38 @@
 #!/bin/bash
-# evals/sample-detection-rate.sh — runnable bundled-fixture regression check.
-#
-# Verifies that lintlang catches the 4 deliberately-broken sample configs in
-# samples/ and lets the 1 designated clean config pass. These five fixtures do
-# not estimate accuracy, false-positive rate, or behavior on external projects.
-#
-# Exit 0 = expected outcomes (4 fail, 1 pass) on the bundled samples.
-# Exit 1 = drift; either the rules changed, the samples changed, or detection
-# regressed. Investigate before shipping a release.
-
-set -uo pipefail
+# Regression check on bundled fixtures. These examples do not measure
+# accuracy or the false-positive rate on external projects.
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if ! command -v lintlang >/dev/null 2>&1; then
-    echo "FAIL: lintlang not on PATH. Run 'pip install -e .' first."
-    exit 1
-fi
+python3 - <<'PY'
+import json
+import subprocess
 
-EXPECTED_FAIL=("samples/bad_agent_config.json"
-               "samples/bad_system_prompt.txt"
-               "samples/bad_tool_descriptions.yaml"
-               "samples/mixed_issues.yaml")
-EXPECTED_PASS=("samples/clean_config.yaml")
-
-fails=0
-unexpected=0
-
-for f in "${EXPECTED_FAIL[@]}"; do
-    if lintlang scan "$f" --fail-on fail >/dev/null 2>&1; then
-        echo "UNEXPECTED PASS on known-bad: $f"
-        unexpected=$((unexpected+1))
-    else
-        echo "  ✓ correctly flagged: $f"
-        fails=$((fails+1))
-    fi
-done
-
-for f in "${EXPECTED_PASS[@]}"; do
-    if lintlang scan "$f" --fail-on fail >/dev/null 2>&1; then
-        echo "  ✓ correctly passed:  $f"
-    else
-        echo "UNEXPECTED FAIL on known-clean: $f"
-        unexpected=$((unexpected+1))
-    fi
-done
-
-echo ""
-echo "Expected bad-fixture outcomes observed: $fails/${#EXPECTED_FAIL[@]}"
-echo "Unexpected outcomes: $unexpected"
-
-if [[ $unexpected -eq 0 && $fails -eq ${#EXPECTED_FAIL[@]} ]]; then
-    echo "PASS — bundled regression outcomes match expectations."
-    exit 0
-else
-    echo "FAIL — detection drifted from expected. Investigate before release."
-    exit 1
-fi
+for fixture, verdict in (
+    ("bad_agent_config.json", "FAIL"),
+    ("bad_system_prompt.txt", "FAIL"),
+    ("bad_tool_descriptions.yaml", "FAIL"),
+    ("mixed_issues.yaml", "FAIL"),
+    ("clean_config.yaml", "PASS"),
+):
+    path = f"samples/{fixture}"
+    result = subprocess.run(
+        ["lintlang", "scan", path, "--format", "json", "--fail-on", "fail"],
+        capture_output=True, timeout=30,
+    )
+    try:
+        [row] = json.loads(result.stdout)
+    except (ValueError, TypeError) as exc:
+        raise SystemExit(f"{path}: expected a single JSON result, exit {result.returncode}") from exc
+    findings = row["structural_findings"]
+    blocked = verdict == "FAIL"
+    if (
+        row["file"] != path or row["verdict"] != verdict or row["input_error"]
+        or row["skipped"] or row["not_inspected"] or result.returncode != int(blocked)
+        or any(f["severity"] in {"critical", "high"} for f in findings) != blocked
+        or (not blocked and findings)
+    ):
+        raise SystemExit(f"{path}: expected full inspection, {verdict} and exit {int(blocked)}, "
+                         f"got {row['verdict']} and exit {result.returncode}")
+    print(f"{path}: {verdict} (exit {result.returncode})")
+PY

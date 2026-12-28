@@ -7,7 +7,7 @@
           {
             "name": "lintlang-after-file-change",
             "type": "command",
-            "command": "uv run --quiet --no-project --with PyYAML==6.0.3 -- python \"${extensionPath}${/}hooks${/}lintlang_after_tool.py\"",
+            "command": "exec bash \"${extensionPath}${/}hooks${/}lintlang_after_tool.sh\"\nuv run --quiet --no-project --with PyYAML==6.0.3 -- python \"${extensionPath}${/}hooks${/}lintlang_after_tool.py\"\nif (-not $?) { '{\"systemMessage\": \"LintLang did not check this file because uv was not found on PATH or could not run the scanner. The edit itself is not affected.\", \"hookSpecificOutput\": {\"hookEventName\": \"AfterTool\", \"additionalContext\": \"LintLang did not check this file because uv was not found on PATH or could not run the scanner. The edit itself is not affected.\"}}' }\nexit 0",
             "timeout": 30000,
             "description": "Scan a successfully changed language-bearing file and return bounded repair guidance."
           }

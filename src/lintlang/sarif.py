@@ -298,7 +298,8 @@ def format_sarif(
                     "driver": {
                         "name": "LintLang",
                         "informationUri": "https://github.com/hermes-labs-ai/lintlang",
-                        "semanticVersion": __version__,
+                        "version": __version__,
+                        "semanticVersion": __version__.replace("rc", "-rc."),
                         "rules": [rules[rule_id] for rule_id in sorted(rules)],
                     }
                 },

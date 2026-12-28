@@ -12,7 +12,8 @@ Use an already configured Gemini CLI with Git and [uv](https://docs.astral.sh/uv
 on the host's `PATH`. The hook runs source bundled in the installed extension
 and asks uv for exactly `PyYAML==6.0.3` in an isolated cached environment. The
 first invocation may need network access to fill the dependency cache. The
-scanner itself is offline.
+scanner itself is offline. Without uv, edits still work but are
+[not checked](#when-the-check-cannot-run).
 
 ## Install and verify
 
@@ -83,6 +84,34 @@ also produce guidance. The scanner runs locally. Source-derived diagnostics
 enter Gemini's tool response and are subject to the host provider's handling of
 that response.
 
+### When the check cannot run
+
+The hook needs uv to run the scanner. If uv is not on `PATH`, or uv is
+installed but cannot run the scanner, the file is not checked and:
+
+- The edit keeps its normal result. If the edit itself failed, Gemini still gets
+  the original error.
+- The result of a completed edit includes a notice such as
+  `LintLang did not check this file because uv was not found on PATH.`
+  Gemini CLI also shows the notice to you.
+- The notice appears for every `write_file` and `replace` call, including file
+  types LintLang does not scan.
+- The hook does not install uv or fall back to another Python.
+
+To see uv's own error, run this in the same environment as Gemini CLI. It prints
+a Python version when uv is working:
+
+```bash
+uv run --no-project --with PyYAML==6.0.3 -- python --version
+```
+
+LintLang 0.10.0 and earlier handle this differently. Gemini is told that the
+edit failed, with an error such as `uv: command not found`, even though the file
+was saved. Check the file before you retry the edit.
+
+On Windows, Gemini CLI runs hooks with PowerShell. That path was tested with
+PowerShell 7 on macOS and has not been tested on Windows.
+
 ## Local development
 
 From a repository checkout:
@@ -102,9 +131,9 @@ Check `gemini extensions list` for the source and enabled state, confirm uv is
 available in the host's environment, and restart the session after changes.
 Only successful `write_file`/`replace` edits on supported files trigger the hook.
 No added context can mean a clean or unsupported input; it does not establish
-that all vendor-specific content was extracted. For cache/download failures,
-inspect the hook error rather than assuming that an ambient pip installation
-will supply the bundled runner's dependencies.
+that all vendor-specific content was extracted. If a notice says the file was
+not checked, see [When the check cannot run](#when-the-check-cannot-run). An
+ambient pip installation does not supply the bundled runner's dependencies.
 
 Use the host's terminal extension controls, then restart the session:
 

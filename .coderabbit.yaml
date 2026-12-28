@@ -1,0 +1,8 @@
+# Give ready pull requests one review. Request a follow-up on material changes
+# with @coderabbitai review after the changes are ready.
+inheritance: true
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: false

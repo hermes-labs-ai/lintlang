@@ -63,6 +63,13 @@ def _document(results: dict[str, ScanResult], root: str | Path) -> dict:
     return json.loads(format_sarif(results, repository_root=root))
 
 
+@pytest.mark.parametrize("native,semantic", [("0.10.0", "0.10.0"), ("1.0.0rc12", "1.0.0-rc.12")])
+def test_sarif_identifies_the_installed_distribution_and_semver(monkeypatch, tmp_path, native, semantic):
+    monkeypatch.setattr("lintlang.sarif.__version__", native)
+    driver = _document({}, tmp_path)["runs"][0]["tool"]["driver"]
+    assert (driver["version"], driver["semanticVersion"]) == (native, semantic)
+
+
 def test_empty_findings_emit_one_valid_sarif_run(tmp_path):
     source = tmp_path / "clean.yaml"
     document = _document({str(source): _result(source)}, tmp_path)
