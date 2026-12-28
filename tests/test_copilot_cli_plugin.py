@@ -10,8 +10,6 @@ from pathlib import Path
 
 import yaml
 
-from lintlang import __version__
-
 ROOT = Path(__file__).parents[1]
 PLUGIN = ROOT / "integrations/copilot-cli"
 SKILL = PLUGIN / "skills/lintlang-audit/SKILL.md"
@@ -32,7 +30,7 @@ def test_native_marketplace_resolves_the_copilot_plugin() -> None:
     assert "copilot plugin install lintlang@lintlang" in readme
 
 
-def test_copilot_plugin_has_portable_root_manifest_and_skill() -> None:
+def test_copilot_plugin_has_portable_root_manifest_and_skill(stable_version) -> None:
     manifest = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
     assert manifest["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
     assert manifest["name"] == "lintlang"
@@ -51,8 +49,8 @@ def test_copilot_plugin_has_portable_root_manifest_and_skill() -> None:
     assert "Python 3.10+" in metadata["compatibility"]
     assert 'lintlang scan --format json -- "$file"' in body
     assert "pass it as one argv element" in body
-    assert f"uvx --from lintlang=={__version__}" in body
-    assert f'uvx --from lintlang=={__version__} lintlang scan --format json -- "$file"' in body
+    assert f"uvx --from lintlang=={stable_version}" in body
+    assert f'uvx --from lintlang=={stable_version} lintlang scan --format json -- "$file"' in body
     assert "if `lintlang --version` succeeded with another version" in body
     assert "`verdict` is `SKIPPED`" in body
     assert "If every named file is `SKIPPED`, the command exits `1`" in body

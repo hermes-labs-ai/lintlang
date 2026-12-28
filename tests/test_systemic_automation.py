@@ -21,6 +21,7 @@ RETIRED_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-sync.y
 RELEASE_NOTES = REPO_ROOT / ".github" / "releases" / "v0.9.0.md"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 README = REPO_ROOT / "README.md"
+GUIDE = REPO_ROOT / "docs/guide.md"
 SYNC_SCRIPT = REPO_ROOT / "scripts" / "sync-version-docs.py"
 
 
@@ -141,14 +142,17 @@ def test_changelog_keeps_the_encoding_guard_claim_bounded():
     assert "BOM-less UTF-16 and UTF-32 input can no longer" not in release_section
 
 
-def test_readme_ci_history_claim_stays_within_the_verified_tag_range():
+def test_guide_ci_history_claim_stays_within_the_verified_tag_range():
     readme = README.read_text(encoding="utf-8")
+    guide = GUIDE.read_text(encoding="utf-8")
 
-    assert "Every tagged release points at a commit with a passing CI run" not in readme
+    unbounded = "Every tagged release points at a commit with a passing CI run"
+    assert unbounded not in readme
+    assert unbounded not in guide
     assert (
         "Every tagged release from v0.3.1 through v0.8.2 points at a commit "
         "with a passing CI run"
-    ) in readme
+    ) in guide
 
 
 def test_repository_docs_are_already_version_synced():
@@ -167,6 +171,40 @@ def test_repository_docs_are_already_version_synced():
         check=False,
     )
     assert result.returncode == 0, result.stdout
+
+
+def test_rc_sync_isolated_from_stable_install_and_rollback_commands(tmp_path):
+    sync = load_sync_script()
+    rc = "1.0.0rc1"
+    package = Path("pyproject.toml")
+    notes = Path(f".github/releases/v{rc}.md")
+    trial = Path("docs/rc1.md")
+    install = "python -m pip install lintlang==0.10.0\n"
+    surfaces = {
+        package: '[project]\nname = "lintlang"\nversion = "0.10.0"\n',
+        notes: "# LintLang v0.10.0 — Test\n" + install,
+        trial: f"python -m pip install lintlang=={rc}\n" + install,
+        Path("docs/guide.md"): "gh skill install hermes-labs-ai/lintlang lintlang --pin v0.10.0\n",
+        Path("gemini-extension.json"): '{\n  "version": "0.10.0"\n}\n',
+        sync.PORTABLE_SKILL: install,
+        **dict.fromkeys(sync.SKILL_COPIES, install),
+    }
+    for name, text in surfaces.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True, parents=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    args = ["--version", rc, "--root", str(tmp_path)]
+    assert sync.main(args) == sync.main([*args, "--check"]) == 0
+    for name, text in surfaces.items():
+        expected = text.replace("0.10.0", rc, 1) if name in (package, notes) else text
+        assert (tmp_path / name).read_text(encoding="utf-8") == expected
+    assert sync.synchronized_release_surface(trial, surfaces[trial], "1.0.0") == surfaces[trial]
+    (tmp_path / "CHANGELOG.md").write_text("## [0.10.0] - 2026-12-13\n", encoding="utf-8")
+    assert sync.main([*args, "--check"]) == 0
+    plugin = tmp_path / "gemini-extension.json"
+    plugin.write_text(plugin.read_text().replace("0.10.0", rc), encoding="utf-8")
+    assert sync.main([*args, "--check"]) == 1
+    assert sync.main(args) == 0
+    assert rc in plugin.read_text()
 
 
 def test_version_sync_does_not_rewrite_unrelated_historical_pins():
@@ -214,7 +252,7 @@ def test_version_sync_updates_known_current_surfaces_and_preserves_held_pins():
     )
 
 
-def test_managed_files_state_the_current_version_in_prose_pins():
+def test_managed_files_state_the_current_version_in_prose_pins(stable_version):
     """Prose next to a pin must name the same version as the pin.
 
     At the 0.8.4 bump the sync updated the machine-readable pins but left
@@ -225,7 +263,7 @@ def test_managed_files_state_the_current_version_in_prose_pins():
     prose shape drifts.
     """
     sync = load_sync_script()
-    current = project_version()
+    current = stable_version
     shapes = (
         re.compile(r"==(\d+\.\d+\.\d+)"),
         re.compile(r"(\d+\.\d+\.\d+)\s+or newer"),
@@ -409,12 +447,13 @@ def test_release_instructions_follow_matching_source_tags():
         assert sync.synchronized_release_surface(path, updated, "9.8.7") == updated
 
 
-def test_readme_sync_only_advances_the_codex_skill(tmp_path):
+def test_guide_sync_only_advances_the_codex_skill(tmp_path):
     sync = load_sync_script()
-    source = README.read_text(encoding="utf-8")
-    (tmp_path / "README.md").write_text(source, encoding="utf-8")
+    source = GUIDE.read_text(encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/guide.md").write_text(source, encoding="utf-8")
     assert sync.main(["--version", "9.8.7", "--root", str(tmp_path)]) == 0
-    updated = (tmp_path / "README.md").read_text(encoding="utf-8")
+    updated = (tmp_path / "docs/guide.md").read_text(encoding="utf-8")
     assert "lintlang --pin v9.8.7 --agent codex" in updated
     assert updated == re.sub(
         r"(gh skill install hermes-labs-ai/lintlang lintlang --pin v)[0-9.]+(?= --agent codex)",

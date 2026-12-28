@@ -26,7 +26,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = REPO_ROOT / "examples" / "real-world"
 SLUGS = sorted(p.name for p in EXAMPLES.iterdir() if (p / "commands.txt").is_file())
-VERSION = re.compile(r"(?i)\b(lintlang) v\d+\.\d+\.\d+")
+VERSION = re.compile(r"(?i)\b(lintlang) v\d+\.\d+\.\d+(?:rc[1-9]\d*)?\b")
 SHA40 = re.compile(r"\b[0-9a-f]{40}\b")
 
 

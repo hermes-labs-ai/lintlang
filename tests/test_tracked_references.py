@@ -13,7 +13,7 @@ from lintlang.scanner import scan_directory, scan_file
 
 
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, isolated_git):
     root = tmp_path.resolve()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     doc = Path(__file__).resolve().parents[1] / "samples/fixtures/tracked-references/instructions.md"

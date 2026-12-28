@@ -9,10 +9,12 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 
 | Integration/workflow | Trigger | Prerequisite | Advisory or blocking | Setup and limits |
 | --- | --- | --- | --- | --- |
+| skills.sh | Compare instructions or audit a file on request | Node.js 22.20+, npm and a LintLang runner | Advisory by default | [Choose a LintLang skill](#choose-a-lintlang-skill) |
 | Skill authoring | Before running skill evals | A structural validator and an authored `SKILL.md` | Advisory instruction findings | [Skill authoring](#skill-authoring) |
 | npm skills | After updating an npm dependency and running `skills sync` | macOS or Linux, Node.js 22.20+, npm, and uv | Stale copies or links fail before scanning. Findings are advisory by default. | [Check a synced npm skill](../examples/npm-synced-skills/README.md) |
 | Rulesync | Before generating host skills or when shared skills change | Rulesync and a LintLang runner | Advisory by default; opt-in finding threshold | [Shared skill check](../examples/rulesync/README.md) |
 | TAKT with Rulesync | After the work phase of a named step | Rulesync, TAKT, an installed scanner, and project approval for the custom check | A required machine check can stop the workflow. | [TAKT machine check](../examples/rulesync-takt/README.md) |
+| abt doctor | Project diagnostics on Markdown agents | Separate plugin with abt-core 0.0.1 and LintLang 0.10.0 | Project-wide H4 and H5 information | [Compare before and after](../examples/abt-doctor/README.md) |
 | Dify Workflow and Chatflow | DSL export after prompt edits | Workflow or Chatflow YAML with an LLM system or completion prompt | Advisory by default, optional `--fail-on` gate | [Dify guide](../integrations/dify/README.md) |
 | Microsoft Agent Framework | Before loading an authored skill or after changing its description | .NET 10 SDK, Agent Framework 1.29.0, and uv | The probe fails when the advertised description differs from the expected text. | [.NET skill loading check](../examples/dotnet-skill-loading/README.md) |
 | GitHub Actions | Pull request or configured CI event | Actions enabled; committed input path | Advisory by default; opt-in finding threshold | [Advisory GitHub check](github.md#try-one-advisory-check) |
@@ -53,7 +55,7 @@ plugin, validate every host-specific setting, or establish provider compatibilit
 | Gemini CLI | Successful `write_file` or `replace` | Configured Gemini CLI and uv. Verified with Gemini CLI 0.72.0 and LintLang 0.9.0 | Advisory correction guidance after the edit | [Install and verify](gemini-cli-extension.md#install-and-verify) |
 | OpenCode | V2 direct `write` creating a file or direct `edit` changing one | Version-specific project plugin and scanner on PATH | The plugin adds non-blocking guidance. OpenCode applies the change. | [OpenCode guide](../integrations/opencode/README.md) |
 | DAMAR workspace | Named-file audit or conflict check on request | Compact workspace skill and LintLang 0.10.0 | Advisory by default | [Compare instructions](../integrations/damar/README.md) |
-| DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5, 0.3.0-rc.2 or 0.3.0-rc.3, plus LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
+| DeepSeek Harness | Named-file audit on request | DSH 0.2.2-rc.5, 0.3.0-rc.2, 0.3.0-rc.3 or 0.3.0-rc.4, plus LintLang 0.10.0 or `uvx` | Advisory structural verdict | [DeepSeek Harness bundle](../integrations/deepseek-harness/README.md) |
 | OpenClaw | Named-file scan on request | Active OpenClaw workspace and a scanner runner | Advisory verdict | [OpenClaw setup](#openclaw) |
 | Qwen Code | After a successful write or edit to an eligible instruction file | Trusted project extension, local Qwen Code 0.30.0 and LintLang 0.10.0 | Advisory in the current session | [Qwen Code extension](../integrations/qwen-code/README.md) |
 | QwenPaw | Named-file scan on request | QwenPaw Skill Pool, ClawHub skill 1.0.4, and LintLang 0.10.0 or `uvx` | Advisory structural verdict | [QwenPaw setup](#qwenpaw) |
@@ -69,13 +71,44 @@ download dependencies and host applications retain their own provider/network
 behavior. Diagnostics returned to a host are not a promise that source-derived
 text never leaves that host.
 
+## Choose a LintLang skill
+
+Two files can pass separately and still give opposite instructions. A single
+file can leave a tool without a description. Choose the check you need, run
+its command in your project, then start a fresh Codex session.
+
+**Compare instructions with `lintlang`**
+
+```sh
+DISABLE_TELEMETRY=1 npx skills@1.12.2 add hermes-labs-ai/lintlang --skill lintlang --agent codex
+```
+
+Ask “Use $lintlang to check AGENTS.md and CLAUDE.md for conflicts.”
+Look for `O1` and both line numbers when “Always run tests” clashes with
+“Never run tests.” The check can miss paraphrases.
+[Try the two example files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads).
+
+**Check a named file with `lintlang-audit`**
+
+```sh
+DISABLE_TELEMETRY=1 npx skills@1.12.2 add hermes-labs-ai/lintlang --skill lintlang-audit --agent codex
+```
+
+Ask “Use $lintlang-audit to check tools.yaml.” Replace `tools.yaml` with
+your filename. An empty tool description triggers `H1.1` and a `FAIL` verdict.
+[Try a sample and fix the description](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#replay-the-tool-description-sample).
+
+Both commands install project skills with the skills CLI's telemetry disabled.
+For the scans, use Python 3.10+ with LintLang 0.10.0 on your PATH or `uvx` to
+fetch it. Scans run locally. Your agent's own data settings still apply.
+
 ## Skill authoring
 
 Validate the skill folder first, then optionally scan its instructions. In a
 Python environment for authoring tools, install the versions used here:
 
 ```bash
-python -m pip install "skills-ref==0.1.1" "lintlang==0.9.0"
+python -m pip install "skills-ref==0.1.1" "lintlang==0.10.0"
 skill_dir=path/to/your-skill
 agentskills validate "$skill_dir" && lintlang scan "$skill_dir/SKILL.md"
 ```
@@ -119,6 +152,18 @@ thresholds, SARIF, permissions, and fork restrictions. The maintained complete
 workflow lives in [the canonical example](../examples/github-code-scanning.yml).
 For an existing backlog, review [baseline adoption](baselines.md) before enabling
 a stricter gate.
+
+## Integration source repositories
+
+The [main LintLang repository](https://github.com/hermes-labs-ai/lintlang)
+contains the CLI, the GitHub Action and the integrations in this checkout.
+The following CI integrations have separate release histories.
+
+| Source | What it provides |
+| --- | --- |
+| [Dagger modules](https://github.com/hermes-labs-ai/lintlang-dagger) | The beta root module and stable Python module expose `scan` and `gate` in a container. |
+| [Buildkite plugin](https://github.com/hermes-labs-ai/lintlang-buildkite-plugin) | A dedicated pipeline step installs the scanner and returns its exit status. |
+| [GitLab component](https://github.com/hermes-labs-ai/lintlang-gitlab-component) | The source and tests for the Code Quality component published from [lintlang-ci on GitLab](https://gitlab.com/rbosch1/lintlang-ci). See the [GitLab guide](gitlab.md) for scanner pins. |
 
 ## pre-commit
 
@@ -525,29 +570,29 @@ for the named-file workflow.
 
 ## OpenClaw
 
-Install the LintLang skill into the workspace of your running OpenClaw Gateway.
-Use the [LintLang 0.9.0 source release][openclaw-skill] and install its skill
-directory from your checkout.
+Install the [LintLang 0.10.0 skill][openclaw-skill] in a fresh OpenClaw
+workspace. Put LintLang 0.10.0 or `uvx` on the Gateway host's PATH. If a
+sandbox or separate node runs the scan, make the runner available there too.
+With `uvx`, the first fetch of LintLang 0.10.0 can require network access.
+Scans run locally without a model call.
 
 ```bash
-git clone --branch v0.9.0 --depth 1 https://github.com/hermes-labs-ai/lintlang.git lintlang-source
+git clone --branch v0.10.0 --depth 1 https://github.com/hermes-labs-ai/lintlang.git lintlang-source
 openclaw skills install ./lintlang-source/skills/lintlang --as lintlang
 openclaw skills info lintlang --json
 ```
 
-OpenClaw 2026.12.2 reported `source: openclaw-workspace` and `eligible: true`
-in a fresh workspace with LintLang 0.9.0 on the Gateway's PATH. The skill declares
-either an installed `lintlang` command or an available `uvx` as its binary
-requirement. With only
-`uvx` available, the skill requests LintLang 0.9.0 and the initial package
-fetch can require network access. The scan itself is local and makes no model
-calls.
+Look for `source: openclaw-workspace` and `eligible: true`. OpenClaw
+2026.12.21 reported both with LintLang 0.10.0 on PATH. This checks local
+discovery only. If the Gateway refresh fails, the skill can still appear
+here. Confirm the scan result in the session before relying on it.
 
 ### Verify one scan
 
 Start with a fresh test workspace with the skill installed. Save the
-[unclear catalog fixture][openclaw-unclear-fixture] there as `catalog.json`. Use an installed LintLang 0.9.0 runner on the host where OpenClaw
-executes commands. The tool must be permitted by that agent's
+[unclear catalog fixture][openclaw-unclear-fixture] there as `catalog.json`.
+Use an installed LintLang 0.10.0 runner on the host where OpenClaw executes
+commands. The tool must be permitted by that agent's
 [OpenClaw exec approvals][openclaw-exec-approvals]. For a restricted test, keep
 the existing policy and use only a runner approved for this fixture.
 
@@ -570,12 +615,14 @@ Check the exec result for `FAIL` with `H1.1`. For the clean control, save the
 zero. If execution is denied, check the selected agent, the runner path on the
 execution host, and the agent's approval for the exact command.
 
-OpenClaw 2026.12.2 with local Qwen 3.5 4B ran both commands when the prompt
+LintLang 0.10.0 produced both results when run directly in the workspace.
+An earlier session with OpenClaw 2026.12.2, LintLang 0.9.0 and local
+Qwen 3.5 4B ran both commands when the prompt
 supplied the exact command and a fixture-only runner was approved. A prompt that
 only named the skill and the fixture did not reach the scanner in this test.
 Use the exec result to confirm that a scan ran before relying on the reply.
 
-[openclaw-skill]: https://github.com/hermes-labs-ai/lintlang/blob/8c624b1cc71d99b57efc92148ac8d3e05209e45c/skills/lintlang/SKILL.md
+[openclaw-skill]: https://github.com/hermes-labs-ai/lintlang/blob/cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9/skills/lintlang/SKILL.md
 [openclaw-exec-approvals]: https://github.com/openclaw/openclaw/blob/v2026.12.2/docs/tools/exec-approvals.md
 [openclaw-unclear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/unclear.json
 [openclaw-clear-fixture]: https://raw.githubusercontent.com/hermes-labs-ai/lintlang/0cb8c6c06992cbd29926951d3ce43dd5a311b489/integrations/goose/samples/clear.json

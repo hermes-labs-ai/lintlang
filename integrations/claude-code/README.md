@@ -90,7 +90,9 @@ lintlang --version
 ```
 
 The hook prefers the installed executable and accepts version 0.10.0 or newer.
-It falls back to the installed Python module and runs from its own handler
+An explicitly installed release candidate above that floor also works with
+the source hook. An RC of the minimum version itself is too old.
+The hook falls back to the installed Python module and runs from its own handler
 directory, keeping the edited project's directory off the resolver's import
 path. On Python 3.11+, it also uses `-P` and `PYTHONSAFEPATH`. The skill prefers
 the same executable

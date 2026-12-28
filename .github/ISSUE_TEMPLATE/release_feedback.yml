@@ -1,0 +1,27 @@
+name: Release candidate feedback
+description: Share a successful check, an inconclusive result or friction trying a prerelease.
+title: "[RC] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Try the two-file check](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/rc1.md) or test your own integration.
+        For a reproducible regression, use the [bug form](https://github.com/hermes-labs-ai/lintlang/issues/new?template=bug_report.yml).
+        This report is public. Use fictional data and leave out logs, private paths, prompts, credentials and personal information.
+        [Report security concerns privately](https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: What did you try?
+      description: Include the candidate version, OS, Python version and installation method if known.
+      placeholder: "1.0.0rc1, macOS, Python 3.12, pip in a new environment"
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: What worked or got in the way?
+      description: Name the check or integration. Include the exit status, rule codes or setup step where you stopped. A stable comparison is optional.
+      placeholder: "Wrapped example. RC1 exited 1 with O1, then 0 after the edit. Both JSON reports parsed."
+    validations:
+      required: true

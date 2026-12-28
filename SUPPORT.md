@@ -3,6 +3,13 @@
 For a security concern, follow the [private reporting instructions](SECURITY.md).
 Keep private prompts, credentials, raw logs and personal data out of reports.
 
+## Testing the release candidate
+
+[Run a two-file check and compare it with the stable release](docs/rc1.md).
+[Share a test result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml)
+even if setup stopped early. For a regression, use the bug form below
+and include the last working version if you know it.
+
 ## My scan surprised me
 
 - **A file is missing or marked `SKIPPED`.** Check the paths in the report.

@@ -1,8 +1,23 @@
 """Shared test fixtures for lintlang tests."""
 
+import os
+import re
+from pathlib import Path
+
 import pytest
 
 from lintlang.patterns import AgentConfig, ToolDef
+
+
+@pytest.fixture
+def isolated_git(tmp_path, monkeypatch):
+    """Keep fixture writes and scanner reads away from the caller's Git state."""
+    for name in tuple(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
 
 
 @pytest.fixture
@@ -127,3 +142,9 @@ def bad_messages_config():
             {"role": "user", "content": "OK"},
         ],
     )
+
+@pytest.fixture(scope="session")
+def stable_version() -> str:
+    """Default integrations stay on the latest dated, non-prerelease version."""
+    changelog = (Path(__file__).parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    return re.findall(r"(?m)^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog)[0]

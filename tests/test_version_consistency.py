@@ -61,7 +61,7 @@ def test_dunder_version_matches_pyproject():
     )
 
 
-def test_version_surfaces_match_pyproject_and_release_state():
+def test_version_surfaces_match_pyproject_and_release_state(stable_version):
     """Metadata must name the package version without inventing a release date."""
     packaged = _pyproject_version()
     changelog = CHANGELOG.read_text(encoding="utf-8")
@@ -95,7 +95,7 @@ def test_version_surfaces_match_pyproject_and_release_state():
             f"CITATION.cff date {citation_date_match.group(1)!r} does not match "
             f"CHANGELOG release date {release_state!r}"
         )
-    assert f"`lintlang {packaged}`" in reference
+    assert f"`lintlang {stable_version}`" in reference
     assert "LINTLANG v0.2.0" not in reference
     assert "LINTLANG v0.2.1" not in reference
 
