@@ -527,25 +527,46 @@ _SKILL_TRIGGER = re.compile(
 
 # Restrict the object of "use" so "Never use external services when ..."
 # still counts as a situation in which to select the skill.
+_SKILL_NOUN = r"(?:skill|agent|rule|command)"
 _SKILL_EXCLUSION = re.compile(
     r"(?:do\s+not|don['’]t|never)\s+use\s+"
-    r"(?:(?:it|this(?:\s+(?:skill|agent|rule|command))?)\s+)?"
+    rf"(?:(?:it|this(?:\s+{_SKILL_NOUN})?)\s+)?"
     r"(?:when(?:ever)?|if|for|before|after|on|to)\b",
     re.IGNORECASE,
 )
 # A comma, conjunction or literal line break could start a selection cue.
 # YAML already joins folded lines. Keep Node.js and CI/CD together.
 _SKILL_CLAUSE_BREAK = re.compile(
-    r"""[.!?]['"’”]?\s+|[\r\n,:;()|。！？：；，（）—–]+|\s[^\w\s]+\s|\b(?:and|or|but)\b""",
+    r"""[.!?]['"’”]?\s+|[\r\n,:;()|。！？：；，（）—–]+|\s[^\w\s]+\s|\b(?:and|or|but|yet)\b""",
     re.IGNORECASE,
 )
 # Look for a second condition or an exception inside a single clause. A
 # second verb alone can belong to the exclusion ("requests to use ...").
+# In "asks when invoices are due", the question is part of the exclusion.
+_SKILL_NESTED_QUESTION = re.compile(r"\bask(?:s|ed|ing)?\s+(?:when|if)\b", re.IGNORECASE)
+# A contrast or explanation may introduce a separate selection clause.
+# Keep short modifiers like "while processing refunds" in the exclusion.
+# Longer phrases may have a new subject ("while billing statements ...").
+_SKILL_SECOND_CLAUSE = re.compile(
+    r"\b(?:though|although|whereas|however|because|since|then)\s+\w|"
+    rf"\bas\s+(?:it|(?:this|the)\s+{_SKILL_NOUN})\s+\w|"
+    r"\bwhile\s+(?!\w+ing(?:\s+\w+)?[.!?]*$)\w",
+    re.IGNORECASE,
+)
+# An unpunctuated second instruction can also supply a cue. Ignore an
+# infinitive embedded in the excluded request ("asks to use it for ...").
+_SKILL_SECOND_USE = re.compile(
+    r"\b(?:(?P<infinitive>to)\s+)?use\s+"
+    rf"(?:(?:it|this|(?:(?:the|this|that|your|our|an?)\s+)?{_SKILL_NOUN})\s+)?(?:for|on|to)\b",
+    re.IGNORECASE,
+)
 _SKILL_ALTERNATIVE = re.compile(
-    r"\b(?:when(?:ever)?|if|before|after|until|once|provided|"
+    r"\b(?:when(?:ever)?|if|before|after|until|once|provided|without|"
     r"instead|except|unless|otherwise|only|other\s+than|(?:apart|aside)\s+from|besides|save\s+for|"
-    # A qualified catch-all can define the allowed scope in many ways.
-    r"(?:any|every)(?:thing|where|one|body)\s+\w+)\b",
+    # A second negative can define permitted use ("anything that isn't an invoice").
+    r"absent|lacking|excluding|no|not|cannot|[a-z]+n['’]t|"
+    # "Anything beyond X" defines a scope. "Anything containing X" does not.
+    r"(?:any|every)(?:thing|where|one|body)\s+(?:save|(?:\w+\s+){0,3}(?:beyond|outside|unrelated)))\b",
     re.IGNORECASE,
 )
 
@@ -563,7 +584,12 @@ def _has_skill_trigger(description: str) -> bool:
         if not clause:
             continue
         exclusion = _SKILL_EXCLUSION.match(clause)
-        if not exclusion or _SKILL_ALTERNATIVE.search(clause, exclusion.end()):
+        if not exclusion:
+            return True
+        remainder = _SKILL_NESTED_QUESTION.sub(" ", clause[exclusion.end():])
+        if _SKILL_ALTERNATIVE.search(remainder) or _SKILL_SECOND_CLAUSE.search(remainder):
+            return True
+        if any(not match["infinitive"] for match in _SKILL_SECOND_USE.finditer(remainder)):
             return True
     return False
 
