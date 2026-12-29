@@ -5,7 +5,11 @@ By default, it selects conventionally named agent-instruction, prompt, tool,
 skill, and system files for LintLang's deterministic local scan. The scanner
 makes no LLM calls; loading the plugin and installing its package can use the network.
 
-For a local scan without Docker, [run the native beta with SARIF](#run-without-docker).
+The [MegaLinter catalog warning](https://megalinter.io/beta/plugins/lintlang/#megalinter-checks)
+applies to the Docker descriptor below. It lacks `native_install`, and native
+mode skips Docker installation commands. For a local scan without Docker,
+[run the native beta with SARIF](#run-without-docker) using the separate
+`native/` descriptor and a preinstalled scanner.
 
 On GitHub Actions, [try one advisory check on a pull request](../docs/github.md#try-one-advisory-check)
 to review findings for one tracked instruction file before enabling enforcement.
@@ -104,9 +108,12 @@ nonzero exit. With the SARIF reporter off, LintLang uses its terminal format.
 
 ## Run without Docker
 
-MegaLinter’s native mode is beta. Use this **LintLang-only trial** in a
-separate checkout you have reviewed and trust. Its pinned native descriptor
-and selection lists are for this trial. Keep your shared CI configuration intact.
+The tested beta setup used Python 3.13, MegaLinter
+`10.2.0.post0.dev20261205101557` and LintLang `0.10.0`. The native descriptor
+uses `runtime_provided`, so the scanner must already be on your path.
+Use this **LintLang-only trial** in a separate checkout you have reviewed
+and trust. These selection lists exclude other checks. Keep your shared CI
+configuration intact.
 
 ```yaml
 PLUGINS:
@@ -130,8 +137,7 @@ Use `--trust-repo-commands` only in a checkout whose config, commands, and plugi
 sources you trust. A fresh native setup requires this option to load
 repository-declared plugins. The option also enables commands and remote
 extensions declared by the repository.
-Native mode uses the installed scanner. Keep the original descriptor in Docker
-workflows that run an older MegaLinter.
+Keep using the Docker descriptor in Docker workflows.
 
 In `megalinter-reports/mega-linter-report.json`, find the `AI_LINTLANG` entry
 under `linters` and confirm its `files` list includes your intended files. Open
