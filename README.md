@@ -77,4 +77,4 @@ LintLang is supported by [Harper’s Open Source Maintainer Program](https://har
 
 [Report a false positive or contribute](https://github.com/hermes-labs-ai/lintlang/blob/main/CONTRIBUTING.md) · [Security policy](https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md) · [Apache 2.0](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 
-Built and maintained by [Hermes Labs](https://hermes-labs.ai/), a [GitHub Technology Partner](https://github.com/marketplace/actions/lintlang-agent-config-linter).
+Built and maintained by [Hermes Labs](https://hermes-labs.ai/), a [GitHub Technology Partner](https://hermes-labs.ai/about#infrastructure). [LintLang on GitHub Marketplace](https://github.com/marketplace/actions/lintlang-agent-config-linter)
