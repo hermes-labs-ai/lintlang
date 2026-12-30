@@ -18,7 +18,13 @@ lintlang scan fixtures/fixed/release-drafter/SKILL.md --patterns H1 --fail-on fa
 
 The first scan reports HIGH `H1.7` on `frontmatter.description` and exits 1.
 The repair retains the task and trigger in the description. The second scan
-exits 0. See [the recorded output](expected-output.txt).
+exits 0. The [recorded output](expected-output.txt) uses this source
+checkout's compact format. LintLang 0.10.0 prints a longer report with
+the same finding and exit codes.
+
+To reproduce the recorded format, install this checkout in a separate
+virtual environment. From this example's directory, run
+`python -m pip install ../../..`, then repeat the two scan commands above.
 
 ### Check every plugin PR
 
