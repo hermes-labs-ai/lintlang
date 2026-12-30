@@ -396,10 +396,11 @@ empty discovery result. A directory scan can skip a Python test file before
 reading it. Name the file directly to inspect it.
 
 In a source checkout, the default terminal report starts with verdict and
-severity counts. For multiple files it counts passing inputs and names skipped
-files with their reasons. It shows up to 12 findings in severity order, with
-up to five per code and severity. LOW findings are counted. Explicit cross-file
-checks can also show INFO findings. Use `--show-all` for the per-file report with
+severity counts. It lists up to two examples each of input errors, skipped
+files and coverage notes, then counts any others. It shows up to 12 findings
+in severity order, with up to five per code and severity. LOW findings are
+counted. Explicit cross-file checks can also show INFO findings.
+Use `--show-all` for the per-file report with
 every finding, evidence and HERM confidence details. JSON and SARIF also
 carry every finding.
 

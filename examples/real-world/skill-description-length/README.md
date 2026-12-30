@@ -22,9 +22,10 @@ exits 0. The [recorded output](expected-output.txt) uses this source
 checkout's compact format. LintLang 0.10.0 prints a longer report with
 the same finding and exit codes.
 
-To reproduce the recorded format, install this checkout in a separate
-virtual environment. From this example's directory, run
-`python -m pip install ../../..`, then repeat the two scan commands above.
+To reproduce the recorded format without replacing your installed version,
+use [uv](https://docs.astral.sh/uv/) from this example's directory. Repeat
+the two scan commands above, replacing the initial `lintlang` in each with
+`uvx --quiet --isolated --from ../../.. lintlang`.
 
 ### Check every plugin PR
 
