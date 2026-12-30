@@ -100,7 +100,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         ),
         epilog=(
             "Low confidence may reflect non-prompt reference material or an "
-            "undetected input boundary. Reports explain the detected drivers; "
+            "undetected input boundary. See --show-all for details. "
             "JSON includes herm.confidence_breakdown. Confidence bands use "
             "high >=90%, medium >=75%, and low <75% coverage.\n\n"
             "Auto-fix supports only a direct standalone 'Don't be verbose' "
@@ -192,7 +192,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
     scan_parser.add_argument(
         "--show-all",
         action="store_true",
-        help="Terminal output: list every finding (default: 5 per finding code, then a count)",
+        help="Terminal output: include every finding, per-file details, evidence and confidence",
     )
     scan_parser.add_argument(
         "--fix",
@@ -230,7 +230,10 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         "-f",
         choices=["terminal", "markdown", "json", "sarif", "gitlab", "review"],
         default="terminal",
-        help="Output format (default: terminal). Use review for Markdown counts including low-confidence PASS inputs, without paths or source text.",
+        help=(
+            "Output format (default: terminal). Terminal reports show totals and the most serious findings first. "
+            "Use review for Markdown counts including low-confidence PASS inputs, without paths or source text."
+        ),
     )
     scan_parser.add_argument(
         "--no-suggestions",

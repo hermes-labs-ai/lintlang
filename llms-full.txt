@@ -374,10 +374,11 @@ scanned. `--write-baseline` keeps its own stricter, pre-existing behavior:
 zero scanned files is always an error and writes nothing, `--allow-empty` or
 not.
 
-Every result states what it inspected: the terminal and Markdown reports print
-an `Inspected:` line ("12 tools (11 described, 12 with a schema)", "skill front
-matter, instruction text (418 lines)"), and JSON carries the same counts under
-`inspected`. A verdict covers that content and nothing else.
+Every result states what it inspected. Single-file terminal reports,
+`--show-all` and Markdown reports print an `Inspected:` line ("12 tools (11
+described, 12 with a schema)", "skill front matter, instruction text (418
+lines)"). JSON carries the same counts under `inspected`. A verdict covers
+that content and nothing else.
 
 A file in which nothing was inspected is `SKIPPED`, with the reason (for example
 "this is a JSON Schema document, not agent-facing content", or "no embedded prompt
@@ -392,10 +393,15 @@ LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 
 `--allow-uninspected` reports both as SKIPPED instead. It does not cover an
 empty discovery result. A directory scan can skip a Python test file before
-reading it. Name the file directly to inspect it. In a multi-file terminal scan,
-SKIPPED files are listed once at the end and clean files appear only in the
-summary table. Terminal output shows five findings per finding code and counts
-the rest; `--show-all`, JSON and SARIF carry every finding.
+reading it. Name the file directly to inspect it.
+
+In a source checkout, the default terminal report starts with verdict and
+severity counts. For multiple files it counts passing inputs and names skipped
+files with their reasons. It shows up to 12 findings in severity order, with
+up to five per code and severity. LOW findings are counted. Explicit cross-file
+checks can also show INFO findings. Use `--show-all` for the per-file report with
+every finding, evidence and HERM confidence details. JSON and SARIF also
+carry every finding.
 
 PASS applies only to the inspected content and selected checks. It does not mean
 that prose is true or that a model will behave correctly. Determinism describes findings and

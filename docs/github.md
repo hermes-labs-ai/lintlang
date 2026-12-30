@@ -1,5 +1,24 @@
 # GitHub CI and Code Scanning
 
+## Check a repository without choosing paths
+
+Save the [repository check](../examples/github-discovery-advisory.yml) as
+`.github/workflows/lintlang.yml`. On a pull request, open the
+LintLang run's **Summary** to see file counts by verdict. The workflow keeps
+paths and quoted findings out of the summary and discards scanner diagnostics.
+Run `pipx run --spec lintlang==0.10.0 lintlang scan --discover .` locally to
+see the evidence and any input errors.
+
+Findings are advisory. A `FAIL` count means an input needs attention.
+The step fails on scanner errors, including an `ERROR` alongside a readable
+file. Keep `shell: bash` so a broken pipeline fails the step.
+
+**No matching files** means discovery found nothing. It does not establish
+that your agent loads the intended files. A `SKIPPED` count means the scanner
+matched a file but inspected no content in it. If every match is skipped,
+the step fails. If you expect specific inputs,
+[select them explicitly](#review-several-instruction-files-on-pull-requests).
+
 ## Check one skill
 
 For a single prompt or `AGENTS.md`, try the [review summary preview](#read-the-action-summary).

@@ -513,7 +513,7 @@ def test_action_keeps_workspace_requirements_and_opposites_local(tmp_path, outpu
     independent = _run_action(output_format, tmp_path, env, cwd=REPO_ROOT)
     assert independent.returncode == status, independent.stdout + independent.stderr
     if output_format == "terminal":
-        detail = independent.stdout.partition("SUMMARY")[0].replace("\\", "/")
+        detail = independent.stdout.replace("\\", "/")
         assert detail.count("O4:") == 1 and "O1:" not in detail
         assert "letters/SOUL.md" in detail and "parcels/" not in detail
     else:
@@ -541,7 +541,8 @@ def test_action_workspace_roots_and_extra_names_are_literal(tmp_path, output_for
     completed = _run_action(output_format, tmp_path, env, shell=True)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     if output_format == "terminal":
-        assert completed.stdout.count("--review.md") >= 2
+        assert "2 of 2 inputs inspected" in completed.stdout
+        assert "2 PASS" in completed.stdout
     else:
         report = json.loads((tmp_path / "report.sarif").read_text(encoding="utf-8"))
         assert report["runs"][0]["invocations"][0]["executionSuccessful"]

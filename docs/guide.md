@@ -152,7 +152,14 @@ with the [skills-only CI check](https://github.com/hermes-labs-ai/lintlang/blob/
 
 </div>
 
-For a tool configuration, here are two of the ten findings from `lintlang scan samples/bad_tool_descriptions.yaml`. The terminal output is unedited apart from line wrapping.
+In a source checkout, the terminal report starts with counts and the most
+serious findings. It shows up to 12 findings and two examples per type of
+input error, skip or coverage notice. Use `--show-all` for the full per-file
+reports, baseline counts, confidence details and summary table. For scripts,
+use `--format json` because the terminal layout can change.
+
+Here are two of the ten findings from
+`lintlang scan samples/bad_tool_descriptions.yaml --show-all`.
 
 ```text
   ❌ FAIL — 1 CRITICAL, 1 HIGH, 5 MEDIUM, 3 LOW
