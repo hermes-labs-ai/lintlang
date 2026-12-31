@@ -76,7 +76,7 @@ python -m build
 - conservative `scan --fix` for `Don't be verbose` as the first body line after a file-leading `# Instructions`. Without a period, require a blank line or EOF next. Skip underlined Markdown headings. `--dry-run` previews and `--backup` saves the original bytes
 - preflight states: `ALLOW`, `NOTICE`, `HOLD`, `UNAVAILABLE`, or `ERROR`
 - preflight evidence uses exact code-point spans and stable `PF001`-`PF005` IDs
-- scan reports explain the HERM confidence coverage proxies separately from the structural verdict
+- terminal scans show counts and priority findings first. Use `--show-all` for per-file details and HERM confidence coverage proxies, which are separate from the structural verdict
 
 ## Success means
 

@@ -76,7 +76,7 @@ def test_separate_opt_ins_and_severity_filters(documents, capsys):
 
 def test_terminal_shows_one_rule_and_each_location_once_in_the_finding(documents, capsys):
     assert main(["scan", *documents, REPEATED]) == 0
-    detail = capsys.readouterr().out.partition("SUMMARY")[0]
+    detail = capsys.readouterr().out
     assert detail.count("O2:") == 1
     assert detail.count(RULE) == 1
     for name in documents:

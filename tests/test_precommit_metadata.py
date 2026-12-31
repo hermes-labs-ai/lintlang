@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -165,15 +166,22 @@ def test_hook_appends_selected_filenames_after_configured_arguments(tmp_path, ar
     ]
     executable, *command = shlex.split(hook["entry"])
     assert executable == "lintlang"
-    completed = subprocess.run(
-        [sys.executable, "-m", "lintlang", *command, *args, *filenames],
-        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False,
-        env={**os.environ, "NO_COLOR": "1", "PYTHONPATH": str(REPO_ROOT / "src")},
-    )
-    assert completed.returncode == status, completed.stderr
-    assert "FAIL" in completed.stdout
-    for name in paths:
-        assert (str(Path(name)) in completed.stdout) == (name in filenames or name in args), name
+
+    def scan(*options):
+        completed = subprocess.run(
+            [sys.executable, "-m", "lintlang", *command, *args, *filenames, *options],
+            cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False,
+            env={**os.environ, "NO_COLOR": "1", "PYTHONPATH": str(REPO_ROOT / "src")},
+        )
+        assert completed.returncode == status, completed.stderr
+        return completed.stdout
+
+    output = scan()
+    expected = set(filenames) | (paths.keys() & set(args))
+    count = len(expected)
+    assert "FAIL" in output and f"{count} of {count} inputs inspected" in output
+    reports = json.loads(scan("--format", "json"))
+    assert {Path(item["file"]).as_posix() for item in reports} == expected
 
 
 def test_reference_docs_show_exercised_install_and_hook_paths(stable_version):
