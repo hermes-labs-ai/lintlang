@@ -31,13 +31,14 @@ make a test service fail on every call and count the attempts.
 
 ## Configure
 
+The example pins a reviewed descriptor that installs LintLang 0.10.0.
 Use a multi-linter Docker image. Standalone single-linter images skip plugins.
 With MegaLinter’s default selection, add only the descriptor to `PLUGINS` in
 `.mega-linter.yml`. Append it to any existing list, including inherited entries.
 
 ```yaml
 PLUGINS:
-  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
+  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/1cd8e594252bbce3ca0197acdd7ad69815928102/mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
 ```
 
 **Keep the default checks.** Starting an `ENABLE_LINTERS` list with only
@@ -61,12 +62,15 @@ PLUGINS:
   - file://mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
 ```
 
-The `main` descriptor URL is mutable even though the descriptor pins its scanner
-package. Review descriptor changes separately from package upgrades; those are
-different parts of the installation chain.
+Avoid following `main` for this URL. Between a release merge and the
+PyPI upload, a build that follows `main` can request a package that is
+still unavailable. To upgrade, check the [published files](https://pypi.org/project/lintlang/#files),
+review the descriptor at the matching release commit and replace the
+commit ID in the URL. Check the same pin before using a local descriptor.
 
-MegaLinter's loader runs the descriptor's installation step at run time
-(`pip install --no-cache-dir lintlang==1.0.0`) inside the existing image, then invokes:
+For the 1.0.0 release, wait for both files on PyPI before using its Docker
+or native descriptor. The 1.0.0 Docker descriptor runs
+`pip install --no-cache-dir lintlang==1.0.0` inside the existing image, then invokes:
 
 ```console
 lintlang scan --fail-on fail <selected files>

@@ -200,7 +200,7 @@ The command only writes the note locally. It preserves your existing
 ## Check a PASS across languages
 
 Does the agent have a way to stop if every attempt fails? Compare these
-synthetic instructions with the published 0.10.0 scanner. Run the block
+synthetic instructions with the 1.0.0 scanner. Run the block
 in a UTF-8 shell with [uv](https://docs.astral.sh/uv/). It sends each
 example to the local scanner as text. It never runs the instructions.
 
@@ -225,7 +225,7 @@ done
 
 The second example needs a stopping condition even though it passes.
 The third adds one. Both French examples score the same because the
-[coverage checks](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/src/lintlang/herm.py) look for cues such as
+[coverage checks](https://github.com/hermes-labs-ai/lintlang/blob/v1.0.0/src/lintlang/herm.py) look for cues such as
 `you are` and `user message`. H2 uses separate patterns. A coverage
 percentage cannot tell you how likely a finding is to be correct.
 These four cases do not measure accuracy across languages.
@@ -565,9 +565,15 @@ uvx --from lintlang==1.0.0 \
   --fail-on fail
 ```
 
-To apply the same gate in GitHub Actions and save a SARIF report, use this pinned
-step. In a generated workflow, replace the whole LintLang step with it. List only
-paths that exist in your repository.
+This GitHub Actions step uses the same severity threshold and saves a
+SARIF report. The pinned Action runs 0.10.0, so its findings can differ
+from the 1.0.0 CLI. For example, 1.0.0 recognizes the limit in “Retry
+until the request succeeds. Stop after 2 attempts and report the error.”
+The pinned scanner flags H2. To reproduce CI locally, use the Action's
+scanner version with the same inputs and flags.
+
+In a generated workflow, replace the whole LintLang step with the following
+step. List only paths that exist in your repository.
 
 ```yaml
 - name: Scan agent instructions
