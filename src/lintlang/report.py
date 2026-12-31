@@ -11,6 +11,7 @@ based on structural findings severity.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from . import __version__
 from .herm import confidence_breakdown
@@ -152,6 +153,101 @@ def _confidence_lines(result: ScanResult, *, markdown: bool = False) -> list[str
 
 
 MAX_SHOWN_PER_CODE = 5
+MAX_TERMINAL_FINDINGS = 12
+MAX_NOTICES_PER_KIND = 2
+
+
+def _single_line(text: str) -> str:
+    """Keep file names and source-derived text on one terminal line."""
+    return text if text.isprintable() else repr(text)
+
+
+def _compact_findings(
+    findings: list[tuple[ScanResult, Finding]], show_suggestions: bool,
+) -> list[str]:
+    """Rank findings across files, preserving scan order within each severity."""
+    lines = []
+    shown: Counter[tuple[str, Severity]] = Counter()
+    hidden: Counter[tuple[str, Severity]] = Counter()
+    displayed = 0
+    for result, finding in sorted(findings, key=lambda pair: -pair[1].severity.score):
+        severity = finding.severity
+        key = finding.code, severity
+        # An explicitly requested cross-file check can produce only INFO.
+        if severity == Severity.LOW or (severity == Severity.INFO and not finding.related_locations):
+            continue
+        if displayed >= MAX_TERMINAL_FINDINGS or shown[key] >= MAX_SHOWN_PER_CODE:
+            hidden[key] += 1
+            continue
+        shown[key] += 1
+        displayed += 1
+        if finding.ci_locations:
+            where = _single_line(finding.location)
+        else:
+            where = _single_line(result.file)
+            if finding.source_region is not None:
+                where += f":{finding.source_region.start_line}"
+            where += f"  {_single_line(finding.location)}"
+        label = f"{COLORS[severity]}{_severity_icon(severity)} [{severity.name}]{RESET}"
+        code = finding.sub_id or f"{finding.pattern_id}:"
+        lines.append(f"  {label} {code} {where}  {_single_line(finding.description)}")
+        if show_suggestions and finding.suggestion:
+            lines.append(f"    {DIM}→ {_single_line(finding.suggestion)}{RESET}")
+    if hidden:
+        more = ", ".join(f"+ {n} more {code} [{level.name}]" for (code, level), n in hidden.items())
+        lines.append(f"  {more}")
+    return lines
+
+
+def format_compact_terminal(
+    results: dict[str, ScanResult], *, elapsed: float, show_suggestions: bool, baseline_count: int | None,
+) -> str:
+    """Show verdicts and the next findings to inspect before any coverage notes."""
+    verdicts = Counter(compute_verdict(result) for result in results.values())
+    findings = [(result, finding) for result in results.values() for finding in result.structural_findings]
+    totals = _severity_summary([finding for _, finding in findings])
+    lines = []
+    if len(results) == 1:
+        result = next(iter(results.values()))
+        verdict = compute_verdict(result)
+        icon, color = _verdict_display(verdict)
+        if verdict == "SKIPPED":
+            totals = "nothing inspected (this is not a PASS)"
+        elif verdict == "ERROR":
+            totals = "input error"
+        lines.append(f"  {icon} {BOLD}{color}{verdict}{RESET} — {totals}")
+        lines.append(f"  {_single_line(result.file)}")
+        if result.input_error is None and result.skipped is None:
+            lines.append(f"  Inspected: {describe_inspected(result.inspected)}")
+    else:
+        inspected = len(results) - verdicts["ERROR"] - verdicts["SKIPPED"]
+        summary = ", ".join(
+            f"{verdicts[key]} {key}" for key in ("ERROR", "SKIPPED", "FAIL", "REVIEW", "PASS") if verdicts[key]
+        )
+        lines.append(f"  {BOLD}SUMMARY{RESET} — {inspected} of {len(results)} inputs inspected in {elapsed:.2f}s")
+        lines.append(f"  {summary} — {totals}")
+    if baseline_count is not None:
+        lines.append(f"  Baseline: {baseline_count} recorded finding(s) acknowledged; verdict covers remaining findings.")
+    lines.extend(_compact_findings(findings, show_suggestions))
+    counts: Counter[str] = Counter()
+
+    def notice(kind: str, path: str, detail: str) -> None:
+        counts[kind] += 1
+        if counts[kind] <= MAX_NOTICES_PER_KIND:
+            lines.append(f"  {kind}: {_single_line(path)} — {_single_line(detail)}")
+
+    for result in results.values():
+        if result.input_error:
+            notice("Input error", result.file, result.input_error)
+        elif result.skipped:
+            notice("SKIPPED", result.file, result.skipped)
+        for note in result.notes:
+            notice("Not inspected", result.file, note)
+    for kind, count in counts.items():
+        if count > MAX_NOTICES_PER_KIND:
+            lines.append(f"  {kind}: {count - MAX_NOTICES_PER_KIND} more (see --show-all)")
+    lines.append("  Use --show-all for all findings, evidence and confidence details.")
+    return "\n".join(lines)
 
 
 def format_terminal(

@@ -19,4 +19,4 @@ The two skill files were written for this repository. They are a minimal reprodu
 
 - It checks that a description exists and how it is phrased. It does not tell you whether a host will load the skill at the right time.
 - The fixed description passes because it is present and states a purpose and a trigger. A vague but non-empty description could pass too.
-- `PASS` here still carries `Confidence: LOW (65% coverage proxy)`, a heuristic about how much prompt-like structure the file has.
+- With `--show-all`, `PASS` here still carries `Confidence: LOW (65% coverage proxy)`, a heuristic about how much prompt-like structure the file has.

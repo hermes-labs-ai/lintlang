@@ -291,7 +291,10 @@ class TestCLI:
         assert "Verdict:" in captured.out
 
     def test_terminal_explains_confidence_coverage_drivers(self, capsys):
-        main(["scan", str(SAMPLES_DIR / "reference_document.txt")])
+        args = ["scan", str(SAMPLES_DIR / "reference_document.txt")]
+        assert main(args) == 0
+        assert "Confidence:" not in capsys.readouterr().out
+        assert main([*args, "--show-all"]) == 0
         output = capsys.readouterr().out
         assert "Confidence: LOW (65% coverage proxy; low <75%)" in output
         assert "Primary driver: Prompt-like framing was not detected" in output
@@ -433,7 +436,8 @@ class TestCLI:
         assert exit_code == 0
         output = capsys.readouterr().out
         summary = output[output.find("SUMMARY") :]
-        assert "clean_config.yaml" in summary
+        assert "1 PASS" in summary
+        assert "clean_config.yaml" not in summary
         assert "bad_tool_descriptions.yaml" in summary
         assert "\033[" not in output
 
@@ -557,7 +561,7 @@ class TestCLI:
         skipped.write_text("settings: {}")
         missing = tmp_path / "missing.yaml"
 
-        exit_code = main(["scan", str(valid), str(review), str(fail), str(skipped), str(missing)])
+        exit_code = main(["scan", str(valid), str(review), str(fail), str(skipped), str(missing), "--show-all"])
 
         assert exit_code == 1
         captured = capsys.readouterr()

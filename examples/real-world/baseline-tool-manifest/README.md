@@ -23,7 +23,7 @@ License text and notice: [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). Th
 
 ## What this does not tell you
 
-- The final `PASS — 0 findings` does not show how many findings the baseline suppressed. The count appears only when the baseline is written (`18 finding(s)`).
+- The final `PASS — 0 findings` covers the remaining findings. The baseline line counts all 19 acknowledged findings.
 - Paths are part of the identity. Run the create and apply steps from the same directory with the same path, or the findings will not match and the gate will trip again.
 - This example does not show a new finding arriving. A baseline covers exact fingerprints and counts, so a changed or added finding is not covered; that behavior is tested in the repository's baseline tests, not demonstrated here.
 - Undescribed parameters are a schema-quality signal. They do not show the tools misbehave.

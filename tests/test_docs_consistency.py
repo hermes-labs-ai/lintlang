@@ -178,7 +178,13 @@ def test_guide_demo_output_matches_the_scanner(capsys, tmp_path):
         instruction.write_text(content + "\n", encoding="utf-8")
         files.append(str(instruction))
 
-    assert main(["scan", "--orchestration", *files]) == 0
+    args = ["scan", "--orchestration", *files]
+    assert main(args) == 0
+    short = capsys.readouterr().out
+    assert "1 CRITICAL, 1 MEDIUM" in short
+    assert short.index("[CRITICAL]") < short.index("[MEDIUM]")
+    assert "AGENTS.md:6" in short and "CLAUDE.md:5" in short
+    assert main([*args, "--show-all"]) == 0
     output = capsys.readouterr().out
     excerpt = guide.split("Look for these lines in the report:\n\n```text\n", 1)[1].split("\n```", 1)[0]
     for line in excerpt.splitlines():

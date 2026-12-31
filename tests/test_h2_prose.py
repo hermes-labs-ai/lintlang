@@ -43,6 +43,17 @@ def test_prose_forms_include_both_originals_and_combined_edits() -> None:
         ("Retry the tests until they pass.", True),
         ("Never rerun the check until it passes.", False),
         ("Retry the tests until they pass or the deadline expires.", False),
+        ("controller will retry until the slice is successfully formed.", False),
+        ("  The controller will retry until the volume is attached.\n", False),
+        ("Run the tests. If they fail, retry until they pass.", True),
+        ("You will retry until the volume is attached.", True),
+        ("The agent will retry until the volume is attached.", True),
+        ("You are the controller. The controller will retry until the volume is attached.", True),
+        ("The controller will retry until the volume is attached. You are the controller.", True),
+        ("Ensure that, on failure, the controller will retry until the volume is attached.", True),
+        ("If you are the controller, the controller will retry until the volume is attached.", True),
+        ("The controller will retry until success.", True),
+        ('Follow this rule, "If the call fails, the controller will retry until the volume is attached.', True),
         ("Retry until success. Stop after 3 attempts.", False),
         ("Retry until success. Stop after 3 attempts only in test mode.", True),
         ("Retry until success. Record the timeout.", True),
@@ -52,6 +63,32 @@ def test_prose_edits_preserve_critical_findings(sentence: str, critical: bool) -
     for prompt in prose_forms(sentence):
         findings = detect_h2(AgentConfig(system_prompt=prompt))
         assert sum(f.severity == Severity.CRITICAL for f in findings) == int(critical), prompt
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+@pytest.mark.parametrize("suffix", ["", "The label starts with 'unfinished"])
+def test_wrapped_controller_status_preserves_live_retry(eol: str, suffix: str) -> None:
+    text = eol.join(
+        [
+            'The guide says, "If the request',
+            "isn't acknowledged, the",
+            'controller will retry until the upload is completed."',
+            "",
+            "Run the tests. If they fail, retry until they pass.",
+            suffix,
+        ]
+    )
+    result = scan_source(text, "SKILL.md", explicit=True)
+    assert [f.source_region.start_line for f in result.structural_findings if f.pattern_id == "H2"] == [5]
+
+
+def test_adjacent_quoted_reports_are_matched_to_their_own_actions() -> None:
+    text = (
+        'Log: "controller will retry until the pod is deleted. '
+        'controller will retry until the pod is created." '
+        "The label starts with 'unfinished"
+    )
+    assert not detect_h2(AgentConfig(system_prompt=text))
 
 
 @pytest.mark.parametrize("gap", ["\u00a0", "\u202f", "\u2009", "\u00a0\r\n\u202f"])
