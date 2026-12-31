@@ -235,7 +235,9 @@ hooks:
 Findings are advisory by default: **a FAIL verdict does not block the
 commit.** Without `--fail-on`, the scan prints the verdict and its findings
 and exits 0 whatever it found, so pre-commit records the hook as passed and
-the commit proceeds. Only an input error — a missing, unreadable, or
+the commit proceeds. A commit that changes only a `.mcp.json` fails, because the
+file lists servers and holds no text to inspect. Add `args: [--allow-uninspected]` to
+let it through. Otherwise only an input error — a missing, unreadable, or
 unparseable file — is nonzero without that flag. A hook that prints `FAIL`
 and lets the commit through is configured, not broken.
 

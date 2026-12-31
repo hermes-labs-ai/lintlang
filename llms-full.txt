@@ -398,10 +398,30 @@ set, so it is advisory by default too; set `fail-on: fail` or `fail-on: review`
 to enforce.
 
 Input errors on requested inputs remain exit 1 regardless of severity filtering,
-a baseline, or the presence of another valid input. A file swept in by a
-directory scan or `--discover` that cannot be parsed is reported as an `ERROR`
-result on that file and does not by itself change the exit status: the rest of
-the scan stands and produces its verdicts. It still exits 1 when a `--fail-on`
+a baseline, or the presence of another valid input. A file met by a directory
+scan that cannot be parsed is `SKIPPED` only in these cases:
+
+- its name is `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`,
+  `packages.lock.json` or `conda-lock.yml`;
+- it is a `.yaml` or `.yml` file with more than one document, and each document is valid
+  YAML with both `apiVersion` and `kind`;
+- below the scanned folder, its path has a folder named `tests`, `test`, `__tests__` or
+  `spec`, and in that one a folder named `fixtures` or `testdata`.
+
+A file that a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` imports with `@path` is never
+skipped this way. These are the ones in a scanned folder or above it in the checkout. Nor is a YAML or
+JSON file in these cases whose text has an `apiVersion` of `kagent.dev` or a subdomain and a `kind` that ends in `Agent` or
+`AgentTemplate`, or a YAML file with a document that holds a prompt or tools that LintLang reads. The skip fails no gate and blocks no
+baseline. Its reason names the case and
+the parse error. Terminal output lists these apart from other skips, SARIF has an
+`LL_SKIPPED_UNPARSEABLE` notification for each, and the other formats list them on
+stderr. Name the file to require it. Files that agent hosts load, and files that parse but
+have a value LintLang rejects, are never skipped this way.
+
+Any other file met by a directory scan or `--discover` that cannot be
+parsed is reported as an `ERROR` result on that file and does not by itself
+change the exit status: the rest of the scan stands and produces its verdicts.
+It still exits 1 when a `--fail-on`
 threshold is set (a gate cannot certify a file it could not read), when
 `--write-baseline` is requested (a baseline never silently omits an unread
 file), or when no file in the scan could be inspected at all. Baseline
@@ -439,6 +459,25 @@ LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 - a scan in which every matched file was SKIPPED;
 - a named file that holds tool-like objects (a `name` with a `description`) none
   of which could be inspected as tools. The error names them by path.
+
+A file named `.mcp.json` or `mcp.json` with a root `mcpServers` object, or `servers`
+in `mcp.json`, is an MCP server configuration. In `.mcp.json` LintLang names the first
+server that does not pass the checks that Claude Code
+2.1.358 makes: `type` is absent, `stdio`, `http`, `streamable-http`, `sse` or `ws`;
+a stdio server has a nonempty `command` and a remote one a nonempty `url`; `args`
+is a list of strings; `env` and `headers` map names to strings; and `timeout` is a
+number. A `url` without a `type` does not pass there. It also names comments,
+trailing commas, `NaN` and `Infinity`, because Claude Code reads only strict JSON.
+Such a problem is part of the skip reason or, when the file holds other content, of
+`not_inspected`. It never fails a scan. LintLang does not check reserved names,
+variables or whether a server starts. In `mcp.json` each server needs a nonempty
+`command`, `url`, `httpUrl` or `serverUrl`. An empty server list is valid: the host
+loads the file and starts no server, and the skip reason says so. The file lists servers rather
+than tool text, so scanning it alone, as pre-commit does for a commit that
+changes only `.mcp.json`, inspects nothing and exits 1 without `--allow-uninspected`. A
+Codex plugin's `.mcp.json`, next to `.codex-plugin/plugin.json` and without
+`.claude-plugin/plugin.json`, follows the looser rule for `mcp.json`.
+Tool definitions inside the file are inspected as before.
 
 `--allow-uninspected` reports both as SKIPPED instead. It does not cover an
 empty discovery result. A directory scan can skip a Python test file before
@@ -496,7 +535,8 @@ Tools are recognized by shape, not by file name or an allowlist of keys:
 
 A document that is itself one STRONG tool object (a per-tool snapshot file) is
 read as one tool. JSON with `//` or `/* */` comments and trailing commas is
-accepted, and YAML application tags (`!Ref`, `!!python/name:`) are read as plain
+accepted. In `.mcp.json` the report adds that Claude Code reads only strict JSON.
+YAML application tags (`!Ref`, `!!python/name:`) are read as plain
 data; nothing is constructed or executed.
 
 Prompts under nested keys are read too: a string of at least 40 characters under
@@ -584,7 +624,8 @@ string literals of at least 50 characters with a supported prompt signal.
 F-string literal portions are retained with `{...}` placeholders for expressions;
 runtime interpolation and data flow are not evaluated. Prompt candidates are
 deduplicated by their full extracted text. Shared prefixes do not hide
-distinct endings. Python syntax errors produce ERROR.
+distinct endings. Python syntax errors produce ERROR for a named file and
+SKIPPED for one met by a directory scan.
 
 Only H2, H4, H5, and H6 run on extracted prompts. Literal Python tool
 definitions provide a separate declared surface on which H1 and H3 run; H7
@@ -830,8 +871,8 @@ for path, scanned in results.items():
 
 `scan_file(path, patterns=None)` returns a `ScanResult` with `file`, `score`,
 `herm`, `structural_findings`, `input_error`, `inspected`, `notes`, and
-`skipped`. Load/parse failures use the `input_error` channel. With the default
-`extensions`, `scan_directory` also reads agent files with other
+`skipped`. Load/parse failures use the `input_error` channel. `scan_directory`
+returns `skipped` for a file that cannot be parsed in the cases listed above. With the default `extensions` it also reads agent files with other
 names, such as `.cursorrules`. Your own `extensions` decide alone. Inputs with no
 recognized agent-facing content return `SKIPPED`, never `PASS`.
 `scan_directory(directory, patterns=None,

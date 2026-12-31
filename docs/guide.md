@@ -226,12 +226,13 @@ LintLang catches problems like:
 - **Embedded agent logic** — supported Python prompts, literal tool definitions, and selected pipeline thresholds.
 
 Each result says what LintLang inspected. For a `SKIPPED` file, read the reason in the report.
-For example, a directory scan skips Python test files. It also leaves out project documentation such as a README and
-prints how many files that was. Name one directly to inspect it.
+For example, a directory scan skips Python test files. It skips a file that it cannot parse only
+when that file is a lockfile, YAML with several Kubernetes-style manifests and no agent content, or a fixture in a test folder. It also leaves out project documentation such as a README and
+prints how many files that was. Name one directly to inspect it or to require that it parses.
 Use `--show-all` to list those files and every build, dependency or cache folder it did not open.
 LintLang does not read agent files written in TOML, plugins in other folders, or files that a
 setting points to.
-If all matched files are skipped, the scan returns `ERROR` by default.
+If all matched files are skipped, the scan returns `ERROR` by default, also for a lone `.mcp.json` that only lists servers.
 Use `--allow-uninspected` only when you can accept `SKIPPED` for every match.
 
 Tool comparisons stay within one parsed input. A directory scan compares tools in each file separately.
@@ -433,6 +434,15 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
   that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
 
 An input error also stops `--write-baseline`.
+
+A check that failed on 1.0.0 can also pass now. If you count on one of these
+failures, name the file in the command or review the report:
+
+- **A directory scan cannot parse a file of one of three kinds.** This applies to a
+  lockfile, to YAML in which each of several documents has `apiVersion` and `kind`, and to a
+  file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
+  it to keep requiring it. Any other broken file still fails, and so does YAML with a kagent agent, a
+  prompt or tools, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
 
 Run the new version without `--fail-on` first and compare the reports. Then fix
 the findings, exclude a file on purpose with `--exclude`, or record a

@@ -194,3 +194,12 @@ def test_the_index_and_discovery_select_the_same_listed_files(repo, capsys):
     discovered = {row["file"] for row in json.loads(capsys.readouterr().out)}
     assert {Path(name).as_posix() for name in discovered} == set(names)
     assert {row["file"] for row in _scan(capsys)} == discovered
+
+
+def test_a_staged_codex_plugin_keeps_its_own_server_rules(repo, capsys):
+    _write("AGENTS.md", RULE)
+    _write("plugin/.mcp.json", '{"mcpServers": {"a": {"url": "https://example.invalid"}}}')
+    _write("plugin/.codex-plugin/plugin.json", '{"name": "a"}')
+    _git("add", "--force", ".")
+    rows = {Path(row["file"]).as_posix(): row for row in _scan(capsys, "--fail-on", "fail")}
+    assert set(rows) == {"AGENTS.md", "plugin/.mcp.json"}

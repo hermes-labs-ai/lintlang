@@ -155,6 +155,12 @@ class AgentConfig:
         # This rule's body always loads. Its description is outside selection.
         self.rule_always_applies = False
         self.prompt_segments: list[tuple[int, int, str]] = []
+        # A well-formed list of MCP servers. Their tools live elsewhere.
+        self.mcp_server_config = False
+        self.mcp_servers_empty = False
+        self.mcp_servers_declared = False
+        # Why Claude Code would not start a server listed in .mcp.json.
+        self.mcp_server_problem = ""
         self.message_paths: list[str] = []
         self.message_collection_path: str = ""
         self.schema_paths: list[str] = []

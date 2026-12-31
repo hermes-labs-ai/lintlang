@@ -90,7 +90,8 @@ def scan_failure(
     elif args.format == "sarif":
         from .sarif import format_sarif_error
 
-        print(format_sarif_error(message), end="")
+        # The reasons for a skip can hold source text and absolute paths.
+        print(format_sarif_error("Nothing was inspected. See the scan log." if skipped else message), end="")
     elif args.format == "json":
         result = input_error_result(requested, message)
         # Editor hooks distinguish empty files from absent ones even on ERROR.

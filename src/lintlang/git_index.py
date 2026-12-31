@@ -59,6 +59,8 @@ def _entries(additional: list[str], tracked: set[str]) -> Iterator[tuple[Path, b
             name == b".lintlangignore" or is_recognized_instruction_path(path)
             or is_configuration(path) or is_unsupported(path) or is_older_global_rules(path)
             or path.name in additional
+            # These tell which host reads the .mcp.json beside them.
+            or name.endswith((b".codex-plugin/plugin.json", b".claude-plugin/plugin.json"))
             or (name.endswith(b".md") and b"/.claude/agents/" in b"/" + name)
         ):
             continue

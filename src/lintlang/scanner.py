@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 
+import yaml
+
 from ._agent_paths import is_authored_folder, is_listed, is_unsupported
+from ._imports import ROOT_FILES, imported_files
 from .herm import HermResult, score_text
 from .parsers import is_claude_agent_path, is_claude_rule_path, is_copilot_agent_path, parse_source, read_file_text
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, _reference_batch, is_localization_reference
@@ -251,6 +256,14 @@ class ScanResult:
     skipped: str | None = None
     """Why nothing was inspected, when nothing was (never a PASS)."""
 
+    def __post_init__(self) -> None:
+        # Internal provenance, kept outside the public dataclass fields.
+        # Decoding or parsing failed, as opposed to reading or checking.
+        self.unparseable = False
+        # A problem with a server that a host starts from this file. It is
+        # listed in ``notes`` but does not mean that content was missed.
+        self.server_note = ""
+
 
 def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}" + ("" if count == 1 else "s")
@@ -329,6 +342,12 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     if not inspected:
         if config.not_agent_content:
             skipped = f"this is {config.not_agent_content}, not agent-facing content"
+        elif config.mcp_servers_empty:
+            skipped = "this is a valid MCP server configuration, and its server list is empty"
+        elif config.mcp_server_config:
+            skipped = "this is a valid MCP server configuration, and it contains no tool descriptions"
+        elif config.mcp_server_problem:
+            skipped = _server_note(config.mcp_server_problem)
         elif config.kind == "dify":
             skipped = "no nonempty system or completion prompt was found in a Dify LLM node"
         elif config.kind in ("instructions", "prompt"):
@@ -338,6 +357,10 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     return inspected, notes, skipped
 
 
+def _server_note(problem: str) -> str:
+    return f"Claude Code cannot use this MCP server configuration as written: {problem}"
+
+
 NOTHING_INSPECTED_HINT = (
     "LintLang reads a tool when it has a string 'name' plus a parameter schema (inputSchema, "
     "input_schema, parameters), or sits under a 'tools' / 'functions' key. Pass "
@@ -345,11 +368,13 @@ NOTHING_INSPECTED_HINT = (
 )
 
 
-def input_error_result(path: str | Path, message: str) -> ScanResult:
+def input_error_result(path: str | Path, message: str, *, unparseable: bool = False) -> ScanResult:
     """Build a result for an input that could not be loaded or parsed."""
     source = str(path)
     herm = score_text("", source_path=source)
-    return ScanResult(file=source, score=herm.score, herm=herm, input_error=message)
+    result = ScanResult(file=source, score=herm.score, herm=herm, input_error=message)
+    result.unparseable = unparseable
+    return result
 
 
 def _build_scoring_text(config: AgentConfig) -> str:
@@ -602,7 +627,7 @@ def scan_config(
     _locate_config_findings(config, structural)
 
     inspected, notes, skipped = _coverage(config)
-    return ScanResult(
+    result = ScanResult(
         file=config.source_file,
         score=herm.score,
         herm=herm,
@@ -611,6 +636,12 @@ def scan_config(
         notes=notes,
         skipped=skipped,
     )
+    if config.mcp_server_problem and config.mcp_servers_declared:
+        # Other content in the file, or other files, must not hide this. The
+        # file was read, so it is a note and never fails a scan.
+        result.server_note = _server_note(config.mcp_server_problem)
+        result.notes.append(result.server_note)
+    return result
 
 
 def _locate_config_findings(config: AgentConfig, findings: list[Finding]) -> None:
@@ -658,9 +689,10 @@ def _enforce_explicit(result: ScanResult, explicit: bool) -> ScanResult:
     that does hold tool-like objects, none of which could be inspected, is the
     dangerous case — the author believes it is covered — so it is an input error.
     """
-    if explicit and result.skipped and result.notes and result.input_error is None:
+    unread = [note for note in result.notes if note != result.server_note]
+    if explicit and result.skipped and unread and result.input_error is None:
         result.input_error = (
-            f"Tool-like content was found but none of it could be inspected: {'; '.join(result.notes)}. "
+            f"Tool-like content was found but none of it could be inspected: {'; '.join(unread)}. "
             f"{NOTHING_INSPECTED_HINT}"
         )
     return result
@@ -685,10 +717,12 @@ def scan_file(
     if not path.is_file():
         return input_error_result(path, f"File scan requires a file: {path}")
 
+    parsed = False
     try:
         if is_unsupported(os.path.abspath(path)):
             return _enforce_explicit(_skipped_result(path, "LintLang does not read TOML agent files"), explicit)
         if path.suffix.lower() == ".py":
+            parsed = True  # Extraction reports its own syntax errors.
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
         if selection_path is None and path.name.endswith(".md"):
             layout = Path(os.path.abspath(path))
@@ -696,12 +730,16 @@ def scan_file(
                 selection_path = layout
         text = read_file_text(path)
         config = parse_source(text, path, selection_path=selection_path)
+        parsed = True
         result = scan_config(config, patterns=patterns)
         return _enforce_explicit(result, explicit)
     except UnicodeDecodeError as error:
-        return input_error_result(path, str(error))
+        return input_error_result(path, str(error), unparseable=True)
     except Exception as error:
-        return input_error_result(path, f"Failed to parse: {error}")
+        # Only broken syntax describes the file. A read failure, a value the
+        # scanner rejects or a fault in a check stays an error for every file.
+        broken = not parsed and isinstance(error, (yaml.YAMLError, json.JSONDecodeError))
+        return input_error_result(path, f"Failed to parse: {error}", unparseable=broken)
 
 
 def scan_source(
@@ -770,6 +808,8 @@ def scan_directory(
         - Project documentation (README, CHANGELOG, LICENSE, etc.), unless an
           agent loads the file, such as a command named security-review.md
         - Python test code, returned as an explicit SKIPPED result
+        - Files that cannot be parsed and that evidence shows are not for an
+          agent (see ``_unrelated``), returned as an explicit SKIPPED result
         - .lintlangignore patterns (gitignore-style, from directory root)
         - Files matching --exclude patterns
 
@@ -825,6 +865,7 @@ def scan_directory(
             ):
                 candidates.append(filepath)
 
+    imported = cache(lambda: imported_files(candidates, ROOT_FILES))
     for filepath in sorted(candidates, key=str):
         if _is_non_prompt_file(filepath) and not _is_loaded_by_an_agent(filepath):
             if left_out is not None:
@@ -845,8 +886,9 @@ def scan_directory(
             else:
                 result = _scan_walked_file(filepath, patterns)
         except Exception as e:
+            # A fault in a check says nothing about the file.
             result = input_error_result(filepath, f"Failed to parse: {e}")
-        results[str(filepath)] = result
+        results[str(filepath)] = _skip_unrelated(result, filepath, directory, imported)
 
     for error in sorted(traversal_errors, key=lambda item: str(item.filename or directory)):
         failed_path = Path(error.filename) if error.filename else directory
@@ -869,6 +911,30 @@ def _is_loaded_by_an_agent(filepath: Path) -> bool:
     # Claude Code ignores a README beside its subagents, but not one that
     # declares a name.
     return not is_claude_agent_path(filepath) or _should_scan_claude_agent_candidate(filepath)
+
+
+def _skip_unrelated(
+    result: ScanResult, filepath: Path, directory: Path, imported: Callable[[], Container[Path]],
+) -> ScanResult:
+    """Skip a file that cannot be parsed only if a fact about it allows that."""
+    if result.input_error is None or not result.unparseable:
+        return result
+    from .instructions import is_agent_file_path
+
+    if is_agent_file_path(filepath):
+        return result
+    from ._unrelated import evidence
+
+    try:
+        reason = evidence(filepath, directory, imported)
+    except Exception:
+        # The file is broken in a way that this check does not expect. Its error stays.
+        reason = ""
+    if not reason:
+        return result
+    result.skipped = f"it could not be parsed, but {reason} ({result.input_error}). Name it explicitly to require it"
+    result.input_error = None
+    return result
 
 
 def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
@@ -1028,7 +1094,7 @@ def _scan_python_extraction(
         if not t.has_schema
     ]
 
-    return ScanResult(
+    result = ScanResult(
         file=str(path),
         score=herm.score,
         herm=herm,
@@ -1046,3 +1112,5 @@ def _scan_python_extraction(
             else None
         ),
     )
+    result.unparseable = bool(extraction.parse_errors) and not inspected
+    return result

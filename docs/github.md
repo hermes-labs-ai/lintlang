@@ -917,8 +917,13 @@ over a successful read, and an inspection takes priority over a directory
 skip. For example, naming a Python test file explicitly still scans it when
 its parent directory is also selected.
 
-A file swept in by scanning a directory (or by `--discover`) that cannot be
-parsed is reported as an `ERROR` result on that file only; the rest of the scan
+A lockfile, a YAML file with several Kubernetes-style manifests and no agent content, or a fixture in a
+test folder is `SKIPPED` when a directory scan cannot parse it. It cannot fail the gate or stop a baseline. LintLang 1.0.0 and earlier report these
+files as `ERROR`. See [the exact rule](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt).
+Name the file in `path` or `paths` to require it.
+
+Any other file swept in by scanning a directory (or by `--discover`)
+that cannot be parsed is reported as an `ERROR` result on that file only; the rest of the scan
 proceeds and its verdicts stand. Without a `--fail-on` threshold that file does
 not change the exit status. With one it does — a gate cannot certify a file it
 could not read — and `--write-baseline` likewise refuses to write a baseline
@@ -927,7 +932,7 @@ that would silently omit an unread file.
 A file that was read and holds nothing LintLang inspects (a `package.json`, a
 JSON Schema, Python with no prompt) is `SKIPPED` with its reason, never `PASS`,
 and does not change the exit status on its own. A scan in which every file was
-`SKIPPED`, and a named file whose tool-like objects could not be inspected, are
+`SKIPPED`, for example a lone `.mcp.json` that lists servers, and a named file whose tool-like objects could not be inspected, are
 input errors like the zero-file case below; `--allow-uninspected` is the opt-out.
 
 A scan that inspects zero files — an existing directory with no eligible files,

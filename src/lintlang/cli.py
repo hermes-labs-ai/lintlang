@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import math
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from pathlib import Path
 from . import __version__
 from ._scan_inputs import PATH_ERROR, AliasError, IdentityError, ScanBatch
 from ._scan_output import ReportStatus, baseline_failure, emit_report, scan_failure
+from ._unrelated import SKIPPED_KINDS
 from .coverage_cli import configure_coverage_parser, run_coverage
 from .github_init import configure_init_parser, run_init
 from .models import Severity
@@ -544,6 +546,19 @@ def _check_groups(
     return None
 
 
+def _relative(source: str) -> str:
+    """Name a file from the working directory or its repository, never by an absolute path."""
+    from .sarif import find_repository_root
+
+    path = Path(os.path.realpath(source))
+    for base in (Path.cwd(), find_repository_root(Path.cwd())):
+        try:
+            return path.relative_to(os.path.realpath(base)).as_posix()
+        except ValueError:
+            continue
+    return path.name
+
+
 def _coverage_failure(args: argparse.Namespace, batch: ScanBatch, input_errors: dict[str, ScanResult]) -> int | None:
     results = batch.results
     if args.format != "sarif":
@@ -552,6 +567,15 @@ def _coverage_failure(args: argparse.Namespace, batch: ScanBatch, input_errors: 
                 print(f"Error: Input error: {result.file}: {result.input_error}", file=sys.stderr)
             else:
                 print(f"Error: {result.input_error}", file=sys.stderr)
+
+    unparsed = [_relative(r.file) for r in results.values() if r.unparseable and r.input_error is None]
+    if unparsed and args.format != "terminal":
+        shown = ", ".join(unparsed[:3]) + (", ..." if len(unparsed) > 3 else "")
+        print(
+            f"Warning: skipped {len(unparsed)} file(s) that could not be parsed: {shown}. "
+            f"Each is {SKIPPED_KINDS}. The content was not checked",
+            file=sys.stderr,
+        )
 
     # H1 and H3 apply to extracted tool literals, but not to Python
     # prompt text. H7 requires a message sequence.

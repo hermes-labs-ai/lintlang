@@ -240,7 +240,9 @@ def format_compact_terminal(
         if result.input_error:
             notice("Input error", result.file, result.input_error)
         elif result.skipped:
-            notice("SKIPPED", result.file, result.skipped)
+            # Counted apart: a broken file must not disappear among the
+            # ordinary manifests that hold nothing to inspect.
+            notice("SKIPPED, could not parse" if result.unparseable else "SKIPPED", result.file, result.skipped)
         for note in result.notes:
             notice("Not inspected", result.file, note)
     for kind, count in counts.items():

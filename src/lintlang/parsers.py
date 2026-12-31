@@ -452,17 +452,27 @@ def parse_yaml(text: str, source_file: str = "") -> AgentConfig:
     return _normalize(data, source_file, source_map=locations)
 
 
+_MCP_BASENAMES = frozenset({".mcp.json", "mcp.json"})
+
+
 def parse_json(text: str, source_file: str = "") -> AgentConfig:
     """Parse a JSON agent config with an optional leading UTF-8 signature."""
     text = text.removeprefix("\ufeff")
     marked_text = text
+    extensions: list[str] = []
+
+    def constant(name: str) -> float:
+        extensions.append(name)
+        return float(name.replace("Infinity", "inf"))
+
     try:
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=constant)
     except json.JSONDecodeError as strict_error:
+        extensions.append("comments or trailing commas")
         # JSON with comments / trailing commas (.vscode/*.json, tsconfig.json).
         try:
             marked_text = _mask_jsonc(text)
-            data = json.loads(marked_text)
+            data = json.loads(marked_text, parse_constant=constant)
         except json.JSONDecodeError:
             raise strict_error from None
     _validate_json_unicode(data)
@@ -470,7 +480,13 @@ def parse_json(text: str, source_file: str = "") -> AgentConfig:
         return _normalize({}, source_file, document=data, source_map=_source_map(marked_text, data))
     if not isinstance(data, dict):
         raise ValueError("JSON root must be an object or an array")
-    return _normalize(data, source_file, source_map=_source_map(marked_text, data))
+    config = _normalize(data, source_file, source_map=_source_map(marked_text, data))
+    if extensions and config.mcp_servers_declared:
+        # Claude Code 2.1.358 loads no servers from .mcp.json unless it is
+        # strict JSON. VS Code's mcp.json does allow comments.
+        config.mcp_server_config = config.mcp_servers_empty = False
+        config.mcp_server_problem = f"it is not strict JSON, because it holds {extensions[0]}"
+    return config
 
 
 # A leading thematic break is valid in a body-only skill. Require a
@@ -926,6 +942,7 @@ def _normalize(
     """
     config = AgentConfig(raw=data, source_file=source_file)
     config.source_map = source_map
+    _read_mcp_server_config(config, data)
     root_prompt_path = ""
 
     # Extract system prompt
@@ -1057,6 +1074,83 @@ def _normalize(
             config.constraints.update(data[key])
 
     return config
+
+
+_REMOTE_MCP_TYPES = ("http", "streamable-http", "sse", "ws")
+
+
+def _claude_mcp_problem(servers: dict) -> str:
+    """Say why Claude Code would not start a server from ``.mcp.json``.
+
+    These are the checks that Claude Code 2.1.358 reports with ``claude mcp
+    list``. See https://code.claude.com/docs/en/mcp.
+    """
+    for name, server in servers.items():
+        if not isinstance(server, dict):
+            return f"server {name!r} is not an object"
+        kind = server.get("type", "stdio")
+        if "type" not in server and "url" in server and "command" not in server:
+            return f'server {name!r} has a "url" but no "type"'
+        if kind != "stdio" and kind not in _REMOTE_MCP_TYPES:
+            return f"server {name!r} has an unknown type"
+        target, mapping = ("command", "env") if kind == "stdio" else ("url", "headers")
+        if not isinstance(server.get(target), str) or not server[target].strip():
+            return f'server {name!r} needs a "{target}"'
+        args = server.get("args", []) if kind == "stdio" else []
+        if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+            return f'"args" of server {name!r} must be a list of strings'
+        values = server.get(mapping, {})
+        if not isinstance(values, dict) or not all(isinstance(value, str) for value in values.values()):
+            return f'"{mapping}" of server {name!r} must map names to strings'
+        timeout = server.get("timeout", 0)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            return f'"timeout" of server {name!r} must be a number'
+    return ""
+
+
+def _is_mcp_server(server: object) -> bool:
+    """A server starts from a command or is reached at a URL."""
+    if not isinstance(server, dict):
+        return False
+    targets = [server[key] for key in ("command", "url", "httpUrl", "serverUrl") if key in server]
+    args = server.get("args", [])
+    return (
+        bool(targets)
+        and all(isinstance(target, str) and target.strip() for target in targets)
+        and isinstance(args, list)
+        and all(isinstance(arg, str) for arg in args)
+        and all(isinstance(server.get(key, {}), dict) for key in ("env", "headers"))
+    )
+
+
+def _is_codex_plugin(root: Path) -> bool:
+    """Codex reads a plugin's ``.mcp.json`` by its own rules: a ``url`` needs no ``type``.
+
+    See https://developers.openai.com/codex/plugins/build.
+    """
+    return (root / ".codex-plugin/plugin.json").is_file() and not (root / ".claude-plugin/plugin.json").is_file()
+
+
+def _read_mcp_server_config(config: AgentConfig, data: dict) -> None:
+    """Recognize a well-formed server list, such as a project's ``.mcp.json``.
+
+    Claude Code reads ``.mcp.json``, so its rules decide there, except in a Codex plugin. ``servers`` is
+    VS Code's spelling. Other files can use either key for anything.
+    """
+    name = Path(config.source_file).name
+    if name not in _MCP_BASENAMES:
+        return
+    servers = data.get("servers" if name == "mcp.json" and "mcpServers" not in data else "mcpServers")
+    if name == ".mcp.json" and not _is_codex_plugin(Path(config.source_file).parent):
+        config.mcp_servers_declared = "mcpServers" in data
+        if not isinstance(servers, dict):
+            config.mcp_server_problem = 'it has no "mcpServers" object'
+        else:
+            config.mcp_server_problem = _claude_mcp_problem(servers)
+        config.mcp_server_config = not config.mcp_server_problem
+    else:
+        config.mcp_server_config = isinstance(servers, dict) and all(map(_is_mcp_server, servers.values()))
+    config.mcp_servers_empty = config.mcp_server_config and not servers
 
 
 _MESSAGE_ROLES = frozenset({"system", "developer", "user", "assistant", "tool"})

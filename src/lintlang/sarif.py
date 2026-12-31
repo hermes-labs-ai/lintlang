@@ -8,9 +8,11 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
+from typing import Any
 from urllib.parse import quote
 
 from . import __version__
+from ._unrelated import SKIPPED_KINDS
 from .patterns import Finding, Severity
 from .scanner import ScanResult, input_error_result
 
@@ -210,6 +212,7 @@ def format_sarif(
     partial_inspection = False
     artifacts: dict[str, str] = {}
     valid_results: list[tuple[str, ScanResult]] = []
+    unparsed: list[str] = []
 
     for path, scan_result in results.items():
         if scan_result.input_error is not None:
@@ -232,6 +235,8 @@ def format_sarif(
         # A routine skip (for example test code) does not itself imply a gap.
         if scan_result.notes:
             partial_inspection = True
+        if scan_result.unparseable and scan_result.skipped is not None:
+            unparsed.append(artifact_uri)
         for finding in scan_result.structural_findings:
             # Use only validated repository URIs. A rejected input already
             # fails the invocation, and a partial group would misstate the evidence.
@@ -271,7 +276,7 @@ def format_sarif(
         errors.append("No files were successfully scanned")
 
     invocation: dict[str, object] = {"executionSuccessful": not errors}
-    notifications = [
+    notifications: list[dict[str, Any]] = [
         {
             "descriptor": {"id": "LL_INPUT_ERROR"},
             "level": "error",
@@ -287,6 +292,16 @@ def format_sarif(
             "level": "warning",
             "message": {"text": "Some content could not be inspected. See not_inspected in the JSON report for details."},
         })
+    notifications.extend(
+        {
+            "descriptor": {"id": "LL_SKIPPED_UNPARSEABLE"},
+            "level": "warning",
+            "message": {"text": f"Skipped a file that could not be parsed. It is {SKIPPED_KINDS}. The content "
+                                "was not checked. See skipped in the JSON report for the reason."},
+            "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}],
+        }
+        for uri in sorted(unparsed)
+    )
     if notifications:
         invocation["toolExecutionNotifications"] = notifications
 

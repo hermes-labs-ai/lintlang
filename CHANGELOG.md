@@ -7,6 +7,15 @@ Before you upgrade a blocking check, read
 
 ### Changed
 
+- A directory scan skips a file that cannot be parsed in three cases: a known
+  lockfile name, YAML in which each of several documents has `apiVersion` and `kind`, and
+  a file in a `fixtures` or `testdata` folder inside a test folder. Such a file no
+  longer fails `--fail-on` or blocks `--write-baseline`. It stays an error when a
+  `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when one of the YAML documents is a kagent
+  agent or holds a prompt or tools, also in a fixture or under a lockfile name. The terminal, Markdown and JSON reports give the
+  reason for a skip, and SARIF names each skipped file. The review and GitLab reports do not name it. With
+  them, a warning on stderr gives the number and up to three names. Every other file that cannot be parsed stays an
+  error, and so does a file with a value that LintLang rejects.
 - One list, taken from each host's documentation, now decides which files an agent
   loads. The directory scan and discovery both use it, and an unreadable file on it
   is an error. Discovery, `--git-index` and the pre-commit hook newly select `CLAUDE.local.md`,
@@ -25,6 +34,11 @@ Before you upgrade a blocking check, read
   documentation a directory scan leaves out for its name. `--show-all` lists every
   skipped file and every build, dependency or cache folder that was not opened, also
   when nothing was inspected.
+- The report on a `.mcp.json` says what the file holds: a list of servers, an empty
+  list, or a problem that stops Claude Code from using it, such as a `url` without a
+  `type`, a comment, a trailing comma or `NaN`. The problem is a note and fails no
+  scan. Exit codes are as in 1.0.0: a scan in which nothing was inspected exits 1, also for a
+  `.mcp.json` alone, unless you pass `--allow-uninspected`.
 - The GitHub Action refuses a `sarif-file` that exists, unless the whole file is an
   earlier LintLang report. It checks this before the scan, so no input can be
   overwritten, also when the scan stops early. It refuses a symbolic link too.
