@@ -30,7 +30,9 @@ This checks each agent file it finds and also compares instructions across those
   Use --show-all for all findings, evidence and confidence details.
 ```
 
-`--orchestration` compares direct opposites, such as “always” and “never”, when the rest of the wording matches. It misses reworded conflicts. It can report a false conflict when no agent reads both files, or when two commands differ only in spaces inside quotes.
+`--orchestration` compares direct opposites, such as “always” and “never”, when the rest of the wording matches. It misses reworded conflicts. LintLang 1.0.1 also misses matching rules that contain inline code, such as a command in backticks, or that start in bold. It can report a false conflict when no agent reads both files, or when two commands differ only in spaces inside quotes.
+
+Findings are advisory by default. Add `--fail-on review` to make this example exit 1.
 
 To check each file on its own, leave the flag out. The two files above then both pass.
 
