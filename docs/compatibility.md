@@ -6,9 +6,8 @@ can accompany an input error and exit 1.
 
 ## Stability in 1.x
 
-[Try RC2 alongside 0.10.0](../.github/releases/v1.0.0rc2.md) before
-changing a blocking gate. These commitments start with stable 1.0.0.
-Release candidates can change before the stable release.
+These commitments apply from stable 1.0.0. Before switching a blocking
+gate, compare the same inputs and options with your previous installation.
 
 | Interface | What stays compatible across 1.x |
 | --- | --- |

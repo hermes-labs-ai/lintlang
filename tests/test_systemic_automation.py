@@ -426,7 +426,7 @@ def test_core_sync_respects_host_specific_install_sections():
     def section(doc, heading):
         return doc.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
 
-    for heading in ("Pi", "Hermes Agent"):
+    for heading in ("Pi", "Hermes Agent", "QwenPaw"):
         assert "uvx --from lintlang==" in section(text, heading)
         assert section(updated, heading) == section(text, heading)
     assert "uvx --from lintlang==9.8.7 lintlang scan --format json -- .cursor/" in updated

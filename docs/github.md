@@ -69,7 +69,7 @@ description: Use when reviewing queue assignments.
 Compare the requested and recorded queues. Report differences.
 ```
 
-In this checkout, an [unclosed skill header](../samples/fixtures/frontmatter-boundary/queue-review/unclosed.md.in)
+In LintLang 1.0, an [unclosed skill header](../samples/fixtures/frontmatter-boundary/queue-review/unclosed.md.in)
 that starts with a recognized field such as `name` or `description` gives
 an `ERROR`. Close the header with `---` on its own line. A leading
 Markdown divider followed by prose can still start a body-only skill.
@@ -178,9 +178,8 @@ own results. This setting leaves the log and the exit status unchanged.
 
 ## Share a review without the source
 
-From a current source checkout with the development package installed,
-run this example before sharing results from your project. The PyPI
-0.10.0 release predates the review format.
+Run this example from the LintLang repository root with the 1.0 CLI.
+The 0.10.0 CLI predates the review format.
 
 ```bash
 lintlang scan examples/real-world/retry-bounds/fixtures/unbounded/retry-example/SKILL.md --format review
@@ -213,7 +212,7 @@ for instruction in \
   'You are a translator. Translate the user message. After three failures, stop and report the error.'
 do
   printf '%s\n' "$instruction" |
-    uvx --from lintlang==0.10.0 lintlang scan --stdin-filename AGENTS.md -
+    uvx --from lintlang==1.0.0 lintlang scan --stdin-filename AGENTS.md -
 done
 ```
 
@@ -231,7 +230,7 @@ The third adds one. Both French examples score the same because the
 percentage cannot tell you how likely a finding is to be correct.
 These four cases do not measure accuracy across languages.
 
-The source checkout's `--format review` note counts low HERM confidence
+In LintLang 1.0, `--format review` counts low HERM confidence
 among PASS inputs when the count is nonzero. For the four inputs above,
 the count is **2 of 3**. A skipped or unreadable file never enters that
 denominator. Inspect the individual reports locally to find the files.
@@ -469,9 +468,9 @@ The Action pin in a generated workflow depends on which LintLang you run.
 | Source | Action pin |
 | --- | --- |
 | Published 0.10.0 CLI | v0.9.1 |
-| Initializer in the current source on `main` by default | v0.10.0 |
-| Current source with `--cross-file-preview` | [Unreleased cross-file preview](#check-instructions-across-files) |
-| Current source with `--cross-file-preview --independent-roots` | [Unreleased workspace preview](#check-independent-workspaces) |
+| LintLang 1.0 CLI by default | v0.10.0 |
+| LintLang 1.0 CLI with `--cross-file-preview` | [Unreleased cross-file preview](#check-instructions-across-files) |
+| LintLang 1.0 CLI with `--cross-file-preview --independent-roots` | [Unreleased workspace preview](#check-independent-workspaces) |
 | Maintained [code-scanning example](../examples/github-code-scanning.yml) | v0.10.0 |
 
 If your generated workflow pins v0.9.1, keep your input path and replace only the
@@ -507,8 +506,8 @@ The Action's `path` input takes one literal path, including any spaces.
 
 ### Generate a workflow for several paths
 
-Use the CLI installed from a **current source checkout**. Older CLIs can
-silently keep only the last `--path`. Choose one of the following commands
+Use the LintLang 1.0 CLI. Older CLIs can silently keep only the last
+`--path`. Choose one of the following commands
 and run it in the repository you want to check, adjusting the file names.
 Quote paths with spaces in the shell, for example `--path "docs/My Rules.md"`.
 
@@ -558,7 +557,7 @@ Scan several roots in one pass with the released CLI. Replace the paths with
 your own.
 
 ```bash
-uvx --from lintlang==0.10.0 \
+uvx --from lintlang==1.0.0 \
   lintlang scan \
   agents .claude/agents \
   skills .claude/skills \
@@ -639,8 +638,8 @@ text filenames to normal discovery, one name per line. A name can match
 zero files. Use `required-directives` to check wording in every workspace.
 If another step writes SARIF, choose a different report filename for each step.
 
-With the CLI installed from this source revision, generate a complete workflow
-from your repository root with the same settings.
+With the LintLang 1.0 CLI, generate a complete workflow from your
+repository root with the same settings.
 
 ```bash
 lintlang init --github --cross-file-preview --independent-roots \
@@ -661,7 +660,7 @@ could count text inside a fenced example and miss a rule after it when
 the opening fence contained an HTML comment marker. To update a hand-written
 workflow, copy the matching `uses` line and keep your own paths and rules.
 For a generated preview, add [`--stdout`](#preview-or-check-a-workflow)
-to your original `lintlang init` command using the updated source.
+to your original `lintlang init` command using the LintLang 1.0 CLI.
 Compare the proposal with your workflow before deciding what to keep.
 
 For terminal scans, the newer Action adds a job summary by default.
@@ -677,7 +676,7 @@ A release can copy the same mistake into every bundle. LintLang ships its
 [sync tests](../tests/test_systemic_automation.py) check that the copies
 match and that each still contains two rules about handling private text.
 
-Run this from the LintLang checkout with the CLI installed from source.
+Run this from the LintLang repository root with the 1.0 CLI.
 The v0.10.0 CLI lacks `--independent-roots` and `--require-directive`.
 
 ```bash
@@ -806,7 +805,7 @@ A repository may ship agent instructions alongside deliberately malformed test
 fixtures. Skip those fixtures on the command line with `--exclude`.
 
 ```bash
-uvx --from lintlang==0.10.0 \
+uvx --from lintlang==1.0.0 \
   lintlang scan skills \
   --exclude "**/scripts/tests/fixtures/**" \
   --fail-on fail
@@ -830,8 +829,7 @@ entire scan inspects no files, it fails even in advisory mode.
 
 ### Preview or check a workflow
 
-Use the CLI installed from the current source checkout. The published
-0.10.0 CLI lacks these two options. Both validate the scan targets without
+Use the 1.0 CLI for these two options. The 0.10.0 CLI lacks them. Both validate the scan targets without
 running a scan or writing a workflow.
 
 **Review a proposal locally.** Add `--stdout` to the command you would

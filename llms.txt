@@ -2,7 +2,7 @@
 
 > LintLang is a local static linter from Hermes Labs for AI agent instructions, tool descriptions and system prompts.
 
-**Testing 1.0?** [Try `1.0.0rc2` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/.github/releases/v1.0.0rc2.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
+**Upgrading to 1.0?** Read the [1.x compatibility commitments](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#stability-in-1x) and compare reports on the same inputs before switching a blocking check.
 
 Start with the [README](https://github.com/hermes-labs-ai/lintlang#readme). The [guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md) has worked checks, every install route and the evidence behind each claim.
 
@@ -87,7 +87,7 @@ Key success condition:
 
 ## OpenCode V2.4.5 project-local advisory plugin
 
-- For OpenCode 2.4.5, follow the [adapter installation guide](https://github.com/hermes-labs-ai/lintlang/blob/v0.10.0/integrations/opencode/README.md) and install the matching CLI with `pipx install lintlang==0.10.0`. Older pinned installers may require a different version.
+- For OpenCode 2.4.5, follow the [adapter installation guide](https://github.com/hermes-labs-ai/lintlang/blob/v1.0.0/integrations/opencode/README.md) and install the matching CLI with `pipx install lintlang==1.0.0`. Older pinned installers may require a different version.
 - Restart OpenCode and use direct `write` with an absolute path to create `ticket-lookup/SKILL.md` with a mismatched frontmatter name. Look for `H1.9` in the tool result, then use direct `edit` to correct the name and confirm the guidance clears. The hook checks first writes with matching creation metadata and file content, and edits with changed-file metadata. Ordinary `write` overwrites, patches, relative paths, and nested Code Mode calls are outside its coverage.
 - The `lintlang.js` loader targets [OpenCode 1.18.27's legacy plugin API](https://github.com/hermes-labs-ai/lintlang/blob/main/integrations/opencode/README.md#opencode-v11827). Use the V2 directory plugin on OpenCode 2.4.5.
 

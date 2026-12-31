@@ -10,7 +10,7 @@ lintlang-code-quality:
       value: AGENTS.md
       expand: false
   before_script:
-    - python -m pip install lintlang==0.10.0
+    - python -m pip install lintlang==1.0.0
   script:
     - |
       set -- --fail-on fail

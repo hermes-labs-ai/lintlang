@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.0.0] - 2026-12-31
+
+The [1.x compatibility commitments](docs/compatibility.md#stability-in-1x)
+start with this release. Compare exit status and findings on the same
+inputs before changing a blocking gate.
+
+### Upgrading from 0.10.0
+
+- Scan staged instructions with `--git-index` or separate workspaces with
+  `--independent-roots`. Add exact discovery names with `--also-discover`.
+- O1 can find opposite instructions across ordinary Markdown soft wraps.
+  Use `--repeated-directives`, `--priority-claims` or `--require-directive`
+  to check for O2, O3 or O4. All four checks are opt-in.
+- Use `--format review` to share counts without source text or paths.
+  Use `--show-all` for the detailed terminal report.
+- Check H2 retry findings, Python P1 baselines and SARIF and GitLab report
+  locations before changing versions. A large integer threshold that an
+  older baseline rounded can reopen for review.
+- Keep the previous environment, integration pins and baseline together
+  until the comparison passes. Separately released adapters can pin a
+  different scanner version.
+
+See the candidate entries below for individual fixes and contributor credits.
+
 ## [1.0.0rc2] - 2026-12-31
 
 - Start with a compact terminal summary. Use the existing `--show-all`
