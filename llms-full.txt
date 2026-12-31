@@ -21,7 +21,9 @@ for pasted, redacted reports. The command name alone cannot distinguish them.
 
 ## Install
 
-Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3,<6.0.5`.
+Both versions require Python 3.10 or later. PyYAML is the only runtime
+dependency. The default 0.10.0 install uses `pyyaml>=6.0.3,<6.0.5`.
+RC2 uses `pyyaml>=6.0.3,<6.0.6`, which includes 6.0.5.
 
 ```bash
 uvx lintlang scan AGENTS.md
