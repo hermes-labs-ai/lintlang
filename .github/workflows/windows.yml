@@ -1,0 +1,93 @@
+name: Windows package checks
+
+on:
+  push:
+    branches:
+      - codex/lintlang-488-integration-1231
+      - codex/lintlang-rc*
+      - codex/lintlang-1.*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      packages: ${{ steps.packages.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12.13"
+      - name: Build both archives as in the release workflow
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install --require-hashes --only-binary=:all: -r .github/release-tools.txt
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          export SOURCE_DATE_EPOCH
+          python -m build --no-isolation
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          python scripts/verify_release_tag.py --tag "v$version" --dist dist
+          python -m twine check --strict dist/*
+          sha256sum dist/*
+      - id: packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-packages-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  installed:
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.packages }}
+          merge-multiple: true
+          path: dist/
+      - name: Check clean installs, both PowerShell versions and report paths
+        env:
+          HOSTED_ENVIRONMENT: ${{ runner.environment }}
+        run: python -I -X utf8 scripts/check_windows_install.py
+
+  suite:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Install the checkout and select Git Bash for shell tests
+        run: |
+          "$env:ProgramFiles\Git\bin" >> $env:GITHUB_PATH
+          python -m pip install -e ".[dev]"
+      - name: Check Windows report paths, coverage aliases and Woodpecker
+        run: |
+          python -m pytest -v -rs --junitxml="$env:RUNNER_TEMP\windows.xml" tests/test_windows_report_paths.py `
+            tests/test_coverage_cli.py::test_alias_and_escape `
+            tests/test_joint_report_example.py tests/test_reviewdog_example.py `
+            tests/test_release_integration_defaults.py::test_woodpecker_readme_first_run_matches_the_image_and_scanner
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [xml]$report = Get-Content -LiteralPath "$env:RUNNER_TEMP\windows.xml" -Raw
+          if ($report.SelectNodes('//skipped').Count) { throw 'Windows regression skipped' }
+      - name: Run the repository suite
+        run: python -m pytest -q --tb=short -rs

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import ntpath
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
@@ -74,13 +75,13 @@ def repository_artifact_uri(
 ) -> str:
     """Return a URI-encoded, repository-relative POSIX artifact URI.
 
-    Existing POSIX symlinks resolve to their target because GitHub cannot map
-    a reported symlink path to a committed source file. Sources outside the
-    selected root are rejected instead of leaking or fabricating a path.
+    Resolve native paths so links and drive aliases identify the committed
+    source file. Reject targets outside the selected repository root.
     """
     source_text = str(source)
     root_text = str(repository_root)
-    if _WINDOWS_ABSOLUTE.match(source_text) or _WINDOWS_ABSOLUTE.match(root_text):
+    # Only foreign Windows paths need a purely lexical comparison.
+    if os.name != "nt" and (_WINDOWS_ABSOLUTE.match(source_text) or _WINDOWS_ABSOLUTE.match(root_text)):
         relative = _windows_relative(
             source_text,
             root_text,
