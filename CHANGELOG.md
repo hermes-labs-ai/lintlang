@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.0.0rc2] - 2026-12-31
+
+- Start with a compact terminal summary. Use the existing `--show-all`
+  option for all findings, evidence and confidence details (#503).
+- H2 recognizes an immediate limit such as “Retry until the request
+  succeeds. Stop after 2 attempts and report the error.” A limit that
+  applies only in test mode still triggers H2 (#470). A standalone
+  status such as “The controller will retry until the volume is attached.”
+  no longer triggers this warning (#503).
+- Python P1 keeps integer thresholds at or above 2⁵³ exact. Values wider
+  than 2,048 bits display in hexadecimal. Review [older baseline matches](docs/baselines.md)
+  against the original code before accepting a reopened finding (#472).
+- Resolve native Windows paths for SARIF and GitLab Code Quality.
+  A contributor reported the problem, supplied the fix and tested
+  Windows drive aliases. See
+  [how to capture JSON in PowerShell](docs/guide.md#work-with-scan-results).
+- Run the [preflight context example](docs/preflight.md) from the
+  repository root (#504). The [GitHub discovery example](docs/github.md#check-a-repository-without-choosing-paths)
+  summarizes verdict counts and fails on input errors (#503).
+- Support PyYAML 6.0.5 alongside 6.0.3 and 6.0.4 (#476).
+
 ## [1.0.0rc1] - 2026-12-26
 
 [Try the release candidate](docs/rc1.md) alongside stable 0.10.0. Review the
