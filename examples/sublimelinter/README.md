@@ -7,8 +7,8 @@ buffer and its filename to the local CLI without saving the file.
 Verified with Sublime Text build 4215 and SublimeLinter 4.30.0.
 
 1. Install SublimeLinter with Package Control and install
-   [LintLang 0.10.0](https://github.com/hermes-labs-ai/lintlang/releases/tag/v0.10.0).
-   For example, run `uv tool install lintlang==0.10.0`.
+   [LintLang 1.0.1](https://github.com/hermes-labs-ai/lintlang/releases/tag/v1.0.1).
+   For example, run `uv tool install lintlang==1.0.1`.
 2. In Sublime Text, run **Preferences: Browse Packages** and copy the
    `SublimeLinter-contrib-lintlang` folder from this example into that directory.
 3. Open a temporary `AGENTS.md` and add `Retry until success.` under

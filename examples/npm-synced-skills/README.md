@@ -24,7 +24,7 @@ already runs `skills sync`, use its existing install and sync commands.
 ```bash
 npm install --save-dev --save-exact --ignore-scripts skills@1.10.1 agent-browser@0.45.0
 DISABLE_TELEMETRY=1 npm exec --offline -- skills sync --agent codex --yes --no-remote --no-config
-uv run --no-project --with 'lintlang==0.10.0' python -I scripts/check-synced-skill.py agent-browser agent-browser
+uv run --no-project --with 'lintlang==1.0.1' python -I scripts/check-synced-skill.py agent-browser agent-browser
 ```
 
 The first `agent-browser` names the skill. The second names the direct npm
@@ -43,7 +43,7 @@ Save the command as a script in your existing `package.json`.
 ```json
 {
   "scripts": {
-    "lint:agent-browser": "uv run --no-project --with lintlang==0.10.0 python -I scripts/check-synced-skill.py agent-browser agent-browser"
+    "lint:agent-browser": "uv run --no-project --with lintlang==1.0.1 python -I scripts/check-synced-skill.py agent-browser agent-browser"
   }
 }
 ```

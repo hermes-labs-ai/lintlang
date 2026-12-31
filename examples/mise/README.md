@@ -21,7 +21,7 @@ mise exec -- lintlang --version
 mise run lint:instructions
 ```
 
-The example installs LintLang 0.10.0. A fresh install downloads uv, the
+The example installs LintLang 1.0.1. A fresh install downloads uv, the
 private Python interpreter, and the scanner and its dependencies.
 
 To try the gate, save this in an `AGENTS.md` file in a disposable checkout.
@@ -46,7 +46,10 @@ After installing the pins, run `MISE_OFFLINE=1 mise run lint:instructions`
 to repeat the check offline.
 
 Commit the project configuration so teammates get the same scanner version.
-Update the LintLang pin and rerun `mise install` when upgrading it. If a bare
+Update the LintLang pin and rerun `mise install` when upgrading it.
+LintLang 1.0 also discovers `AGENTS.override.md`, and more tool schema and retry
+problems can be reported. A project that passed with 0.10.0 can fail here,
+so compare both reports before you change an existing pin. If a bare
 `lintlang` resolves to a different version in your shell, check the project
 version with `mise exec -- lintlang --version`.
 

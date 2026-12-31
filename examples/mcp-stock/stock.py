@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13,<3.14"
-# dependencies = ["mcp==2.3.0", "jsonschema==4.26.0", "pydantic==2.14.4", "lintlang==0.10.0"]
+# dependencies = ["mcp==2.3.0", "jsonschema==4.26.0", "pydantic==2.14.4", "lintlang==1.0.1"]
 # ///
 """Compare three descriptions of the same in-memory stockroom."""
 

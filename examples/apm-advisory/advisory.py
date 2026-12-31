@@ -12,7 +12,7 @@ import yaml
 from lintlang import __version__
 from lintlang.parsers import parse_source
 
-PINNED = "0.10.0"
+PINNED = "1.0.1"
 
 
 def unique_mapping(pairs):

@@ -22,8 +22,8 @@ def scan(tmp_path, monkeypatch, capsys, request):
     (tmp_path / ".git").mkdir()
     monkeypatch.chdir(tmp_path)
     # Test the actual repository output, even after the CLI moves beyond this recipe.
-    assert report.__globals__["PINNED"] == "0.10.0"
-    if __version__ != "0.10.0":
+    assert report.__globals__["PINNED"] == "1.0.1"
+    if __version__ != "1.0.1":
         monkeypatch.setitem(report.__globals__, "PINNED", __version__)
     if hasattr(request, "param"):
         monkeypatch.setitem(report.__globals__, "__version__", request.param)
@@ -147,7 +147,7 @@ def test_installed_example_with_isolated_python(tmp_path):
         [sys.executable, "-I", "-c", "import lintlang; print(lintlang.__version__)"],
         capture_output=True, text=True, timeout=30,
     )
-    if probe.returncode or probe.stdout.strip() != "0.10.0":
+    if probe.returncode or probe.stdout.strip() != "1.0.1":
         pytest.skip("The isolated interpreter does not have the example's pinned version installed")
     (tmp_path / "tool.yaml").write_bytes((EXAMPLE / "tool.yaml").read_bytes())
     run = subprocess.run(

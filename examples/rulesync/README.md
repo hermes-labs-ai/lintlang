@@ -14,7 +14,7 @@ configuration and sample skill:
 
 ```sh
 rulesync --version
-uvx --from lintlang==0.10.0 lintlang --version
+uvx --from lintlang==1.0.1 lintlang --version
 mkdir -p .rulesync/skills/retry-task
 cat > rulesync.jsonc <<'EOF'
 {
@@ -39,7 +39,7 @@ For this comparison, generate the sample before checking its source:
 rulesync doctor --strict
 rulesync generate
 rulesync generate --check
-uvx --from lintlang==0.10.0 lintlang scan --discover .rulesync/skills
+uvx --from lintlang==1.0.1 lintlang scan --discover .rulesync/skills
 ```
 
 The `$schema` URL is the editor hint that Rulesync 47.0.0's strict doctor
@@ -61,7 +61,7 @@ Retry at most twice. Stop and report the failure after the second attempt.
 Then run:
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan --discover .rulesync/skills --fail-on fail
+uvx --from lintlang==1.0.1 lintlang scan --discover .rulesync/skills --fail-on fail
 rulesync generate
 rulesync generate --check
 ```
@@ -79,7 +79,7 @@ that Rulesync downloads into `.curated` out of the authored-source gate.
 To review a downloaded skill, scan its file explicitly in a separate run.
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan \
+uvx --from lintlang==1.0.1 lintlang scan \
   --discover .rulesync/skills --exclude '**/.curated/**'
 ```
 
@@ -99,7 +99,7 @@ reviewed real source paths explicitly. For example, a checked-in
 instruction reference can be included alongside the discovered skills:
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan \
+uvx --from lintlang==1.0.1 lintlang scan \
   .rulesync/skills/retry-task/reference.md \
   --discover .rulesync/skills --exclude '**/.curated/**'
 ```

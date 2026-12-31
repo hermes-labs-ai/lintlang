@@ -105,4 +105,4 @@ def test_kiro_missing_cli_reports_setup_error(workspace):
     (Path(env["PATH"]) / "lintlang").unlink()
     report = run_hook(workspace, root / SKILL)
     assert report.returncode == 1 and not report.stdout
-    assert "Install LintLang 0.10.0 on Kiro's PATH" in report.stderr
+    assert "Install LintLang 1.0.1 on Kiro's PATH" in report.stderr

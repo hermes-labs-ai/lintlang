@@ -16,7 +16,7 @@ nix run "$lintlang_flake" -- --version
 nix run "$lintlang_flake" -- scan -- AGENTS.md
 ```
 
-This example installs the LintLang 0.10.0 PyPI wheel by hash. The lock file
+This example installs the LintLang 1.0.1 PyPI wheel by hash. The lock file
 pins Nixpkgs, including Python and PyYAML. The initial build may need access to
 GitHub, PyPI, and the Nix binary cache. A scan itself runs without model or
 network calls.

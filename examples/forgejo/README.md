@@ -2,7 +2,7 @@
 
 Use this workflow in a repository with Forgejo Actions enabled. It checks
 `AGENTS.md` on pushes and pull requests and fails on high or critical findings.
-The workflow pins LintLang 0.10.0 from PyPI. Its checkout step uses an absolute
+The workflow pins LintLang 1.0.1 from PyPI. Its checkout step uses an absolute
 action URL so it resolves to the same source on different Forgejo instances.
 [Forgejo Actions setup](https://forgejo.org/docs/latest/user/actions/quick-start/)
 

@@ -24,7 +24,7 @@ Primary CLI:
 Outputs:
 - ERROR, PASS, REVIEW, FAIL, or SKIPPED (file content was not inspected) scan outcomes
 - an `inspected` count of the tools, prompts and messages each verdict covers
-- For a rejected MCP `tools/list`, [check for a non-object properties map](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#when-one-tool-breaks-discovery) using the pinned source revision. LintLang 0.10.0 can pass the malformed sample. A tool count does not verify client compatibility.
+- For a rejected MCP `tools/list`, [check for a non-object properties map](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/mcp-inspector#when-one-tool-breaks-discovery) using the pinned `lintlang==1.0.1` release. LintLang 0.10.0 can pass the malformed sample. A tool count does not verify client compatibility.
 - structural findings with pattern IDs `H1` to `H7`, `P1`, and `P2`
 - opt-in `O1` checks for direct conflicts across files with `lintlang scan --discover . --orchestration`
 - optional JSON output for CI pipelines
@@ -93,7 +93,7 @@ Key success condition:
 
 ## Trunk Check local custom linter
 
-- [Use the tested Trunk Check starter](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/trunk) with `lintlang@0.10.0` and selectors for `AGENTS.md`, `SKILL.md`, and `agent.yaml`.
+- [Use the Trunk Check starter](https://github.com/hermes-labs-ai/lintlang/tree/main/examples/trunk) with `lintlang@1.0.1` and selectors for `AGENTS.md`, `SKILL.md`, and `agent.yaml`.
 - Run `TRUNK_TELEMETRY=off trunk check --all --filter=lintlang --no-fix --print-failures` from the repository root to inspect matching files, including unchanged ones. Trunk reads LintLang's SARIF output and applies its own threshold. Use `level: none` for advisory findings. For a blocking audit, keep `--all` and set `level: medium` to reject medium and higher findings.
 - For changed-file review, omit `--all` and pass `--show-existing` to see findings whose source lines are outside the diff. Trunk can report those findings and still exit 0.
 

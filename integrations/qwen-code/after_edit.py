@@ -61,7 +61,7 @@ def audit(relative, data):
     absolute_path = os.pathsep.join(part for part in os.get_exec_path() if os.path.isabs(part))
     executable = shutil.which("lintlang", path=absolute_path) if absolute_path else None
     if not executable:
-        return "LintLang is unavailable. Put lintlang 0.10.0 on Qwen Code's PATH."
+        return "LintLang is unavailable. Put lintlang 1.0.1 on Qwen Code's PATH."
     try:
         scan = subprocess.run(
             [executable, "scan", "--format", "json", f"--stdin-filename={relative}", "-"],

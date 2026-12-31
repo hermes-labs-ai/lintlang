@@ -11,7 +11,7 @@ extension in this directory and install the scanner on the PATH that launches
 Qwen Code.
 
 ```sh
-pipx install lintlang==0.10.0
+pipx install lintlang==1.0.1
 lintlang --version
 ```
 
@@ -45,7 +45,7 @@ The tool result should show `HIGH H1.1`. You can reproduce the finding from
 your project terminal with:
 
 ```sh
-lintlang scan .qwen/skills/release-notes-drafter/SKILL.md --fail-on fail
+lintlang scan .qwen/skills/release-notes-drafter/SKILL.md --fail-on fail --show-all
 ```
 
 Ask Qwen Code to use its `edit` tool to replace the empty description with
@@ -64,7 +64,7 @@ is eight seconds in
 Run the CLI directly after edits made through a shell command or another editor:
 
 ```sh
-lintlang scan QWEN.md
+lintlang scan QWEN.md --show-all
 ```
 
 The extension sends the file to the local scanner and supplies Qwen Code a
@@ -72,7 +72,7 @@ short advisory containing only the finding count, rule IDs, severities, and line
 numbers. The advisory can appear in the session transcript and model context.
 Edits stay in place and the session continues.
 
-If a finding is missing, check that `lintlang --version` returns 0.10.0 in the
+If a finding is missing, check that `lintlang --version` returns 1.0.1 in the
 environment that starts Qwen Code, then check `qwen extensions list` from the
 project root. Run the same scan directly to check what LintLang inspected.
 

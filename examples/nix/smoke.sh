@@ -2,7 +2,7 @@
 set -euo pipefail
 
 flake=$1
-test "$(nix run --no-write-lock-file "$flake" -- --version)" = 'lintlang 0.10.0'
+test "$(nix run --no-write-lock-file "$flake" -- --version)" = 'lintlang 1.0.1'
 
 fixture_dir=$(mktemp -d)
 trap 'rm -r -- "$fixture_dir"' EXIT

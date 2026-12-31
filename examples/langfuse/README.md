@@ -12,7 +12,7 @@ In a Python 3.10 or later virtual environment, install the verified scanner
 version and run the sample from the LintLang repository root.
 
 ```sh
-python -m pip install 'lintlang==0.10.0'
+python -m pip install 'lintlang==1.0.1'
 python examples/langfuse/review_export.py examples/langfuse/fixtures/staging-export.json
 ```
 

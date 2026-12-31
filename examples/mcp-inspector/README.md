@@ -20,11 +20,11 @@ Run from the repository root with [uv](https://docs.astral.sh/uv/). The first
 command exits 1 at the review threshold. Run the second separately. It exits 0.
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/ambiguous.json --fail-on review
+uvx --from lintlang==1.0.1 lintlang scan examples/mcp-inspector/ambiguous.json --fail-on review
 ```
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/clear.json --fail-on review
+uvx --from lintlang==1.0.1 lintlang scan examples/mcp-inspector/clear.json --fail-on review
 ```
 
 The revised catalog names the itemized statements in `fetch_user_data`.
@@ -74,7 +74,7 @@ fixtures and writes one catalog to standard output. It never calls a tool.
 
 ```sh
 python3 examples/mcp-inspector/tool_pages.py ambiguous |
-  uvx --from lintlang==0.10.0 lintlang scan - --stdin-filename tools.json --fail-on review
+  uvx --from lintlang==1.0.1 lintlang scan - --stdin-filename tools.json --fail-on review
 ```
 
 Expect `REVIEW` with H1.6 and exit 1. Replace `ambiguous` with `clear` for
@@ -160,14 +160,13 @@ These checks parse a saved result. They do not connect to a server.
 [JSON Schema requires an object for `properties`](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1)
 even when a client accepts the list.
 
-The 0.10.0 package on PyPI reports `PASS` on this sample. The source
-revision below still prints 0.10.0 but includes the new H3 check. To try it
-without changing your installed CLI, run the two blocks separately from
-the repository root. You need Git, uv and jq. The first run can download
-the pinned source revision and build dependencies.
+LintLang 0.10.0 reports `PASS` on this sample. LintLang 1.0 includes a new H3
+check, so the same gate now fails. To try it without changing your installed
+CLI, run the two blocks separately from the repository root. You need uv and
+jq. The first run can download the pinned package.
 
 ```sh
-uvx --isolated --from git+https://github.com/hermes-labs-ai/lintlang@0e6fa0c5b1f945c0ba7aeb76a468e1184b3a4387 \
+uvx --isolated --from lintlang==1.0.1 \
   lintlang scan samples/mcp_invalid_properties.json --fail-on fail
 ```
 
@@ -177,7 +176,7 @@ supply a map of names to their schemas instead of discarding them.
 
 ```sh
 jq '.tools[1].inputSchema.properties = {}' samples/mcp_invalid_properties.json |
-  uvx --isolated --from git+https://github.com/hermes-labs-ai/lintlang@0e6fa0c5b1f945c0ba7aeb76a468e1184b3a4387 \
+  uvx --isolated --from lintlang==1.0.1 \
     lintlang scan - --stdin-filename tools.json --fail-on fail
 ```
 
@@ -200,7 +199,7 @@ Try the [synthetic tool](nullable.json) from the repository root with
 Neither command calls a server.
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/nullable.json
+uvx --from lintlang==1.0.1 lintlang scan examples/mcp-inspector/nullable.json
 uv run --no-project --with jsonschema==4.26.0 python examples/mcp-inspector/check_greeting.py
 ```
 
@@ -233,7 +232,7 @@ The first run may download the packages. The checks use local files and
 never call the tool.
 
 ```sh
-uvx --from lintlang==0.10.0 lintlang scan examples/mcp-inspector/shipments.json
+uvx --from lintlang==1.0.1 lintlang scan examples/mcp-inspector/shipments.json
 uv run --no-project --with jsonschema==4.26.0 python examples/mcp-inspector/check_defaults.py examples/mcp-inspector/shipments.json list_shipments
 ```
 

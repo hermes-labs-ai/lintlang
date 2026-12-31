@@ -40,4 +40,4 @@ jobs:
           flake="github:hermes-labs-ai/lintlang/$FLAKE_REVISION?dir=examples/nix#lintlang"
           version=$(nix --option access-tokens '' run --no-write-lock-file "$flake" -- --version)
           printf '%s\n' "$version"
-          test "$version" = 'lintlang 0.10.0'
+          test "$version" = 'lintlang 1.0.1'

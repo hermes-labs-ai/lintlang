@@ -1,7 +1,7 @@
 # Lint agent instructions in T3 Code
 
 Import the project action in [`t3.json`](t3.json) to check the instruction
-files in the checkout your T3 thread is using. It runs LintLang 0.10.0's local
+files in the checkout your T3 thread is using. It runs LintLang 1.0.1's local
 discovery scan for files such as `AGENTS.md`, `CLAUDE.md`, and `SKILL.md`.
 The scan reads files on disk and prints its findings in the action terminal.
 
@@ -40,12 +40,14 @@ thread's worktree and skips it in the main checkout. Successful settle
 actions close their terminal. A finding at MEDIUM or higher exits with code 1
 and keeps the terminal open for inspection, as do errors such as an empty
 discovery. You can use the manual action in a main-checkout thread.
+LintLang 1.0 also discovers `AGENTS.override.md` and reports more tool schema
+problems, so a checkout that passed with 0.10.0 can now exit 1.
 See the [T3 project actions documentation](https://t3.codes/docs/t3-json).
 
 If the action cannot find `uvx`, check `uvx --version` in a T3 terminal
 on that environment. Restart the T3 server after updating its PATH. For
-offline use, install `lintlang==0.10.0` ahead of time and change the command
-to `lintlang scan --discover . --fail-on review`. Add a path after the scan
+offline use, install `lintlang==1.0.1` ahead of time and change the command
+to `lintlang scan --discover . --fail-on review --show-all`. Add a path after the scan
 options to include a nonstandard instruction filename, or use
 [`.lintlangignore`](../../docs/compatibility.md#repository-scans)
 to skip directories you don't want the discovery scan to inspect.

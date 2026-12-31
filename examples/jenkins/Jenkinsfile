@@ -7,7 +7,7 @@ node {
             report=$(mktemp ./lintlang.XXXXXX)
             trap 'rm -f "$report"' EXIT
             scan_status=0
-            uvx --isolated lintlang@0.10.0 scan --discover . --format sarif --fail-on review > "$report" || scan_status=$?
+            uvx --isolated lintlang@1.0.1 scan --discover . --format sarif --fail-on review > "$report" || scan_status=$?
             if [ -s "$report" ]; then
                 mv "$report" lintlang.sarif
             fi

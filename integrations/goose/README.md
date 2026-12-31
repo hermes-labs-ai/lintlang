@@ -2,7 +2,7 @@
 
 This source-tree example runs LintLang through a read-only MCP extension in a Goose CLI recipe. The extension scans a bundled story lookup tool catalog selected when you launch the recipe. The agent cannot change which file is scanned or pass a command.
 
-Use Goose 1.61.1, Python 3.10 or newer, and LintLang 0.9.0 installed in the Python environment you pass to the recipe. Run from this directory with an available Goose model provider.
+Use Goose 1.61.1, Python 3.10 or newer, and LintLang 1.0.1 installed in the Python environment you pass to the recipe. Run from this directory with an available Goose model provider.
 
 ```sh
 python_bin="$(python3 -c 'import sys; print(sys.executable)')"

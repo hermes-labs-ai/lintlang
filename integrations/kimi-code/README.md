@@ -7,7 +7,7 @@ Review an edited `AGENTS.md` or `SKILL.md` as soon as Kimi finishes writing it. 
 Use Kimi Code CLI 2.10.0 or newer on macOS or Linux. Install the CLI into the same environment that launches Kimi, then clone LintLang somewhere outside the project you want to review.
 
 ```sh
-uv tool install 'lintlang==0.10.0'
+uv tool install 'lintlang==1.0.1'
 lintlang --version
 python3 --version
 mkdir -p "$HOME/src"
@@ -34,7 +34,7 @@ Read release notes before drafting.
 The tool result includes `LintLang: FAIL` and `H1.1 at line 3`. To see the full finding directly, run the local CLI from that project.
 
 ```sh
-lintlang scan .kimi-code/skills/release-notes-drafter/SKILL.md --fail-on fail
+lintlang scan .kimi-code/skills/release-notes-drafter/SKILL.md --fail-on fail --show-all
 ```
 
 Ask Kimi to use `Edit` to set `description: Draft release notes from merged changes when a release needs a changelog.` The next tool result reports the successful edit without the advisory. The terminal scan now reports `PASS`.

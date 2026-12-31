@@ -15,7 +15,7 @@ feature. The second command persists the setting in your APM configuration.
 Skip it if the feature is already enabled.
 
 ```sh
-python -m pip install 'lintlang==0.10.0'
+python -m pip install 'lintlang==1.0.1'
 apm experimental enable external-scanners
 ```
 

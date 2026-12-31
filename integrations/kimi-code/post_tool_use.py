@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 INSTRUCTION_NAMES = {"AGENTS.md", "SKILL.md"}
-INSTALL = "uv tool install 'lintlang==0.10.0'"
+INSTALL = "uv tool install 'lintlang==1.0.1'"
 FINDING_CODE = re.compile(r"[HPO][1-9](?:\.[0-9]+)?")
 MAX_WRITE_RESULT = 2000  # Kimi Code 2.10 sends at most this many characters.
 MAX_FILE_BYTES = 512 * 1024
@@ -119,7 +119,7 @@ def review(file: Path, content: bytes) -> str | None:
         if isinstance(code, str) and FINDING_CODE.fullmatch(code):
             codes.append(f"{code} at line {line}" if type(line) is int and line > 0 else code)
     details = f" ({', '.join(codes)})" if codes else ""
-    return f"{report['verdict']}: {len(findings)} structural finding(s){details}. Run LintLang on the file for details."
+    return f"{report['verdict']}: {len(findings)} structural finding(s){details}. Run `lintlang scan --show-all` on the file for details."
 
 
 def main() -> None:

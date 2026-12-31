@@ -11,7 +11,7 @@ to manage its agent configuration.
 
 Use [Rulesync v47.0.0](https://github.com/dyoshikawa/rulesync/releases/tag/v47.0.0),
 [TAKT 0.80.0](https://www.npmjs.com/package/takt/v/0.80.0), and
-[LintLang 0.10.0](https://pypi.org/project/lintlang/0.10.0/) on PATH.
+[LintLang 1.0.1](https://pypi.org/project/lintlang/1.0.1/) on PATH.
 TAKT requires Node 22.22.0 or later. The replay also uses Python 3 and Git.
 From the LintLang checkout, run the example:
 

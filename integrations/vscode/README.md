@@ -18,7 +18,7 @@ or [Open VSX](https://open-vsx.org/extension/hermes-labs-ai/lintlang).
 The extension requires VS Code 1.96 or later and a separate CLI installation.
 Extension 0.9.5 supports LintLang 0.9.0, 0.9.1 and stable releases
 that declare editor protocol 1. For a new installation, use
-[LintLang 0.10.0](https://pypi.org/project/lintlang/0.10.0/). It supports
+[LintLang 1.0.1](https://pypi.org/project/lintlang/1.0.1/). It supports
 Kiro project steering and legacy `.windsurfrules` in the editor.
 
 In a new folder you control, create a dedicated environment with CPython
@@ -28,7 +28,7 @@ In a new folder you control, create a dedicated environment with CPython
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install lintlang==0.10.0
+.venv/bin/python -m pip install lintlang==1.0.1
 .venv/bin/python -I -m lintlang --version
 .venv/bin/python -c "import sys; print(sys.executable)"
 ```
@@ -37,7 +37,7 @@ python3 -m venv .venv
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install lintlang==0.10.0
+.\.venv\Scripts\python.exe -m pip install lintlang==1.0.1
 .\.venv\Scripts\python.exe -I -m lintlang --version
 .\.venv\Scripts\python.exe -c "import sys; print(sys.executable)"
 ```
@@ -70,15 +70,15 @@ confirms the result with “LintLang found no issues in the active instruction f
 Save untitled buffers under a supported name. Ordinary Markdown files are
 outside the scanner's discovery rules. Other supported inputs include
 `GEMINI.md`, `.github/copilot-instructions.md` and Cursor `.mdc` rules.
-With CLI 0.10.0 you can also scan `.claude/agents/*.md` subagents with a
+With CLI 0.10.0 or later you can also scan `.claude/agents/*.md` subagents with a
 name and description in YAML front matter, including unsaved changes.
 
 Use the Python from `lintlang.pythonPath` with `-I -m lintlang --version`.
 If it reports 0.9.0 or 0.9.1, run that Python with
-`-m pip install lintlang==0.10.0`. Reopen your `.kiro/steering/` Markdown file or
+`-m pip install lintlang==1.0.1`. Reopen your `.kiro/steering/` Markdown file or
 `.windsurfrules` and try **LintLang: Scan Active Instruction File** again.
 
-For a Codex `AGENTS.override.md` file with LintLang 0.10.0, save the file and
+LintLang 1.0 scans a Codex `AGENTS.override.md` file in the editor. With 0.10.0, save the file and
 [run the CLI on its explicit path](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/codex-instruction-overrides.md#scan-an-override-with-lintlang-0100).
 
 ## How it runs
@@ -106,7 +106,7 @@ an unexpected report produces a warning instead of a clean scan.
 
 Run `npm test` here with `LINTLANG_TEST_PYTHON` set to the absolute path
 of an isolated CPython with the candidate wheel installed. Repeat for the
-recommended 0.10.0 release and the legacy 0.9.0 and 0.9.1 releases.
+recommended 1.0.1 release and the legacy 0.9.0 and 0.9.1 releases.
 These tests exercise discovery, unsaved content,
 one-based finding locations, input errors, incomplete inspection and
 the subprocess guard. The two older releases predate the declaration.

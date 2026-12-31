@@ -14,14 +14,14 @@
         in {
           lintlang = python.buildPythonApplication rec {
             pname = "lintlang";
-            version = "0.10.0";
+            version = "1.0.1";
             format = "wheel";
 
             src = pkgs.fetchPypi {
               inherit pname version format;
               dist = "py3";
               python = "py3";
-              hash = "sha256-08rMcWaiTY5EmpunYaOfQ6+ujqV3fbmjsCJ8eKA5/Ww=";
+              hash = "sha256-NaRM0JaeVazExuaWvcaeJ+ra3+qf6a6yYJi+C5bqMfk=";
             };
 
             dependencies = [ python.pyyaml ];

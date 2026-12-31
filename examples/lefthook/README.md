@@ -8,11 +8,12 @@ The job leaves the index and working tree intact.
 ## Set up the hook
 
 Install [Lefthook](https://lefthook.dev/installation/) and Python 3.10 or newer.
-The example was tested with Lefthook 2.3.2 and released LintLang 0.10.0 on macOS.
+The example was tested with Lefthook 2.3.2 and LintLang 0.10.0 on macOS. The
+checker script gives the same results with LintLang 1.0.1.
 Install LintLang on the PATH used by Git and Lefthook.
 
 ```sh
-uv tool install 'lintlang==0.10.0'
+uv tool install 'lintlang==1.0.1'
 lintlang --version
 ```
 

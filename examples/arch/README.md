@@ -1,6 +1,6 @@
 # Install LintLang on Arch Linux
 
-This source recipe builds LintLang 0.10.0 from the SHA-256-pinned PyPI source
+This source recipe builds LintLang 1.0.1 from the SHA-256-pinned PyPI source
 archive and installs it as a pacman package. Use the recipe in this repository.
 The AUR and official Arch package indexes returned zero `lintlang` matches when
 checked on December 14, 2026.
@@ -50,7 +50,7 @@ makepkg --force --cleanbuild --syncdeps --install
 
 If `makepkg` reports a `python-yaml` dependency mismatch, inspect the installed
 version with `pacman -Q python-yaml` and check the bounds in the recipe. LintLang
-0.10.0 requires PyYAML 6.0.3 or 6.0.4. If the installed LintLang package
+1.0.1 requires PyYAML 6.0.3, 6.0.4 or 6.0.5. If the installed LintLang package
 blocks a full `pacman -Syu` upgrade, remove it with `sudo pacman -R lintlang`
 and finish the system upgrade. While the system package falls outside the
 required range, use uv to run the pinned release in an isolated environment
@@ -58,8 +58,8 @@ from your project root.
 
 ```sh
 sudo pacman -S --needed uv
-uvx --from lintlang==0.10.0 lintlang scan --discover . --fail-on fail
+uvx --from lintlang==1.0.1 lintlang scan --discover . --fail-on fail
 ```
 
 See the [Arch Python packaging guidelines](https://wiki.archlinux.org/title/Python_package_guidelines)
-and the [LintLang source release on PyPI](https://pypi.org/project/lintlang/0.10.0/).
+and the [LintLang source release on PyPI](https://pypi.org/project/lintlang/1.0.1/).

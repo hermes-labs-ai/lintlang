@@ -4,12 +4,12 @@ LintLang scans the YAML DSL for authored system prompts in Dify Workflow and Cha
 
 ## Try one scan
 
-With Git and uv installed, run these commands in an empty scratch directory. `uvx` fetches and caches LintLang from a pinned Git commit, so you can run the scan from any project. The PyPI 0.10.0 release predates Dify support. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
+With uv installed, run these commands in an empty scratch directory. `uvx` fetches and caches LintLang from PyPI, so you can run the scan from any project. Dify support needs LintLang 1.0 or later. With 0.10.0 the same file is an input error. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```bash
 curl -fsSL -o dify-order-status.yml \
   https://raw.githubusercontent.com/hermes-labs-ai/lintlang/13748473c5ad6bdb93daf9f432149d61740d2201/samples/dify-order-status.yml
-uvx --from 'git+https://github.com/hermes-labs-ai/lintlang.git@13748473c5ad6bdb93daf9f432149d61740d2201' \
+uvx --from lintlang==1.0.1 \
   lintlang scan -- dify-order-status.yml
 ```
 
@@ -22,8 +22,8 @@ Export the draft from the Dify app menu. For an Export DSL download, use the YAM
 Run this from your own project locally or in CI. Replace the quoted path with the exported file. Apply corrections in Studio or in the version-controlled DSL, then scan the updated export again.
 
 ```bash
-uvx --from 'git+https://github.com/hermes-labs-ai/lintlang.git@13748473c5ad6bdb93daf9f432149d61740d2201' \
-  lintlang scan --fail-on fail -- 'dify/Order Status.yml'
+uvx --from lintlang==1.0.1 \
+  lintlang scan --fail-on fail --show-all -- 'dify/Order Status.yml'
 ```
 
 Omit `--fail-on fail` for advisory review. Use `--format json` for coverage counts or `--format sarif` for file annotations. A finding in a private prompt can include a short excerpt in the report.
@@ -36,15 +36,15 @@ If you already use `difyctl` with Service API access, set `DIFY_APP_ID` to your 
 set -o pipefail
 difyctl export console_app dsl --app-id "$DIFY_APP_ID" \
   | jq -er '.data | select(type == "string" and length > 0)' \
-  | uvx --from 'git+https://github.com/hermes-labs-ai/lintlang.git@13748473c5ad6bdb93daf9f432149d61740d2201' \
-      lintlang scan --stdin-filename app.yaml -- -
+  | uvx --from lintlang==1.0.1 \
+      lintlang scan --show-all --stdin-filename app.yaml -- -
 ```
 
 If the scan reports nothing inspected, confirm that the YAML is from a Workflow or Chatflow and that an LLM node contains a nonempty system or completion prompt. `inspected.nested_prompts` counts the templates actually scanned. Each template is checked independently. Jinja templates are checked as authored text, with no rendering or variable expansion. Coverage is limited to these LLM fields. Use Dify's own DSL validation and draft execution to check graph wiring, runtime conditions and rendered behavior.
 
 ### Block new findings on an existing app
 
-Use the [draft check script](check-draft.sh) from your own project when the published app has findings your team needs time to address. It requires Git, uv, Bash, and `difyctl` with export access to the app. Use `difyctl get console_app version --app-id "$DIFY_APP_ID"` to get the ID of the published revision to review. Set `DIFY_PUBLISHED_VERSION_ID` to that ID. [Use difyctl in CI](https://docs.dify.ai/en/cli/scripts-and-ci)
+Use the [draft check script](check-draft.sh) from your own project when the published app has findings your team needs time to address. It requires uv, Bash, and `difyctl` with export access to the app. Use `difyctl get console_app version --app-id "$DIFY_APP_ID"` to get the ID of the published revision to review. Set `DIFY_PUBLISHED_VERSION_ID` to that ID. [Use difyctl in CI](https://docs.dify.ai/en/cli/scripts-and-ci)
 
 ```bash
 bash check-draft.sh capture "$DIFY_APP_ID" "$DIFY_PUBLISHED_VERSION_ID" .lintlang-dify-baseline.json
@@ -60,6 +60,6 @@ The check exports the current draft and gates new or changed high and critical f
 
 ### Upgrade the scanner pin
 
-To upgrade, replace the Git commit with a verified newer commit, or use `uvx lintlang@VERSION` once a published release includes Dify support. Before updating CI, run the original sample and its corrected copy with `--fail-on fail`. Check that the original exits `1`, the corrected copy exits `0`, and each still reports one inspected prompt.
+To upgrade, replace `1.0.1` with a newer release. If your copy still pins a Git commit, replace it with `lintlang==1.0.1`. Before updating CI, run the original sample and its corrected copy with `--fail-on fail`. Check that the original exits `1`, the corrected copy exits `0`, and each still reports one inspected prompt.
 
 If you use `check-draft.sh`, update its `source_pin` as well. Replay the published revision and current draft with the new pin. If findings change, capture into a new baseline file and review it before replacing the existing baseline.

@@ -24,7 +24,7 @@ uv run --no-project --script stock.py
 ```
 
 The first run may download Python 3.13 and the script's dependencies,
-including MCP 2.3.0 and [LintLang 0.10.0](https://pypi.org/project/lintlang/0.10.0/).
+including MCP 2.3.0 and [LintLang 1.0.1](https://pypi.org/project/lintlang/1.0.1/).
 The client and server communicate in memory using synthetic inventory.
 You need no account, API key, model or live shop.
 
@@ -84,13 +84,13 @@ and one H1.6 finding. Try replacing `vague` with `reversed` or `repaired`.
 
 ```sh
 uv run --no-project --script stock.py --catalog reversed
-uv run --no-project --script stock.py --catalog vague | uvx --from lintlang==0.10.0 lintlang scan - --stdin-filename stock.json
+uv run --no-project --script stock.py --catalog vague | uvx --from lintlang==1.0.1 lintlang scan - --stdin-filename stock.json
 ```
 
 Read the CLI's claim about what a model would select as a warning about
-word overlap. Even here, the names alone could guide a choice. The LOW
-confidence label describes a coverage proxy. It gives no probability of a
-wrong call.
+word overlap. Even here, the names alone could guide a choice. With
+`--show-all`, the LOW confidence label describes a coverage proxy. It gives
+no probability of a wrong call.
 
 For a failing control, change `return total - reserved` to `return total`
 in a copy of the script. Rerun the experiment. The named result assertion

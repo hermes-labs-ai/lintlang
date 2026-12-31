@@ -10,13 +10,13 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python
 From the LintLang checkout, replay a missing skill description and its repair:
 
 ```sh
-uv tool install lintlang==0.10.0
+uv tool install lintlang==1.0.1
 lintlang scan --fail-on fail -- examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md
 lintlang scan --fail-on fail -- examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md
 ```
 
 The first scan reports `H1.1` and exits `1`. The repaired file passes and exits `0`.
-In your own repository, run `lintlang scan -- AGENTS.md` or pass the path to one of your skills.
+In your own repository, run `lintlang scan --show-all -- AGENTS.md` or pass the path to one of your skills.
 
 ## Check future edits in Droid
 
