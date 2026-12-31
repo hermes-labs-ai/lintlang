@@ -455,7 +455,7 @@ and `--orchestration`. The default scan checks each file independently.
 For individual scans, the release-tagged skill is also available:
 
 ```bash
-gh skill install hermes-labs-ai/lintlang lintlang --pin v1.0.0 --agent codex --scope project
+gh skill install hermes-labs-ai/lintlang lintlang --pin v1.0.1 --agent codex --scope project
 ```
 
 The skill gives Codex project-local instructions for running LintLang and
@@ -512,7 +512,7 @@ uvx --from lintlang==0.10.0 --isolated \
   --fail-on fail
 ```
 
-To run these checks in GitHub Actions, copy the [pinned v0.10.0 step](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
+To run these checks in GitHub Actions, copy the [pinned v1.0.0 step](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#scan-several-roots-together).
 
 For an existing repository with known findings, record a reviewed baseline:
 

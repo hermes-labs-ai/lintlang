@@ -20,6 +20,14 @@ From the project root, run this with [uv](https://docs.astral.sh/uv/) and Python
 uvx --isolated lintlang scan --discover .
 ```
 
+To find instructions that contradict each other across files, add `--orchestration`.
+
+```bash
+uvx --isolated lintlang scan --discover . --orchestration
+```
+
+It compares rules such as “always run tests” and “never run tests” when the rest of the wording matches. It misses reworded conflicts and can report a false conflict, for example when no agent reads both files.
+
 For `REVIEW` or `FAIL`, start with the reported file and line. Check the suggested fix, edit the file and scan again. Use `--show-all` to see every finding.
 
 <a name="try-one-instruction"></a>
@@ -33,7 +41,7 @@ DeerFlow could select the right skill and still look for its script in the wrong
 
 In your browser, choose **Load file**, then **Run scan**.
 
-A default scan checks files separately. [Compare instructions across files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads) with `--orchestration`. A `PASS` can still include low or informational findings.
+A default scan checks files separately. [Replay a conflict across two files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads) with `--orchestration`. A `PASS` can still include low or informational findings.
 
 Still seeing the wrong tool called? [Check the description against a real result](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#when-the-wrong-tool-passes).
 

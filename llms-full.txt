@@ -133,7 +133,7 @@ for structural findings. None of these flags changes what arbitrary prose means.
 The GitHub initializer requires existing targets inside the nearest Git root.
 Repeat `--path` for multiple targets relative to that root.
 Automatic selection chooses one target. Use `--cross-file-preview` with
-explicit paths for the pinned preview. Identical workflows stay untouched.
+explicit paths to compare them with the released Action. Identical workflows stay untouched.
 Different content requires `--force`. See [GitHub CI](docs/github.md) for details.
 The initializer does not scan, commit, publish, or enable repository features.
 
@@ -973,7 +973,7 @@ From a source checkout:
 lintlang scan samples/bad_tool_descriptions.yaml
 ```
 
-Excerpt from `lintlang 1.0.0`:
+Excerpt from `lintlang 1.0.1`:
 
 ```text
 FAIL — 1 CRITICAL, 1 HIGH, 5 MEDIUM, 3 LOW
@@ -992,7 +992,7 @@ Only the install reaches the network to obtain the package and dependencies.
 Every `lintlang scan` below is offline.
 
 ```bash
-python -m pip install lintlang==1.0.0
+python -m pip install lintlang==1.0.1
 
 cat > /tmp/agent.yaml <<'YAML'
 system_prompt: |
@@ -1010,7 +1010,7 @@ YAML
 lintlang scan /tmp/agent.yaml --fail-on fail
 ```
 
-`lintlang 1.0.0` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
+`lintlang 1.0.1` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
 H1.1 identifies the empty tool description. This is a successful detection; do
 not hide the exit status with `|| true`. To use the newest package instead, run
 `python -m pip install --upgrade lintlang` and re-read the counts below as approximate.
@@ -1072,7 +1072,7 @@ for examples of both modes.
 Use the same inputs and outcomes with PowerShell-native temporary paths:
 
 ```powershell
-python -m pip install lintlang==1.0.0
+python -m pip install lintlang==1.0.1
 $badPath = Join-Path $env:TEMP "agent.yaml"
 $fixedPath = Join-Path $env:TEMP "agent-fixed.yaml"
 

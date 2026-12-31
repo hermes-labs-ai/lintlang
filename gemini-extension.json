@@ -1,5 +1,5 @@
 {
   "name": "lintlang",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Returns concise LintLang repair guidance after Gemini CLI changes language-bearing files."
 }

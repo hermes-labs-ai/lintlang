@@ -9,7 +9,7 @@ import yaml
 
 from lintlang.cli import main
 
-ACTION = "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
+ACTION = "hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151"
 WORKFLOW = Path(".github/workflows/lintlang.yml")
 MODE = ("--cross-file-preview", "--independent-roots")
 RULE = "Always report delivery errors to support."

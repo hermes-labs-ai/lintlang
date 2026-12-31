@@ -9,7 +9,7 @@ import yaml
 
 from lintlang.cli import main
 
-LINTLANG_V0100_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
+LINTLANG_V100_SHA = "ae37a92399350e66dcc2110d6d97373264a1a151"
 CHECKOUT_V7_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 SARIF_PATH = Path(".github/workflows/lintlang.yml")
 ADVISORY_PATH = Path(".github/workflows/lintlang-advisory.yml")
@@ -61,7 +61,7 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     upload_checkout, download, sarif_upload = upload["steps"]
     assert checkout["uses"] == upload_checkout["uses"] == f"actions/checkout@{CHECKOUT_V7_SHA}"
     assert checkout["with"]["persist-credentials"] is False
-    assert lintlang["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V0100_SHA}"
+    assert lintlang["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V100_SHA}"
     assert lintlang["with"] == {
         "path": "AGENTS.md",
         "fail-on": "fail",
@@ -80,7 +80,7 @@ def test_init_github_creates_pinned_sarif_workflow(tmp_path, monkeypatch, capsys
     assert download["with"]["name"] == preserve["with"]["name"]
     assert sarif_upload["uses"] == f"github/codeql-action/upload-sarif@{UPLOAD_SARIF_V4_SHA}"
     assert sarif_upload["with"]["sarif_file"] == preserve["with"]["path"]
-    assert f"lintlang@{LINTLANG_V0100_SHA} # v0.10.0" in text
+    assert f"lintlang@{LINTLANG_V100_SHA} # v1.0.0" in text
     out = capsys.readouterr().out
     assert f"Created: {SARIF_PATH}" in out
     assert f"Review before committing: {SARIF_PATH}" in out
@@ -105,8 +105,8 @@ def test_init_github_advisory_creates_a_read_only_pr_workflow(tmp_path, monkeypa
     assert checkout["uses"] == f"actions/checkout@{CHECKOUT_V7_SHA}"
     assert checkout["with"] == {"persist-credentials": False}
     assert scan["name"] == "Scan agent instructions"
-    assert scan["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V0100_SHA}"
-    assert scan["with"] == {"path": "AGENTS.md"}
+    assert scan["uses"] == f"hermes-labs-ai/lintlang@{LINTLANG_V100_SHA}"
+    assert scan["with"] == {"path": "AGENTS.md", "job-summary": "false"}
     assert sarif_path.read_bytes() == sarif_before
     assert f"Next: git status --short -- {ADVISORY_PATH}" in capsys.readouterr().out
 

@@ -10,8 +10,7 @@ import yaml
 
 from lintlang.cli import main
 
-STABLE = "hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
-PREVIEW = "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
+ACTION = "hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151"
 WORKFLOW = Path(".github/workflows/lintlang.yml")
 RULES = ("Always ask before sending email.", 'Check the "from" field: #1.')
 
@@ -46,7 +45,7 @@ def test_multiple_paths_preserve_order_and_workflow_policy(repository, capsys, a
     assert ("upload-sarif" in jobs) is not advisory
     job = jobs["inspect-instructions" if advisory else "scan"]
     [step] = [s for s in job["steps"] if s["uses"].startswith("hermes-labs-ai/lintlang@")]
-    assert step["uses"] == (PREVIEW if preview else STABLE)
+    assert step["uses"] == ACTION
     inputs = step["with"].copy()
     assert inputs.pop("paths").splitlines() == ["team #1", "AGENTS.md"]
     if preview:
@@ -55,7 +54,7 @@ def test_multiple_paths_preserve_order_and_workflow_policy(repository, capsys, a
             assert inputs.pop(name) == "true"
     policy = {"fail-on": "review" if preview else "fail", "sarif-file": "lintlang.sarif"}
     if advisory:
-        policy = {"job-summary": "false"} if preview else {}
+        policy = {"job-summary": "false"}
     assert inputs == policy
 
     capsys.readouterr()

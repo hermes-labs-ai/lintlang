@@ -13,7 +13,7 @@ The install example pins one release for reproducibility and uses
 [`uv`](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install 'lintlang==1.0.0'
+uv tool install 'lintlang==1.0.1'
 herdr plugin install hermes-labs-ai/lintlang/integrations/herdr
 ```
 

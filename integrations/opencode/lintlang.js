@@ -3,7 +3,7 @@
 const SUPPORTED_SUFFIXES = new Set([".json", ".md", ".prompt", ".py", ".txt", ".yaml", ".yml"])
 const EDIT_TOOLS = new Set(["edit", "multiedit", "patch", "write", "apply_patch"])
 const MAX_FINDINGS = 8
-const PINNED_VERSION = "1.0.0"
+const PINNED_VERSION = "1.0.1"
 
 // Each adapter installs as one standalone file. Both use the same CLI
 // contract, independently of the version recommended for fresh installs.

@@ -177,7 +177,7 @@ other hooks:
 ```yaml
 repos:
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v1.0.0
+    rev: v1.0.1
     hooks:
       - id: lintlang
 ```
@@ -373,7 +373,7 @@ other instruction files.
 ```yaml
 repos:
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v1.0.0
+    rev: v1.0.1
     hooks:
       - id: lintlang
         name: Lint Claude Code project rules
@@ -413,7 +413,7 @@ other instruction files.
 ```yaml
 repos:
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v1.0.0
+    rev: v1.0.1
     hooks:
       - id: lintlang
         name: Lint Copilot project agents
@@ -503,7 +503,7 @@ Review a proposed change for missing test coverage.
 From the project root, scan that exact file with the released CLI:
 
 ```bash
-uvx --from lintlang==1.0.0 lintlang scan --format json -- .cursor/rules/reviewer.mdc
+uvx --from lintlang==1.0.1 lintlang scan --format json -- .cursor/rules/reviewer.mdc
 ```
 
 Expect `FAIL` with `H1.1` for the missing description. Add
