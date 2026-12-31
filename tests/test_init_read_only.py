@@ -130,3 +130,29 @@ def test_modes_are_mutually_exclusive(modes):
 
 def test_check_preserves_existing_cross_file_preview_abbreviation(capsys):
     assert _render(capsys, ("--c", *PREVIEW[1:])) == _render(capsys, PREVIEW)
+
+
+@pytest.mark.parametrize(("options", "old_pin"), [
+    ((), "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0"),
+    (("--advisory",), "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0"),
+    (PREVIEW, "10561e8f45db1058776a17f800025090bf342476 # unreleased main preview"),
+])
+def test_workflow_from_an_older_cli_drifts_until_force_updates_it(capsys, options, old_pin):
+    rendered = _render(capsys, options)
+    current = "ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0"
+    assert rendered.count(f"hermes-labs-ai/lintlang@{current}") == 1
+    old = rendered.replace(current, old_pin)
+    path = WORKFLOW.with_name("lintlang-advisory.yml") if "--advisory" in options else WORKFLOW
+    path.parent.mkdir(parents=True)
+    path.write_text(old, encoding="utf-8")
+
+    _check(capsys, options, 1)
+    assert main([*INIT, *options]) == 1
+    assert "--stdout" in capsys.readouterr().err
+    assert _render(capsys, options) == rendered
+    assert path.read_text(encoding="utf-8") == old
+
+    assert main([*INIT, *options, "--force"]) == 0
+    capsys.readouterr()
+    assert path.read_text(encoding="utf-8") == rendered
+    _check(capsys, options, 0)

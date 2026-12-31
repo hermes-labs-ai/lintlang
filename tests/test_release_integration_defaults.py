@@ -9,10 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
-# The pooled and independent recipes use the same unreleased scanner.
-CROSS_FILE_PREVIEW_PIN = (
-    "uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview"
-)
+# The initializer, its guide and the hosted consumers use the first release
+# with every cross-file input.
+INIT_PIN = "uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0"
 FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
 
@@ -32,17 +31,16 @@ def test_release_integration_defaults_do_not_regress():
 
 def test_released_action_pins_match_the_maintained_release():
     expected = f"uses: hermes-labs-ai/lintlang@{ACTION_SHA} # v0.10.0"
-    preview_counts = {".github/workflows/ci.yml": 2, "docs/github.md": 2}
     for path, count in {
         "src/lintlang/github_init.py": 2,
-        ".github/workflows/ci.yml": 2,
+        ".github/workflows/ci.yml": 4,
+        "docs/github.md": 4,
         ".github/workflows/lintlang.yml": 1,
         ".github/workflows/lintlang-advisory.yml": 1,
         ".github/workflows/skill-advisory.yml": 1,
         ".github/workflows/shared/lintlang.md": 1,
         "examples/github-code-scanning.yml": 1,
         "examples/github-reviewdog.yml": 1,
-        "docs/github.md": 2,
         "docs/baselines.md": 1,
     }.items():
         lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
@@ -51,8 +49,8 @@ def test_released_action_pins_match_the_maintained_release():
             for line in lines
             if "uses: hermes-labs-ai/lintlang@" in line
         ]
-        assert pins.count(CROSS_FILE_PREVIEW_PIN) == preview_counts.get(path, 0), path
-        assert [pin for pin in pins if pin != CROSS_FILE_PREVIEW_PIN] == [expected] * count, path
+        current = path in {"src/lintlang/github_init.py", ".github/workflows/ci.yml", "docs/github.md"}
+        assert pins == [INIT_PIN if current else expected] * count, path
 
 
 def test_codespaces_configuration_uses_the_published_feature_example():

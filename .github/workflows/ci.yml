@@ -290,7 +290,7 @@ jobs:
       - name: Check the pinned workspace Action from the guide
         id: pinned-workspaces
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           workspace-roots: |-
             samples/fixtures/independent-roots/parcels
@@ -339,7 +339,7 @@ jobs:
       - name: Run the pinned cross-file preview as a consumer
         id: pinned-preview
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476 # unreleased main preview
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           paths: |
             instructions/AGENTS.md
@@ -371,7 +371,7 @@ jobs:
           PY
 
       - name: Released Action writes clean SARIF
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           path: samples/clean_config.yaml
           sarif-file: lintlang-clean.sarif
@@ -379,7 +379,7 @@ jobs:
       - name: Released Action writes failing SARIF
         id: released-failing-scan
         continue-on-error: true
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           path: samples/bad_tool_descriptions.yaml
           fail-on: fail
@@ -388,7 +388,7 @@ jobs:
       - name: Assert released Action version, findings, and exit code
         env:
           BAD_ACTION_OUTCOME: ${{ steps.released-failing-scan.outcome }}
-          EXPECTED_LINTLANG_VERSION: "0.10.0"
+          EXPECTED_LINTLANG_VERSION: "1.0.0"
         run: |
           test "$BAD_ACTION_OUTCOME" = failure
           python - <<'PY'

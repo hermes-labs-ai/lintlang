@@ -36,8 +36,6 @@ DEFAULT_INPUT_ORDER = (
     Path("AGENTS.override.md"),
 )
 
-_PREVIEW_PIN = "10561e8f45db1058776a17f800025090bf342476"
-
 _WORKFLOW = """name: LintLang
 
 on:
@@ -57,7 +55,7 @@ jobs:
           persist-credentials: false
 
       - name: Scan agent instructions
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           __LINTLANG_INPUTS__
           fail-on: __LINTLANG_THRESHOLD__
@@ -115,7 +113,7 @@ jobs:
           persist-credentials: false
 
       - name: Scan agent instructions
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           __LINTLANG_INPUTS__
 """
@@ -147,7 +145,7 @@ def configure_init_parser(subparsers: argparse._SubParsersAction) -> None:
         "--cross-file-preview",
         action="store_true",
         help=(
-            "Use the pinned unreleased Action for opposite directives, repetitions and priority claims. "
+            "Compare files for opposite directives, repetitions and priority claims with the pinned release. "
             "Requires explicit --path. Blocks on REVIEW or worse unless --advisory"
         ),
     )
@@ -232,7 +230,7 @@ def _literal_line(value: str, option: str) -> str:
 
 
 def _workflow(
-    targets: list[str], template: str, preview_pin: str | None, required: list[str],
+    targets: list[str], template: str, cross_file: bool, required: list[str],
     workspace_names: list[str] | None,
 ) -> str:
     # Quoted YAML scalars preserve literal indentation, punctuation and
@@ -243,18 +241,14 @@ def _workflow(
     inputs = [f"{key}: " + json.dumps("\n".join(targets), ensure_ascii=False)]
     if workspace_names:
         inputs.append("also-discover: " + json.dumps("\n".join(workspace_names), ensure_ascii=False))
-    if preview_pin:
+    if template == _ADVISORY_WORKFLOW:
         # Generated advisory workflows have always reported to the log only.
-        if template == _ADVISORY_WORKFLOW:
-            inputs.append('job-summary: "false"')
-        # Change only the Action revision, before inserting any user values.
-        prefix, separator, rest = template.partition("hermes-labs-ai/lintlang@")
-        _, body = rest.split("\n", 1)
-        template = f"{prefix}{separator}{preview_pin} # unreleased main preview\n{body}"
+        inputs.append('job-summary: "false"')
+    if cross_file:
         inputs.extend(f'{name}: "true"' for name in ("orchestration", "repeated-directives", "priority-claims"))
         if required:
             inputs.append("required-directives: " + json.dumps("\n".join(required), ensure_ascii=False))
-    template = template.replace("__LINTLANG_THRESHOLD__", "review" if preview_pin else "fail")
+    template = template.replace("__LINTLANG_THRESHOLD__", "review" if cross_file else "fail")
     return template.replace("__LINTLANG_INPUTS__", "\n          ".join(inputs))
 
 
@@ -377,7 +371,6 @@ def run_init(args: argparse.Namespace) -> int:
             if not target.isprintable():
                 raise ValueError("--path must resolve to printable text")
             targets.append(_literal_line(target, "--path"))
-        preview_pin = _PREVIEW_PIN if args.cross_file_preview else None
         workspace_names = None
         if args.independent_roots:
             directories = [root / target for target in targets]
@@ -403,7 +396,7 @@ def run_init(args: argparse.Namespace) -> int:
     else:
         workflow_path, template = _WORKFLOW_PATH, _WORKFLOW
     destination = root / workflow_path
-    content = _workflow(targets, template, preview_pin, required, workspace_names)
+    content = _workflow(targets, template, args.cross_file_preview, required, workspace_names)
     if args.stdout:
         try:
             sys.stdout.write(content)
@@ -424,8 +417,8 @@ def run_init(args: argparse.Namespace) -> int:
     if args.check:
         print(f"Up to date: {workflow_path}")
         return 0
-    if preview_pin:
-        print(f"Cross-file preview: unreleased Action {preview_pin}")
+    if args.cross_file_preview:
+        print("Cross-file checks: opposite directives, repetitions and priority claims")
     summary = ", ".join(targets)
     if action == "Up to date":
         print(f"Up to date: {workflow_path} scans {summary}")
