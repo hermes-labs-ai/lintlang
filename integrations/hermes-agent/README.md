@@ -1,10 +1,17 @@
 # LintLang for Hermes Agent
 
-LintLang adds a bounded `pre_verify` check for changed agent instructions and configuration. It requires Hermes Agent 0.23.6 or later.
+LintLang adds a bounded `pre_verify` check for changed agent instructions and configuration. It requires Hermes Agent 0.23.6 or later. Hermes Labs develops this plugin independently of Nous Research.
 
 ## Install
 
-For a direct install from this repository, run these commands in a terminal. See [how Hermes Agent enables plugins](https://hermesagent.com/docs/user-guide/features/plugins#plugins-are-opt-in-with-a-few-exceptions).
+Choose one route per profile. The [Hermes Agent v1.1.2 catalog](https://github.com/NousResearch/hermes-agent/blob/v1.1.2/plugin-catalog/lintlang.yaml) pins [revision `41bd7ac`](https://github.com/hermes-labs-ai/lintlang/blob/41bd7ac54ddac7c29eac83df5ff5e221721c7a03/integrations/hermes-agent/plugin.yaml) with LintLang 0.10.0. Other catalogs can pin a different revision.
+
+```bash
+hermes plugins install lintlang --enable
+hermes plugins list
+```
+
+To install directly from this repository instead, run these commands in a terminal.
 
 ```bash
 hermes plugins install hermes-labs-ai/lintlang/integrations/hermes-agent --enable
@@ -13,11 +20,11 @@ hermes plugins list
 
 The plugin requests LintLang 0.10.0 from PyPI. When Hermes asks whether to prepare that dependency, review the request and answer `y` if you approve.
 
-Check the `lintlang` row in `hermes plugins list`. In a noninteractive shell, Hermes Agent 1.0.3 can report `Installed` and leave the plugin disabled. If the row says `not enabled`, run `hermes plugins enable lintlang` in a terminal and check the list again. Start a fresh Hermes session once the plugin is enabled.
-
-The short command `hermes plugins install lintlang` uses the [Hermes Agent catalog](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/lintlang.yaml), which pins its own revision. Check that entry before comparing results. The [0.9.1 catalog build](https://github.com/hermes-labs-ai/lintlang/blob/0eb8715d936c1a2f0888e80fa7d233b110ee4c89/integrations/hermes-agent/plugin.yaml) does not check descriptions inside MCP output schemas. Use one install route per profile.
+Check the `lintlang` row in `hermes plugins list`. See [how Hermes Agent enables plugins](https://hermesagent.com/docs/user-guide/features/plugins#plugins-are-opt-in-with-a-few-exceptions). In a noninteractive shell, Hermes Agent 1.0.3 can report `Installed` and leave the plugin disabled. If the row says `not enabled`, run `hermes plugins enable lintlang` in a terminal and check the list again. Start a fresh Hermes session once the plugin is enabled.
 
 ## Try an output description
+
+Check the installed version first. The [older 0.9.1 build](https://github.com/hermes-labs-ai/lintlang/blob/0eb8715d936c1a2f0888e80fa7d233b110ee4c89/integrations/hermes-agent/plugin.yaml) skips descriptions inside MCP output schemas, so it misses the finding below.
 
 In a disposable project, use this fictional `tools-list.json` as a changed file in a coding turn.
 
@@ -36,13 +43,15 @@ In a disposable project, use this fictional `tools-list.json` as a changed file 
 }
 ```
 
-With the repository plugin, the first verification requests one correction for H2, an unbounded retry. Change the output description to `Retry once, then stop.` and compare the results locally.
+With LintLang 0.10.0, the first verification requests one correction for H2, an unbounded retry. Change the output description to `Retry once, then stop.` and compare the results locally.
 
 ```bash
 uvx --from lintlang==0.10.0 lintlang scan tools-list.json --fail-on fail
 ```
 
 The original returns FAIL (exit 1) and the edit returns PASS (exit 0). The check reads the saved definition without calling the train service.
+
+To see the same rule on a shorter prompt, [open the H2 example in the LintLang playground](https://lintlang.ai/playground?example=rule-h2#workbench). Choose **Run scan**, then **Load an example fix** and scan again.
 
 ## Checks and local access
 

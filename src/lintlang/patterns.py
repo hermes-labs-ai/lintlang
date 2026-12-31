@@ -620,6 +620,30 @@ def _is_bounded_or_descriptive(text: str, match: re.Match[str]) -> bool:
     return match.group().lower().startswith("loop") and bool(_LOOP_AS_NOUN.search(text[max(0, match.start() - 24) : match.start()]))
 
 
+# A standalone status report names an external component and a passive
+# result. Do not generalize this to agents or arbitrary "will retry" text.
+_CONTROLLER_STATUS = re.compile(
+    rf"\b(?:the{_WORD_GAP})?controller{_WORD_GAP}will{_WORD_GAP}(?P<action>retry{_WORD_GAP}until)"
+    rf"{_WORD_GAP}the{_WORD_GAP}[\w-]+{_WORD_GAP}is{_WORD_GAP}(?:successfully{_WORD_GAP})?[\w-]+ed\b\.?",
+    re.IGNORECASE,
+)
+
+
+def _is_controller_status(text: str, match: re.Match[str], scope: ScopeAnalysis) -> bool:
+    reports = _CONTROLLER_STATUS.finditer(text, max(0, match.start() - 64), match.end() + 128)
+    report = next((item for item in reports if item.span("action") == match.span()), None)
+    if report is None:
+        return False
+    if len(text) <= 192 and text.strip() == report.group():
+        return True
+    # analyze_scope has already marked complete quotes when an unrelated
+    # apostrophe prevents finishing the document. Preserve the same treatment
+    # as for a balanced document only if the entire statement was quoted.
+    if scope.unavailable_reason != "unclosed single-quote delimiter" or report.end() > len(scope.scopes):
+        return False
+    return all(kind is ScopeKind.QUOTED for kind in scope.scopes[report.start():report.end()])
+
+
 def _excluded_rerun_context(line: str) -> bool:
     # Trim only the edges. Searching for a trailing run can repeatedly
     # rescan an interior divider when prose follows it.
@@ -804,6 +828,8 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
             if _is_negated_prohibition(text, match.start()):
                 continue
             if _is_bounded_or_descriptive(text, match):
+                continue
+            if pattern == _RETRY_UNTIL_PATTERN and _is_controller_status(text, match, match_scope):
                 continue
             if pattern != _UNLIMITED_LOOP and config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
                 continue

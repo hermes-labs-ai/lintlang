@@ -20,7 +20,7 @@ From the project root, run this with [uv](https://docs.astral.sh/uv/) and Python
 uvx --isolated lintlang scan --discover .
 ```
 
-For `REV` (review) or `FAIL`, read the file’s report above the table. Check the suggested fix, edit the file and scan again.
+For `REVIEW` or `FAIL`, start with the reported file and line. Check the suggested fix, edit the file and scan again. Use `--show-all` to see every finding.
 
 <a name="try-one-instruction"></a>
 No files found? [Try one instruction](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#try-one-instruction) in an empty folder.
@@ -38,6 +38,8 @@ A default scan checks files separately. [Compare instructions across files](http
 Still seeing the wrong tool called? [Check the description against a real result](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#when-the-wrong-tool-passes).
 
 ## Put it in CI
+
+[Check a whole repository without editing paths](https://github.com/hermes-labs-ai/lintlang/blob/main/examples/github-discovery-advisory.yml). Save it as `.github/workflows/lintlang.yml`. [See what the counts mean](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-a-repository-without-choosing-paths).
 
 [Add a read-only pull request check for one skill](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-one-skill). Review findings before you [set a failure threshold](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#put-it-in-ci).
 
@@ -71,8 +73,10 @@ Still seeing the wrong tool called? [Check the description against a real result
   <img src="https://raw.githubusercontent.com/latchkey-dev/badges/main/latchkey-open-source-badge.png" alt="Latchkey Open Source Program" height="28">
 </a>
 
+LintLang is supported by [Harper’s Open Source Maintainer Program](https://harper.fast/).
+
 ## Contributing
 
 [Report a false positive or contribute](https://github.com/hermes-labs-ai/lintlang/blob/main/CONTRIBUTING.md) · [Security policy](https://github.com/hermes-labs-ai/lintlang/blob/main/SECURITY.md) · [Apache 2.0](https://github.com/hermes-labs-ai/lintlang/blob/main/LICENSE)
 
-Built and maintained by [Hermes Labs](https://hermes-labs.ai/), a [GitHub Technology Partner](https://github.com/marketplace/actions/lintlang-agent-config-linter).
+Built and maintained by [Hermes Labs](https://hermes-labs.ai/), a [GitHub Technology Partner](https://hermes-labs.ai/about#infrastructure). [LintLang on GitHub Marketplace](https://github.com/marketplace/actions/lintlang-agent-config-linter)
