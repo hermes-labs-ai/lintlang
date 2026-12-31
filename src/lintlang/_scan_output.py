@@ -14,7 +14,16 @@ from pathlib import Path
 from . import __version__
 from .herm import confidence_breakdown
 from .patterns import _reference_batch
-from .report import DIM, RESET, compute_verdict, format_markdown, format_summary_table, format_terminal, strip_ansi
+from .report import (
+    DIM,
+    RESET,
+    compute_verdict,
+    format_compact_terminal,
+    format_markdown,
+    format_summary_table,
+    format_terminal,
+    strip_ansi,
+)
 from .scanner import ScanResult, input_error_result
 from .workspace_args import UNENCODABLE_PATH
 
@@ -161,19 +170,35 @@ def _terminal(
     review_note: Callable[[], str],
 ) -> None:
     use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    if args.show_all:
+        _terminal_details(args, results, baseline_counts, started, use_color)
+    elif results:
+        summary = format_compact_terminal(
+            results, elapsed=time.monotonic() - started, show_suggestions=not args.no_suggestions,
+            baseline_count=sum(baseline_counts.values()) if args.baseline else None,
+        )
+        print(summary if use_color else strip_ansi(summary))
+    if review_sink is not None and any(r.structural_findings for r in results.values()):
+        with _reference_batch(enabled=False):
+            review_sink(review_note())
+    if sys.stdout.isatty():
+        pointer = f"  {DIM}lintlang v{__version__} — https://github.com/hermes-labs-ai/lintlang{RESET}"
+        print(pointer if use_color else strip_ansi(pointer))
+
+
+def _terminal_details(
+    args: argparse.Namespace, results: dict[str, ScanResult], baseline_counts: dict[str, int],
+    started: float, use_color: bool,
+) -> None:
     skipped = []
     for key, result in results.items():
-        # In a multi-file scan clean files need only a summary row.
-        if len(results) > 1 and result.input_error is None:
-            if result.skipped is not None:
-                skipped.append(result)
-                continue
-            if not result.structural_findings and not result.notes:
-                continue
+        if len(results) > 1 and result.input_error is None and result.skipped is not None:
+            skipped.append(result)
+            continue
         rendered = format_terminal(
             result, show_suggestions=not args.no_suggestions,
             baseline_count=baseline_counts.get(key, 0) if args.baseline else None,
-            show_all=args.show_all,
+            show_all=True,
         )
         print(rendered if use_color else strip_ansi(rendered))
     if skipped:
@@ -181,18 +206,12 @@ def _terminal(
         for result in skipped:
             print(f"    - {result.file}: {result.skipped}")
         print()
-    if review_sink is not None and any(r.structural_findings for r in results.values()):
-        with _reference_batch(enabled=False):
-            review_sink(review_note())
     if len(results) > 1:
         summary = format_summary_table(results, time.monotonic() - started)
         # Summary rows include the original keys, even for input errors.
         if UNENCODABLE_PATH.search(summary):
             summary = summary.encode("utf-8", "backslashreplace").decode("utf-8")
         print(summary if use_color else strip_ansi(summary))
-    if sys.stdout.isatty():
-        pointer = f"  {DIM}lintlang v{__version__} — https://github.com/hermes-labs-ai/lintlang{RESET}"
-        print(pointer if use_color else strip_ansi(pointer))
 
 
 def emit_report(

@@ -89,7 +89,7 @@ def test_guide_example_runs_as_published(repo, capsys):
     assert status == 1
     published_line = _fences("text")[1]
     assert published_line in out
-    assert "Baseline: 1 recorded finding(s) acknowledged" in out
+    assert "Baseline: 2 recorded finding(s) acknowledged" in out
 
     agents = repo / "AGENTS.md"
     agents.write_text(

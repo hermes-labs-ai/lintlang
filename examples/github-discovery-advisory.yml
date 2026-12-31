@@ -1,0 +1,22 @@
+name: LintLang
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  lintlang:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check agent instructions
+        shell: bash
+        run: |
+          pipx run --spec lintlang==0.10.0 lintlang scan --discover . --allow-empty --min-severity medium --format json 2>/dev/null |
+            python3 -I -c 'import json, sys
+          from collections import Counter
+          counts = Counter(row["verdict"] for row in json.load(sys.stdin))
+          order = ("ERROR", "FAIL", "REVIEW", "PASS", "SKIPPED")
+          summary = ", ".join(f"{v} {counts[v]}" for v in order if counts[v])
+          print("LintLang — " + (summary or "No matching files"))
+          sys.exit(bool(counts["ERROR"]))' >> "$GITHUB_STEP_SUMMARY"
