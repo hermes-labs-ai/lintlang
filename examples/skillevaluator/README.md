@@ -18,7 +18,7 @@ Add LintLang explicitly to use both released tools:
 
 ```bash
 uv run --isolated --no-project --python 3.13 --with 'skillevaluator==1.4.0' \
-  --with 'lintlang==0.10.0' python examples/skillevaluator/check.py "$skill_dir" \
+  --with 'lintlang==1.0.1' python examples/skillevaluator/check.py "$skill_dir" \
   --lintlang --output reports/quality-and-lint
 ```
 
@@ -58,7 +58,7 @@ Delete `Return only XML.` and rerun with a new output directory. The native
 quality result stays the same and the advisory becomes `clean` (`PASS`).
 Putting `Return only XML.` in a fenced example instead also leaves the
 advisory clean. H6 can also flag valid format branches and inline quotes.
-For example, 0.10.0 flags `If the user requests JSON, respond in JSON.
+For example, 1.0.1 flags `If the user requests JSON, respond in JSON.
 Otherwise respond in Markdown.` Review the surrounding instructions before
 editing. Use a separate live evaluation to check whether an agent follows the
 format.

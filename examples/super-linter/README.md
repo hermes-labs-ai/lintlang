@@ -1,8 +1,9 @@
 # Check agent instructions with Super-Linter
 
 Run the LintLang hook through Super-Linter's built-in pre-commit runner. The
-[configuration](pre-commit-config.yaml) pins LintLang 0.10.0 and fails for
-high or critical findings. Medium findings are printed for review.
+[configuration](pre-commit-config.yaml) pins LintLang 1.0.1 and fails for
+high or critical findings. Medium findings are printed for review. The 1.0 hook also
+selects `AGENTS.override.md`, which the 0.10.0 hook skipped.
 
 ## Add it to the existing job
 

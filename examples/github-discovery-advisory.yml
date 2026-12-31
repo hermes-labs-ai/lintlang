@@ -12,7 +12,7 @@ jobs:
       - name: Check agent instructions
         shell: bash
         run: |
-          pipx run --spec lintlang==0.10.0 lintlang scan --discover . --allow-empty --min-severity medium --format json 2>/dev/null |
+          pipx run --spec lintlang==1.0.1 lintlang scan --discover . --allow-empty --min-severity medium --format json 2>/dev/null |
             python3 -I -c 'import json, sys
           from collections import Counter
           counts = Counter(row["verdict"] for row in json.load(sys.stdin))

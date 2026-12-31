@@ -17,7 +17,7 @@ Draft release notes from merged pull requests.
 ```
 
 ```bash
-uvx --from lintlang==0.10.0 lintlang scan --fail-on fail -- .kiro/skills/release-notes-drafter/SKILL.md
+uvx --from lintlang==1.0.1 lintlang scan --fail-on fail -- .kiro/skills/release-notes-drafter/SKILL.md
 ```
 
 Expect `FAIL`, `H1.1` at line 3, and exit 1. Replace line 3 with `description: Draft release notes from merged pull requests when preparing a release.` and run the same command. Expect `PASS` and exit 0.
@@ -27,7 +27,7 @@ Expect `FAIL`, `H1.1` at line 3, and exit 1. Replace line 3 with `description: D
 Use Kiro CLI V3 or the current Kiro IDE on macOS or Linux. Install LintLang on the same machine as Kiro, and make `python3` and `lintlang` available on the PATH Kiro inherits.
 
 ```bash
-uv tool install lintlang==0.10.0
+uv tool install lintlang==1.0.1
 lintlang --version
 ```
 

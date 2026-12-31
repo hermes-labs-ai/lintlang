@@ -24,7 +24,7 @@ def recipe():
     assert scan["shell"] == "bash"
     cli, formatter = scan["run"].strip().split(" 2>/dev/null |", 1)
     assert shlex.split(cli) == [
-        "pipx", "run", "--spec", "lintlang==0.10.0", "lintlang", "scan", "--discover", ".",
+        "pipx", "run", "--spec", "lintlang==1.0.1", "lintlang", "scan", "--discover", ".",
         "--allow-empty", "--min-severity", "medium", "--format", "json",
     ]
     python, isolated, flag, source, append, dest = shlex.split(formatter)

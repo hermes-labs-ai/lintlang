@@ -67,7 +67,7 @@ def report(result: subprocess.CompletedProcess[str]) -> None:
         raise ValueError("LintLang could not scan this edit. Run `lintlang scan -- <file>` for details.")
     payload = json.loads(result.stdout)
     if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
-        raise ValueError("Unexpected LintLang report. Check `lintlang --version` and try version 0.10.0.")
+        raise ValueError("Unexpected LintLang report. Check `lintlang --version` and try version 1.0.1.")
     verdict = payload[0].get("verdict")
     findings = payload[0].get("structural_findings")
     if verdict not in ("PASS", "REVIEW", "FAIL") or not isinstance(findings, list):
@@ -103,7 +103,7 @@ def main() -> int:
         env["PATH"] = os.pathsep.join(entry for entry in os.get_exec_path() if os.path.isabs(entry))
         scanner = shutil.which("lintlang", path=env["PATH"])
         if scanner is None:
-            raise ValueError("Install LintLang 0.10.0 on Kiro's PATH, then retry the edit.")
+            raise ValueError("Install LintLang 1.0.1 on Kiro's PATH, then retry the edit.")
         report(scan(path, scanner, env))
         return 0
     except (json.JSONDecodeError, UnicodeError):

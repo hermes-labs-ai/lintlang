@@ -16,7 +16,7 @@ environment and a small skill package. This builds a ZIP with the folder layout 
 demo_dir="$(mktemp -d)"
 python3 -m venv "$demo_dir/venv"
 python="$demo_dir/venv/bin/python"
-"$python" -m pip install "lintlang==0.10.0"
+"$python" -m pip install "lintlang==1.0.1"
 checker=examples/skill-package-audit/check.py
 skill_dir="$demo_dir/retry-count"
 package="$demo_dir/retry-count.zip"

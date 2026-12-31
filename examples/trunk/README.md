@@ -2,7 +2,7 @@
 
 Run your agent-instruction review alongside your other Trunk linters. The
 [starter configuration](trunk.yaml) uses Trunk 1.29.0 and installs LintLang
-0.10.0 through Trunk's Python runtime.
+1.0.1 through Trunk's Python runtime.
 
 ## Try it in a scratch repository
 
@@ -50,7 +50,7 @@ input fails even under `level: none`.
 If Trunk skips a file, verify that Git tracks it and that the file name is in
 the selector. To diagnose a tool failure, open the report named under
 **Failures** or reproduce the scan from the project root with
-`uvx --isolated lintlang@0.10.0 scan -- AGENTS.md`, substituting the
+`uvx --isolated lintlang@1.0.1 scan -- AGENTS.md`, substituting the
 reported path.
 
 [Trunk custom linters](https://github.com/trunk-io/docs/blob/main/code-quality/overview/linters/custom-linters.md)

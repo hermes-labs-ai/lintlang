@@ -38,7 +38,7 @@ exits 0. A passing static scan cannot establish how an agent will behave.
 ## Requirements and removal
 
 The build uses the image user's Python 3.10+ and venv to install LintLang
-0.10.0 and a compatible PyYAML wheel from PyPI. It needs build-time access
+1.0.1 and a compatible PyYAML wheel from PyPI. It needs build-time access
 to PyPI and its file host. A missing wheel or a conflicting executable
 fails the build. The installation lives in the image, with no added
 persistent mounts, credentials or network permissions. Scans work offline.

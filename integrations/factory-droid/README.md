@@ -10,7 +10,7 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python
 From the LintLang checkout, replay a missing skill description and its repair:
 
 ```sh
-uv tool install lintlang==0.10.0
+uv tool install lintlang==1.0.1
 lintlang scan --fail-on fail -- examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md
 lintlang scan --fail-on fail -- examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md
 ```

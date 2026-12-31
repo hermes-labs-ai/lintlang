@@ -7,10 +7,10 @@ edits and saves, including changes you have yet to write to disk.
 
 Use Neovim 0.11 or later on macOS or Linux. Install
 [EFM Language Server](https://github.com/mattn/efm-langserver#installation),
-`jq`, and LintLang 0.10.0. All three commands must be on Neovim's `PATH`.
+`jq`, and LintLang 1.0.1. All three commands must be on Neovim's `PATH`.
 
 ```sh
-uv tool install 'lintlang==0.10.0'
+uv tool install 'lintlang==1.0.1'
 ```
 
 From this directory, copy both files to your Neovim configuration. Use

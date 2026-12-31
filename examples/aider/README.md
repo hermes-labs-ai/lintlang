@@ -8,11 +8,12 @@ for programming languages. [Aider linting](https://aider.chat/docs/usage/lint-te
 ## Set up one project
 
 Use a POSIX shell and install the two tools into separate environments. The
-example was verified with Python 3.12, Aider 0.86.2, and LintLang 0.10.0.
+example was verified in Aider 0.86.2 with Python 3.12 and LintLang 0.10.0. The
+lint script gives the same finding and exit codes with LintLang 1.0.1.
 
 ```bash
 uv tool install --python 3.12 'aider-chat==0.86.2'
-uv tool install --python 3.12 'lintlang==0.10.0'
+uv tool install --python 3.12 'lintlang==1.0.1'
 aider --version
 lintlang --version
 ```
@@ -43,7 +44,8 @@ and repeat the command. The repair clears the diagnostic.
 ## Use it during edits and in CI
 
 Start Aider as usual. After Aider edits a matching Markdown file, it runs the
-check and prints the report, including lower-severity findings. A high or
+check and prints the report. LintLang 1.0 leaves low-severity findings out of
+that report unless you add `--show-all` to the script. A high or
 critical finding or an input error makes the scanner return nonzero and can
 trigger Aider's offer to repair the file.
 
@@ -57,7 +59,7 @@ Aider 0.86.2 can exit zero from `aider --lint` after printing a finding. In CI,
 call LintLang directly with the files that should block the check:
 
 ```bash
-uvx --from lintlang==0.10.0 lintlang scan --fail-on fail -- CONVENTIONS.md
+uvx --from lintlang==1.0.1 lintlang scan --fail-on fail -- CONVENTIONS.md
 ```
 
 The shell command returns nonzero for a high or critical finding or an input

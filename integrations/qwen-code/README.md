@@ -11,7 +11,7 @@ extension in this directory and install the scanner on the PATH that launches
 Qwen Code.
 
 ```sh
-pipx install lintlang==0.10.0
+pipx install lintlang==1.0.1
 lintlang --version
 ```
 
@@ -72,7 +72,7 @@ short advisory containing only the finding count, rule IDs, severities, and line
 numbers. The advisory can appear in the session transcript and model context.
 Edits stay in place and the session continues.
 
-If a finding is missing, check that `lintlang --version` returns 0.10.0 in the
+If a finding is missing, check that `lintlang --version` returns 1.0.1 in the
 environment that starts Qwen Code, then check `qwen extensions list` from the
 project root. Run the same scan directly to check what LintLang inspected.
 

@@ -3,7 +3,7 @@
   "scripts": [
     {
       "name": "Lint agent instructions",
-      "command": "uvx --from lintlang==0.10.0 lintlang scan --discover . --fail-on review",
+      "command": "uvx --from lintlang==1.0.1 lintlang scan --discover . --fail-on review",
       "icon": "lint"
     }
   ]

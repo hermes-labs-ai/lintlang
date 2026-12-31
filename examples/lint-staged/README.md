@@ -7,11 +7,11 @@ plus GitHub Copilot instructions under the root `.github` directory.
 
 ## Setup
 
-1. Install LintLang 0.10.0 with [uv](https://docs.astral.sh/uv/getting-started/installation/)
+1. Install LintLang 1.0.1 with [uv](https://docs.astral.sh/uv/getting-started/installation/)
    and confirm that the executable is on the hook's PATH.
 
    ```sh
-   uv tool install lintlang==0.10.0
+   uv tool install lintlang==1.0.1
    lintlang --version
    ```
 

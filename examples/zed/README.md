@@ -8,10 +8,10 @@ no model calls and leaves input files unchanged.
 
 ## Set up the tasks
 
-1. Install the tested version with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+1. Install LintLang 1.0.1 with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
    ```sh
-   uv tool install lintlang==0.10.0
+   uv tool install lintlang==1.0.1
    lintlang --version
    ```
 
@@ -53,6 +53,8 @@ pick up the new file path. By default, Zed reruns with the original task context
   [Zed loads project instructions in priority order](https://zed.dev/docs/ai/instructions).
   If it loads a file outside the discovery list, open that file and use the
   current-file task.
+- LintLang 1.0 leaves low-severity findings out of the terminal report. Add
+  `--show-all` to a task to see them.
 - Findings are advisory. A task can finish successfully while the report
   shows `REVIEW` or `FAIL`. Missing files, empty discovery, and invalid input
   fail the task. Read the report before interpreting Zed's completion status.

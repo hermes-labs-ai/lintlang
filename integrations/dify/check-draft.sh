@@ -31,7 +31,7 @@ esac
 
 # Require a successful export before starting the isolated scanner environment.
 response=$(difyctl "${export_args[@]}")
-source_pin='git+https://github.com/hermes-labs-ai/lintlang.git@13748473c5ad6bdb93daf9f432149d61740d2201'
+source_pin='lintlang==1.0.1'
 validate_and_scan=$(cat <<'PYTHON'
 import io
 import json

@@ -87,7 +87,7 @@ def test_missing_lintlang_has_recovery_instruction(tmp_path, monkeypatch):
     monkeypatch.setattr(hook.shutil, "which", lambda *args, **kwargs: None)
     result = hook.review(tmp_path / "AGENTS.md", b"Instructions")
     assert "unavailable on PATH" in result
-    assert "uv tool install 'lintlang==0.10.0'" in result
+    assert "uv tool install 'lintlang==1.0.1'" in result
 
 
 def test_open_checks_parent_at_read_time_and_skips_fifos(tmp_path):

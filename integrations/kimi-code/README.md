@@ -7,7 +7,7 @@ Review an edited `AGENTS.md` or `SKILL.md` as soon as Kimi finishes writing it. 
 Use Kimi Code CLI 2.10.0 or newer on macOS or Linux. Install the CLI into the same environment that launches Kimi, then clone LintLang somewhere outside the project you want to review.
 
 ```sh
-uv tool install 'lintlang==0.10.0'
+uv tool install 'lintlang==1.0.1'
 lintlang --version
 python3 --version
 mkdir -p "$HOME/src"

@@ -10,7 +10,7 @@ From `examples/dotnet-skill-loading`, use the .NET 10 SDK and `uv`. The first sc
 skill=./skills/meeting-notes
 expected='Produce decisions and assigned follow-ups from meeting transcripts. Use when the user asks for meeting notes.'
 probe_bin="$(mktemp -d)"
-uvx --from lintlang==0.10.0 lintlang scan "$skill/SKILL.md" --fail-on fail
+uvx --from lintlang==1.0.1 lintlang scan "$skill/SKILL.md" --fail-on fail
 dotnet build check-description.cs --output "$probe_bin"
 dotnet "$probe_bin/check-description.dll" "$skill" "$expected"
 ```
@@ -29,7 +29,7 @@ description: Produce decisions and assigned follow-ups from meeting transcripts.
 In the same shell, reuse the warmed uv cache and the compiled probe. The probe reads the edited file on each run.
 
 ```sh
-uvx --offline --from lintlang==0.10.0 lintlang scan "$skill/SKILL.md" --fail-on fail
+uvx --offline --from lintlang==1.0.1 lintlang scan "$skill/SKILL.md" --fail-on fail
 dotnet "$probe_bin/check-description.dll" "$skill" "$expected"
 ```
 

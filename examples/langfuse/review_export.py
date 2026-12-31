@@ -74,7 +74,7 @@ def scan(text, label, fail_on):
         ]
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError, TypeError):
         raise ValueError(
-            f"{label}: scan did not complete. Confirm LintLang 0.10.0 is installed in this Python."
+            f"{label}: scan did not complete. Confirm LintLang 1.0.1 is installed in this Python."
         ) from None
 
     print(f"{label}: {verdict}")

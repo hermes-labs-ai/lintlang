@@ -15,10 +15,10 @@ tools:
       runtime: python
       package: lintlang
       shims: [lintlang]
-      known_good_version: 0.10.0
+      known_good_version: 1.0.1
 lint:
   enabled:
-    - lintlang@0.10.0
+    - lintlang@1.0.1
   files:
     - name: lintlang-agent-instructions
       filenames: [AGENTS.md, SKILL.md, agent.yaml]

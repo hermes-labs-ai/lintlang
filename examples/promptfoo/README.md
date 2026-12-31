@@ -12,7 +12,7 @@ directory in a checkout, install the pinned versions in local environments:
 
 ```sh
 python3 -m venv .venv
-.venv/bin/pip install 'lintlang==0.10.0'
+.venv/bin/pip install 'lintlang==1.0.1'
 npm install --prefix .promptfoo-tools --no-audit --no-fund 'promptfoo@0.128.0'
 export PATH="$PWD/.venv/bin:$PWD/.promptfoo-tools/node_modules/.bin:$PATH"
 ```

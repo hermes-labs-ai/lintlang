@@ -7,22 +7,21 @@ description budget in the Agent Skills specification. The example checks the
 decoded frontmatter field before shipping. A YAML block scalar can look short
 line by line and exceed the limit as one value. [Agent Skills specification](https://agentskills.io/specification#description-field)
 
-From this example's directory, use Python 3.10 or later with LintLang 0.10.0
+From this example's directory, use Python 3.10 or later with LintLang 1.0.1
 installed in your development environment.
 
 ```bash
-python -m pip install 'lintlang==0.10.0'
+python -m pip install 'lintlang==1.0.1'
 lintlang scan fixtures/broken/release-drafter/SKILL.md --patterns H1 --fail-on fail
 lintlang scan fixtures/fixed/release-drafter/SKILL.md --patterns H1 --fail-on fail
 ```
 
 The first scan reports HIGH `H1.7` on `frontmatter.description` and exits 1.
 The repair retains the task and trigger in the description. The second scan
-exits 0. The [recorded output](expected-output.txt) uses this source
-checkout's compact format. LintLang 0.10.0 prints a longer report with
-the same finding and exit codes.
+exits 0. LintLang 1.0.1 prints the [recorded output](expected-output.txt).
+LintLang 0.10.0 prints a longer report with the same finding and exit codes.
 
-To reproduce the recorded format without replacing your installed version,
+To run this source checkout without replacing your installed version,
 use [uv](https://docs.astral.sh/uv/) from this example's directory. Repeat
 the two scan commands above, replacing the initial `lintlang` in each with
 `uvx --quiet --isolated --from ../../.. lintlang`.
@@ -36,7 +35,7 @@ changes the files, scan the staged copies that the release actually installs.
 ```yaml
 - name: Check shipped skill descriptions
   run: |
-    python -m pip install 'lintlang==0.10.0'
+    python -m pip install 'lintlang==1.0.1'
     lintlang scan \
       skills/release-drafter/SKILL.md \
       skills/changelog-reviewer/SKILL.md \

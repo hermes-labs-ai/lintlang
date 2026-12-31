@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 INSTRUCTION_NAMES = {"AGENTS.md", "SKILL.md"}
-INSTALL = "uv tool install 'lintlang==0.10.0'"
+INSTALL = "uv tool install 'lintlang==1.0.1'"
 FINDING_CODE = re.compile(r"[HPO][1-9](?:\.[0-9]+)?")
 MAX_WRITE_RESULT = 2000  # Kimi Code 2.10 sends at most this many characters.
 MAX_FILE_BYTES = 512 * 1024

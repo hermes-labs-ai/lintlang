@@ -1,14 +1,14 @@
 pkgname=lintlang
-pkgver=0.10.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc='Static linter for AI agent instructions and skill metadata'
 arch=('any')
 url='https://lintlang.ai/'
 license=('Apache-2.0')
-depends=('python' 'python-yaml>=6.0.3' 'python-yaml<6.0.5')
+depends=('python' 'python-yaml>=6.0.3' 'python-yaml<6.0.6')
 makedepends=('python-build' 'python-hatchling' 'python-installer')
 source=("https://files.pythonhosted.org/packages/source/l/lintlang/$pkgname-$pkgver.tar.gz")
-sha256sums=('d0093b1492769d4f5b50125bb932fa1bfb896ca672da5c58175bcf0b78f03c09')
+sha256sums=('223f747eaf88563cd19013586258561b1425021ef65f3b68576261f1283234cb')
 
 build() {
   cd "$pkgname-$pkgver"
