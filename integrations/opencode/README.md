@@ -45,7 +45,7 @@ front matter.
 
 ## OpenCode V2.4.5
 
-For LintLang 0.10.0, use [the V2 adapter in this checkout](v2/index.js).
+Use [the V2 adapter in this checkout](v2/index.js).
 From the repository root, start with an empty scratch project and copy the
 adapter into it. These commands stop if the plugin directory already exists.
 

@@ -190,21 +190,23 @@ pre-commit run lintlang
 pre-commit run lintlang --all-files
 ```
 
-The hook natively selects pre-commit's own changed-file list, filtered to a
-conservative `files:` regex that matches only recognized agent-instruction
-paths: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, or `.windsurfrules` at any depth;
-`agent.yaml`/`.yml`/`.json`; `.mcp.json` or `mcp.json`;
-`.github/copilot-instructions.md`;
-`*.instructions.md` under `.github/instructions/`; and `*.mdc` (Cursor
-rules) at any depth. It runs — and scans every changed file that
-matches — only when a commit or `--all-files` touches one of those paths; it
-does not run unconditionally on unrelated commits, and it does not need a
-configured path for that default behavior.
+The default 1.0 hook filters the files pre-commit passes to it. It checks
+staged files on commit and tracked files with `--all-files`. The
+[hook manifest](../.pre-commit-hooks.yaml) selects the following paths,
+including matches in nested projects.
 
-With the `v0.10.0` pin above, use the [explicit-path check for Codex overrides](codex-instruction-overrides.md).
-The source hook in this checkout also selects `AGENTS.override.md` by name and
-Markdown under `.claude/rules/`. The [project rules setup](#claude-code-project-rules)
-shows how to opt into that layout with the released hook.
+- `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`,
+  `.windsurfrules` and `*.mdc`
+- `agent.yaml`, `agent.yml`, `agent.json`, `.mcp.json` and `mcp.json`
+- `.github/copilot-instructions.md` and `*.instructions.md` under
+  `.github/instructions/`
+- Markdown files under `.kiro/steering/` and `.claude/rules/`, plus
+  Markdown files under `.github/agents/` outside hidden paths
+
+If no path matches, pre-commit skips the hook. For projects pinned to
+0.10.0, use the [explicit-path check for Codex overrides](codex-instruction-overrides.md).
+The [Claude Code](#claude-code-project-rules) and [Copilot](#github-copilot-project-agents)
+examples below show how to limit a blocking check to one directory.
 
 An explicit `args:` entry is optional, and it is not a way to override the
 hook's selection. pre-commit appends the changed
@@ -363,9 +365,10 @@ reports H2. Set an attempt limit and specify what happens if it is reached.
 uvx --isolated --from lintlang==0.10.0 lintlang scan --fail-on fail -- .claude/rules/backend/retries.md
 ```
 
-For recurring checks, add this hook to the `repos` list in
-`.pre-commit-config.yaml`. Keep a separate `lintlang` hook entry if you also
-use the standard filter for other instruction files.
+The default 1.0 hook already includes Claude Code project rules. To block
+only on failures in those rules, add this entry under `repos` in
+`.pre-commit-config.yaml`. Keep the default hook for advisory checks on
+other instruction files.
 
 ```yaml
 repos:
@@ -382,7 +385,7 @@ Run `pre-commit install` once. Stage a new or edited rule and run
 `pre-commit run lintlang`, or use `pre-commit run lintlang --all-files` to
 check every tracked rule.
 
-From a current source checkout, `lintlang scan --discover .` includes project
+In LintLang 1.0, `lintlang scan --discover .` includes project
 rules at every depth. It checks each rule's body. Review any cross-file findings
 against the paths where those rules apply.
 
@@ -402,9 +405,10 @@ when the limit is reached, and run the same check after the edit.
 uvx --isolated --from lintlang==0.10.0 lintlang scan --fail-on fail -- .github/agents/reviewer.agent.md
 ```
 
-For recurring checks on 0.10.0, add the following hook entry to the
-`repos` list in `.pre-commit-config.yaml`. Keep a separate entry for the
-default LintLang filter if you use it to scan other instruction files.
+The default 1.0 hook already includes Copilot project agents. To block
+only on failures in these profiles, add this entry under `repos` in
+`.pre-commit-config.yaml`. Keep the default hook for advisory checks on
+other instruction files.
 
 ```yaml
 repos:
@@ -421,7 +425,7 @@ Run `pre-commit install` once. After staging a profile edit, run
 `pre-commit run lintlang` to see finding locations. Use
 `pre-commit run lintlang --all-files` to check tracked profiles.
 
-From a current source checkout, `lintlang scan --discover .` and the default
+In LintLang 1.0, `lintlang scan --discover .` and the default
 pre-commit hook include project agent profiles. LintLang checks the profile
 description and body. Copilot still controls profile registration and tool
 access.
