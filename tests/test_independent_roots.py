@@ -49,7 +49,12 @@ def test_comparisons_and_required_rules_do_not_cross_roots(capsys):
     _write("gamma/AGENTS.md", REPEATED)
     options = (*CHECKS, "--also-discover", "TOOLS.md")
     pooled = _scan(capsys, "--discover", ".", *options)
-    assert sorted(code for _, code in _findings(pooled)) == ["O1", "O2", "O3"]
+    # The opposite rules govern separate folders. A shared parent file joins them.
+    assert sorted(code for _, code in _findings(pooled)) == ["O2", "O3"]
+    _write("CLAUDE.md", SKIP)
+    joined = _scan(capsys, "--discover", ".", *options)
+    assert sorted(code for _, code in _findings(joined)) == ["O1", "O2", "O3"]
+    Path("CLAUDE.md").unlink()
 
     args = (ROOTS, "alpha", "beta", "gamma", *options, "--fail-on", "review")
     separate = _scan(capsys, *args, expected=1)

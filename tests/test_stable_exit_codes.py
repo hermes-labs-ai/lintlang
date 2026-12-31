@@ -328,6 +328,68 @@ def test_a_fence_shown_in_an_indented_block_hides_nothing(workspace, capsys):
     assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H4.5", "medium", 5)]
 
 
+# 8. Opposite rules
+
+SKILL = "---\nname: {0}\ndescription: Use when the user asks for {0}.\n---\n{1} run the tests.\n"
+
+
+def conflicts(capsys, *roots):
+    rows = scan(capsys, *(roots or (".",)), "--orchestration")[1]
+    return sum(f["code"] == "O1" for row in rows.values() for f in row["structural_findings"])
+
+
+@pytest.mark.parametrize("folder", [".claude/output-styles", ".windsurf/workflows", ".devin/workflows"])
+def test_alternatives_and_workflows_are_never_compared(workspace, capsys, folder):
+    write(workspace, f"{folder}/a.md", "Always run the tests.\n")
+    write(workspace, f"{folder}/b.md", "Never run the tests.\n")
+    assert conflicts(capsys) == 0
+    write(workspace, "AGENTS.md", "Never run the tests.\n")
+    assert conflicts(capsys) == 1
+
+
+def test_two_skills_that_one_subagent_loads_together_are_compared(workspace, capsys):
+    write(workspace, ".claude/skills/a/SKILL.md", SKILL.format("a", "Always"))
+    write(workspace, ".claude/skills/b/SKILL.md", SKILL.format("b", "Never"))
+    agent = "---\nname: r\ndescription: Use when a review is needed.\nskills: {}\n---\nReview the change.\n"
+    write(workspace, ".claude/agents/r.md", agent.format("[a]"))
+    write(workspace, ".claude/agents/s.md", agent.replace("name: r", "name: s").format("[b]"))
+    assert conflicts(capsys, "--discover", ".") == 0
+    write(workspace, ".claude/agents/r.md", agent.format("[a, b]"))
+    assert conflicts(capsys, "--discover", ".") == 1
+
+
+@pytest.mark.parametrize("folder", ["skills", ".cursor/skills", ".agents/skills", "demo.claude/skills"])
+def test_only_claudes_own_skills_are_preloaded(workspace, capsys, folder):
+    write(workspace, f"{folder}/a/SKILL.md", SKILL.format("a", "Always"))
+    write(workspace, f"{folder}/b/SKILL.md", SKILL.format("b", "Never"))
+    write(workspace, ".claude/agents/r.md", (
+        "---\nname: r\ndescription: Use when a review is needed.\nskills: [a, b]\n---\nReview the change.\n"
+    ))
+    assert conflicts(capsys, "--discover", ".") == 0
+
+
+def test_a_subagent_is_compared_with_its_own_memory_only(workspace, capsys):
+    head = "---\nname: {}\ndescription: Use when a review is needed.\nmemory: project\n---\n"
+    write(workspace, ".claude/agents/file.md", head.format("reviewer") + "Always run the tests.\n")
+    write(workspace, ".claude/agent-memory/other/MEMORY.md", "Never run the tests.\n")
+    assert conflicts(capsys) == 0
+    write(workspace, ".claude/agent-memory/reviewer/MEMORY.md", "Never run the tests.\n")
+    assert conflicts(capsys) == 1
+
+
+@pytest.mark.parametrize(("first", "second", "expected"), [
+    ("Always run make a test", "Never run make test", 0),
+    ("Always make a test", "Never make test", 0),
+    ("Always run `make` a test", "Never run `make` test", 0),
+    ("Always run the tests", "Never run tests", 1),
+    ("Always run the `make test`", "Never run `make test`", 1),
+])
+def test_an_article_after_a_command_counts(workspace, capsys, first, second, expected):
+    write(workspace, "AGENTS.md", first + "\n")
+    write(workspace, "CLAUDE.md", second + "\n")
+    assert conflicts(capsys) == expected
+
+
 # 9. Vague conditions on a deletion
 
 
@@ -338,6 +400,14 @@ def test_a_fence_shown_in_an_indented_block_hides_nothing(workspace, capsys):
 def test_a_vague_condition_on_a_decision_is_reported(workspace, capsys, text):
     write(workspace, "AGENTS.md", text + "\n")
     assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H5", "low", 1)]
+
+
+def test_help_does_not_promise_an_exact_match(capsys):
+    with pytest.raises(SystemExit):
+        main(["scan", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "exact opposite" not in text
+    assert "direct opposite directives" in text
 
 
 # 10. Time

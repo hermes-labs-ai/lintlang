@@ -17,7 +17,8 @@ uvx --isolated lintlang scan --orchestration AGENTS.md CLAUDE.md
 ```
 
 `O1` (MEDIUM) flags direct opposites with the same action and names both lines.
-Check whether they apply in the same context. A clean result can miss conflicts
+“Always run the tests” and “Never run `tests`” also match: articles, bold and code marks do not matter, nor do capitals and plurals of everyday words. Commands and names must match exactly.
+Rules in the `AGENTS.md` or `CLAUDE.md` files of sibling folders, or limited to different paths, are not compared. A clean result can miss conflicts
 phrased differently. To compare discovered files,
 use `uvx --isolated lintlang scan --discover . --orchestration`.
 
@@ -102,7 +103,7 @@ maintaining the rule there. LintLang leaves the files unchanged.
 
 When a directive appears in at least three files, `O2` lists its first
 occurrence in each file under the first path in sorted order. Paths that
-resolve to the same file count once. List markers and outer whitespace can
+resolve to the same file count once. Unlike `O1`, `O2` compares exact text. List markers and outer whitespace can
 differ. Wording, case, punctuation and internal whitespace must match.
 The same exclusions as `O1` apply, including fenced code and block quotes.
 Add `--orchestration` to check for conflicts in the same run.
@@ -220,7 +221,7 @@ LintLang catches problems like:
 - **Ambiguous tools** — sibling tools that overlap without a clear reason for the model to choose one over another.
 - **Missing bounds** — retries, loops, or tool use without explicit stopping or progress conditions.
 - **Schema mismatches** — missing required fields, unclear parameters, and schemas that do not communicate enough intent.
-- **Mixed output formats and missing priorities** — a prompt that names more than one output format (H6 flags any two recognized formats, even when each is scoped to a case), and long instruction lists with no stated priority order (H5). Cross-file semantic analysis is not enabled by default; opt-in `--orchestration` reports only exact opposite directives for the same action, and does not infer semantic equivalence.
+- **Mixed output formats and missing priorities** — a prompt that names more than one output format (H6 flags any two recognized formats, even when each is scoped to a case), and long instruction lists with no stated priority order (H5). Cross-file semantic analysis is not enabled by default; opt-in `--orchestration` reports only direct opposite directives for the same action, and does not infer semantic equivalence.
 - **SKILL.md defects** — missing or invalid metadata, unclear usage criteria, and skill names that do not match their directory.
 - **Context and message errors** — stale project references, unbounded persistence, malformed roles, and broken tool-message sequences.
 - **Embedded agent logic** — supported Python prompts, literal tool definitions, and selected pipeline thresholds.
@@ -430,6 +431,8 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
 - **Discovery meets a subagent that Claude Code would not load.** Front matter that
   cannot be read, or an invalid name, is an input error. A missing description is
   H1.1 (HIGH).
+- **`--orchestration` finds more opposites.** Under `--fail-on review` only, a pair such as
+  “Always run the tests” and “Never run tests” now blocks as O1 (MEDIUM).
 - **The path check reads more.** Under `--fail-on review` only, H4.5 (MEDIUM) can newly
   report `@path` imports in `CLAUDE.md` and `CLAUDE.local.md`, plain paths at the start of
   a list item, and broken `../` links.
@@ -456,6 +459,26 @@ failures, name the file in the command or review the report:
   present”) or name another repository, when Git ignores it, and when `vYYYY_MM_DD.py` has a
   neighbour with a real date. It is LOW when the path is in an installed package, or when a
   command or a template creates it.
+
+We compared this version with 1.0.0 on the current files of 16 public repositories. We used
+discovery and a directory scan, each with `--fail-on fail`, `--fail-on review` and
+`--fail-on review --orchestration`, and we wrote a baseline. Both versions ran on Python 3.14. Everything not listed kept its exit code.
+
+These failed on 1.0.0 and pass now:
+
+| Repository | Check | Reason |
+|---|---|---|
+| PostHog/posthog | discovery, `fail` | four subagents have descriptions over 1,024 characters |
+| apache/airflow | discovery, `review`, with and without `--orchestration` | one path is `vYYYY_MM_DD.py` beside files with real dates, and one is used only “when” it “is present” |
+| vercel/next.js | discovery, `review`, with and without `--orchestration` | paths marked “if exists”, paths Git ignores, and a path inside an installed package, now LOW |
+| cloudflare/workers-sdk | directory, `fail` and `review`, with and without `--orchestration`, and the baseline | `pnpm-lock.yaml` holds two YAML documents |
+| home-assistant/core | the baseline | a `pnpm-lock.yaml` with two YAML documents, and files in `tests/fixtures` that cannot be parsed |
+
+This passed on 1.0.0 and fails now:
+
+| Repository | Check | Reason |
+|---|---|---|
+| reef-pi/reef-pi | discovery, `review`, with and without `--orchestration` | `AGENTS.md` starts a list item with a plain path to a file that is not there |
 
 Run the new version without `--fail-on` first and compare the reports. Then fix
 the findings, exclude a file on purpose with `--exclude`, or record a

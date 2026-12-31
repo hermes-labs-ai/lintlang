@@ -69,6 +69,28 @@ def test_a_subagent_with_yaml_only_claude_code_reads_is_checked_for_paths(repo, 
     assert missing(scan(capsys, "--discover", ".")[1][name]) == [("medium", 5)]
 
 
+@pytest.mark.parametrize("folder", [
+    ".claude/agents", ".cursor/agents", ".gemini/agents", ".kiro/agents", ".github/agents",
+])
+def test_two_subagents_are_never_compared(repo, capsys, folder):
+    front = "---\nname: {}\ndescription: Use when a change needs a security review.\n---\n"
+    write(repo, f"{folder}/a.md", front.format("a") + "Always run the tests.\n")
+    write(repo, f"{folder}/b.md", front.format("b") + "Never run the tests.\n")
+    args = ("--discover", ".", "--orchestration", "--fail-on", "review")
+    assert scan(capsys, *args)[0] == 0
+    # Each still loads next to the project's shared instructions.
+    write(repo, "AGENTS.md", "Never run the tests.\n")
+    rc, rows = scan(capsys, *args)
+    assert rc == 1
+    assert sum(f["code"] == "O1" for row in rows.values() for f in row["structural_findings"]) == 1
+
+
+def test_two_subagent_memories_are_never_compared(repo, capsys):
+    write(repo, ".claude/agent-memory/a/MEMORY.md", "Always run the tests.\n")
+    write(repo, ".claude/agent-memory/b/MEMORY.md", "Never run the tests.\n")
+    assert scan(capsys, "--discover", ".", "--orchestration", "--fail-on", "review")[0] == 0
+
+
 @pytest.mark.parametrize("extra", [(), ("--fail-on", "review")])
 @pytest.mark.parametrize("files", [1, 3])
 def test_the_terminal_counts_the_low_findings_it_hides(repo, capsys, files, extra):

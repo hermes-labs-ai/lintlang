@@ -112,7 +112,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
             "Underlined Markdown headings and preambles are skipped. Malformed scope is an error. H1/H2 "
             "inference, security negatives, and priority rules remain manual. "
             "Cross-file conflicts remain manual unless --orchestration is selected; "
-            "that opt-in check only flags exact opposite directives for the same action. "
+            "that opt-in check only flags direct opposite directives for the same action. "
             "--fix accepts one explicit .md, .txt, "
             "or .prompt file and terminal output only."
         ),
@@ -247,7 +247,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         "--orchestration",
         action="store_true",
         help=(
-            "Opt in to cross-file checks for exact opposite directives in scanned "
+            "Opt in to cross-file checks for direct opposite directives in scanned "
             "instruction documents, including Markdown soft wraps. Does not infer semantic equivalence"
         ),
     )

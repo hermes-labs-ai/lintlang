@@ -71,7 +71,33 @@ lintlang init --github --path AGENTS.md
 ```
 
 `lintlang scan --discover . --orchestration` enables O1. It looks for direct
-opposites across files and can miss paraphrases. See the [integration
+opposites across files and can miss paraphrases. "Always run the tests" conflicts
+with "Never run tests". The comparison ignores articles, bold and italic marks and
+code marks. It ignores capital letters and simple plurals only when every word of
+both actions is in a built-in list of everyday words, such as run, delete, test,
+file and branch. "Always run npm test" is therefore not compared with "Never run npm
+tests", nor `PATH` with `path`, and an everyday word missing from the list hides a
+plural. Text in code marks must match exactly. Every other word
+counts, so "Never run tests before a commit" is a different rule.
+
+O1 reports two rules only when both can apply to the same project files. `AGENTS.md`,
+`CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.cursorrules` and `.windsurfrules`
+govern the folder that holds them. Any other file, such as `docs/testing.md`, counts for the whole
+project, because an import can load it. A file that a `CLAUDE.md` imports also counts for the folder of that `CLAUDE.md`. Files in host directories such as `.claude/` or
+`.github/` govern the project around them. Claude Code `paths`, Cursor and Windsurf
+`globs`, Copilot `applyTo` and Kiro `fileMatchPattern` limit a rule further. Two
+skills, subagents, commands or Copilot agents are not compared with each other,
+because each is loaded for its own task. This holds for the subagents of Claude Code,
+Copilot, Cursor, Gemini and Kiro, and for the memory files of Claude Code subagents.
+There are two exceptions, because these files load together: a Claude Code subagent and its
+own memory, and a subagent whose `skills` field names the folder of a skill. That skill is
+also compared with the other skills in the field, and with the memory in the folder that the
+subagent's `memory` setting loads: `.claude/agent-memory/` for `project`, `.claude/agent-memory-local/`
+for `local`, and `~/.claude/agent-memory/` for `user`.
+In path patterns `[ab]`, `[a-f]` and `[!a]` are read as character classes. A pattern
+with an escape, an unclosed bracket or a named class such as `[[:alpha:]]` is
+unclear, so that folder or file name counts as every name. Rules in sibling folders are therefore
+not a conflict, and a nested rule that overrides its parent is. See the [integration
 contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
 for report fields, coverage gaps and process status.
 

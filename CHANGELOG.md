@@ -68,6 +68,19 @@ Before you upgrade a blocking check, read
   if needed", and where a step drops or truncates a database or table, or grants or
   revokes access. Risky steps in other words, such as "force push if needed", are no longer reported.
   Prompts and descriptions are checked as before.
+- `--orchestration` (O1) finds "Always run the tests" against "Never run tests".
+  It ignores articles, bold and code marks. It ignores capital letters and simple
+  plurals only when both actions use everyday words, so `npm test` is not `npm tests`
+  and `PATH` is not `path`. New
+  O1 findings can appear on upgrade and are MEDIUM, so `--fail-on review` blocks on
+  them. Exact matches keep their locations and baseline fingerprints.
+- O1 no longer compares files that cannot apply to the same project files: the `AGENTS.md`
+  or `CLAUDE.md` files of sibling folders, path-scoped rules with separate paths (a
+  name with a backslash counts as every name), and two separately loaded
+  skills, subagents or commands. A Claude Code subagent is compared with the skills
+  in `.claude/skills` that it preloads, except a skill that only a person can start,
+  and those skills with the memory that its `memory` setting loads. Of Devin's two
+  `global_rules.md` files only the one Devin loads counts, so the two are not compared.
 - H4.5 reports a missing path at LOW instead of MEDIUM when it is in an installed
   package, when the words beside it name another repository without its owner, and
   when a command in the document or a checked-in template creates it. LOW does not

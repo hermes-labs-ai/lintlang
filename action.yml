@@ -36,7 +36,7 @@ inputs:
     required: false
     default: ""
   orchestration:
-    description: "Set to 'true' to also check scanned Markdown and plain-text instruction files for exact opposite directives across files (O1, MEDIUM severity: fail-on 'review' blocks on it; min-severity 'high' or 'critical' hides it). Accepts only 'true' or 'false' (the default)."
+    description: "Set to 'true' to also check scanned Markdown and plain-text instruction files for direct opposite directives across files (O1, MEDIUM severity: fail-on 'review' blocks on it; min-severity 'high' or 'critical' hides it). Accepts only 'true' or 'false' (the default)."
     required: false
     default: "false"
   repeated-directives:

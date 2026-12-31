@@ -762,8 +762,10 @@ on any MEDIUM or higher finding. For an advisory scan, omit `fail-on`.
 | `required-directives` | O4 · a listed rule is absent from all eligible documents | MEDIUM, blocks |
 
 For example, O1 flags “Always ask before sending email” in one file and
-“Never ask before sending email” in another. It does not infer that differently
-worded actions mean the same thing. A minimum severity of `high` or `critical`
+“Never ask before sending email” in another. It ignores articles and
+formatting marks, and the capitals and plurals of everyday words. It does not infer that differently
+worded actions mean the same thing, and it does not compare rules whose folders
+or declared paths cannot overlap. A minimum severity of `high` or `critical`
 filters out all four checks. `fail-on: fail` reports them without blocking
 on these findings.
 
