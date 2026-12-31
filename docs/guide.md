@@ -431,7 +431,8 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
   cannot be read, or an invalid name, is an input error. A missing description is
   H1.1 (HIGH).
 - **The path check reads more.** Under `--fail-on review` only, H4.5 (MEDIUM) can newly
-  report broken `../` links, and paths in `CLAUDE.local.md`.
+  report `@path` imports in `CLAUDE.md` and `CLAUDE.local.md`, plain paths at the start of
+  a list item, and broken `../` links.
 - **`sarif-file` in the GitHub Action names an existing file.** The Action now stops unless
   that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
 - **A baseline reopens H4.5.** Under `--fail-on review` only, a recorded finding can come back in an unchanged file,

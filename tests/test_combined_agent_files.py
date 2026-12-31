@@ -54,6 +54,14 @@ def test_a_missing_script_is_found_in_a_skill_folder_named_like_output(repo, cap
         assert missing(scan(capsys, *roots)[1][name]) == [("medium", 5)]
 
 
+def test_local_instructions_are_discovered_with_their_imports(repo, capsys):
+    write(repo, "CLAUDE.local.md", "Follow my notes.\n\n@docs/mine.md\n")
+    for roots in ((".",), ("--discover", ".")):
+        rc, rows = scan(capsys, *roots, "--fail-on", "review")
+        assert rc == 1
+        assert missing(rows["CLAUDE.local.md"]) == [("medium", 3)]
+
+
 def test_a_subagent_with_yaml_only_claude_code_reads_is_checked_for_paths(repo, capsys):
     write(repo, "docs/a.md")
     name = ".claude/agents/on.md"

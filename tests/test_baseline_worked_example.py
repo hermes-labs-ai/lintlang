@@ -99,16 +99,24 @@ def test_guide_example_runs_as_published(repo, capsys):
     assert _gate(capsys)[0] == 0
 
 
-def test_plain_prose_path_is_not_checked(repo, capsys):
+@pytest.mark.parametrize(("sentence", "expected"), [
+    ("docs/release/checklist.md applies before you tag a release.", 1),
+    ("Follow docs/release/checklist.md before tagging a release.", 0),
+    ("Before tagging a release, docs/release/checklist.md applies.", 0),
+])
+def test_a_plain_path_is_checked_only_at_the_start_of_a_list_item(repo, capsys, sentence, expected):
     agents = repo / "AGENTS.md"
     agents.write_text(
-        agents.read_text(encoding="utf-8").replace("`docs/release/checklist.md`", "docs/release/checklist.md"),
+        agents.read_text(encoding="utf-8").replace(
+            "Follow `docs/release/checklist.md` before tagging a release.", sentence
+        ),
         encoding="utf-8",
     )
+    assert sentence in agents.read_text(encoding="utf-8")
     _git(repo, "commit", "-qam", "plain prose path")
     assert main(["scan", ".", "--write-baseline", ".lintlang-baseline.json"]) == 0
     _git(repo, "mv", "docs/release/checklist.md", "docs/releasing.md")
     _git(repo, "commit", "-qm", "docs: flatten release docs")
     status, out = _gate(capsys)
-    assert status == 0
-    assert "H4.5" not in out
+    assert status == expected
+    assert ("H4.5" in out) == bool(expected)

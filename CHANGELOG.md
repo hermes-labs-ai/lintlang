@@ -7,7 +7,10 @@ Before you upgrade a blocking check, read
 
 ### Added
 
-- H4.5 reports broken `../` links, and paths in `CLAUDE.local.md`.
+- H4.5 reports `@path` imports in `CLAUDE.md` and `CLAUDE.local.md` that load
+  nothing, plain paths that start a list item, and broken `../` links.
+- H4.5 suggestions list the folders checked and name a file with the same
+  name elsewhere in the repository.
 
 ### Changed
 

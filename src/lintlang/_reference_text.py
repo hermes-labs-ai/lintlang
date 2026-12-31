@@ -25,7 +25,7 @@ class Candidate(NamedTuple):
     end: int
     outer_start: int
     outer_end: int
-    kind: str  # "code" or "link"
+    kind: str  # "code", "link" or "plain"
     labelled: bool = False
 
 
@@ -220,6 +220,11 @@ def _label_start(masked: str, close: int) -> int | None:
     return None
 
 
+# A path in running text counts only where a list item starts with it.
+_PLAIN_ITEM = re.compile(r"\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(\*\*)?(?=[\w.])")
+_PLAIN_PATH = re.compile(r"(?:\./)?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+")
+
+
 def candidates(line: str, index: int, spans: list[CodeSpan], defined: Mapping[str, int]) -> list[Candidate]:
     """Path-like spans of one line, left to right.
 
@@ -273,7 +278,39 @@ def candidates(line: str, index: int, spans: list[CodeSpan], defined: Mapping[st
         found.append(Candidate(
             line[span.inner_start : span.inner_end], span.inner_start, span.inner_end, span.start, span.end, "code"
         ))
+    item = _PLAIN_ITEM.match(line)
+    path = _PLAIN_PATH.match(line, item.end()) if item is not None else None
+    if item is not None and path is not None:
+        token = path.group().rstrip(".")
+        end = path.start() + len(token)
+        rest = line[end:].removeprefix("**" if item.group(1) else "")
+        if not rest.startswith(tuple("/*<{$[(=%@~\\`\"'+&?|")):
+            found.append(Candidate(token, path.start(), end, path.start(), end, "plain"))
     return sorted(found, key=lambda item: item.start)
+
+
+_IMPORT = re.compile(r"(?:^|(?<=\s))@((?:[^\s\\]|\\ )+)")
+
+
+def imports(
+    lines: list[str], fenced: list[bool], spans: list[list[CodeSpan]]
+) -> Iterator[tuple[int, int, int, str]]:
+    """``@path`` imports as Claude Code reads them: (line index, start, end, path).
+
+    Code spans and code blocks are not parsed, ``\\ `` stands for a space, and
+    an ``@`` inside a word or after a quote is not an import. Home, absolute and
+    Windows paths are left out: this checkout cannot say whether they exist.
+    https://code.claude.com/docs/en/memory#import-additional-files
+    """
+    for index, line in enumerate(lines):
+        if fenced[index] or "@" not in line:
+            continue
+        masked = _blank(line, [(span.start, span.end) for span in spans[index]], "\0")
+        for match in _IMPORT.finditer(masked):
+            raw = match.group(1).rstrip(".,;:!?)]}*_\"'")
+            token = raw.replace("\\ ", " ").split("#", 1)[0]
+            if token and not re.search(r"^[~/]|[\0\\:*?<>{}$|\[(]|@|\.\.\.", token):
+                yield index, match.start(), match.start(1) + len(raw), token
 
 
 # ── What the words right beside a path say ──────────────────────────

@@ -10,6 +10,8 @@
 
 [LintLang](https://lintlang.ai/) is a static linter for AI agents. It checks `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, prompts and tool definitions locally, without a model or API key.
 
+The path check reports files that `AGENTS.md`, `CLAUDE.md` or `SKILL.md` names and that are not there. It reads backticked paths, Markdown link targets, plain paths at the start of a list item, and `@path` imports in `CLAUDE.md`. It does not check directories, code blocks, lines about creating, moving or removing a file, or paths Git ignores, and it understands English wording only, so a clean result does not prove that every path exists.
+
 **Upgrading to 1.0?** Read the [1.x compatibility commitments](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#stability-in-1x) and compare reports on the same inputs before switching a blocking check.
 
 ## Quickstart

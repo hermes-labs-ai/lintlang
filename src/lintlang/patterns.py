@@ -1424,6 +1424,7 @@ class _ReferenceBatch:
         self.trees: dict[str, _TrackedTree | None] | None = {}
         self.names: dict[str, frozenset[str]] = {}
         self.folder_names: dict[str, list[str]] = {}
+        self.by_name: tuple[_TrackedTree, dict[str, list[str]]] | None = None
 
 
 _LISTINGS: ContextVar[_ReferenceBatch | None] = ContextVar("git_listings", default=None)
@@ -1510,6 +1511,19 @@ def _tracked_tree(repo: Path) -> _TrackedTree | None:
     if listings is not None:
         listings[key] = result
     return result
+
+
+def _files_by_name(tracked: _TrackedTree) -> dict[str, list[str]]:
+    """Tracked paths grouped by lower-case file name, built once per scan."""
+    batch = _LISTINGS.get()
+    if batch is not None and batch.by_name is not None and batch.by_name[0] is tracked:
+        return batch.by_name[1]
+    index: dict[str, list[str]] = {}
+    for path in tracked[0]:
+        index.setdefault(path.rsplit("/", 1)[-1].casefold(), []).append(path)
+    if batch is not None and batch.trees is not None:
+        batch.by_name = (tracked, index)
+    return index
 
 
 def _git_answer(
@@ -2263,11 +2277,88 @@ def _paths_within_boundary(paths: list[Path], boundary: Path) -> bool:
     return True
 
 
+_CLAUDE_DOCUMENT_NAMES = frozenset({"CLAUDE.md", "CLAUDE.local.md"})
+_IMPORT_HOPS = 4
+_IMPORT_SIZE_LIMIT = 1_000_000
 def _in_submodule(relative: str, repo: Path, tracked: _TrackedTree) -> bool:
     """A parent of the path is itself one tracked entry, and not a link."""
     parts = relative.split("/")
     parents = ("/".join(parts[:cut]) for cut in range(1, len(parts)))
     return any(parent in tracked[0] and not (repo / parent).is_symlink() for parent in parents)
+
+
+def _shared_tail(first: str, second: str) -> int:
+    count = 0
+    for left, right in zip(reversed(first.split("/")), reversed(second.split("/")), strict=False):
+        if left != right:
+            break
+        count += 1
+    return count
+
+
+def _same_name_files(relatives: list[str], tracked: _TrackedTree | None) -> list[str]:
+    """Where else the file might be, best guess first.
+
+    A name such as README.md or index.ts is everywhere, so a match that
+    shares only the name is listed only while the name is rare.
+    """
+    if tracked is None or not relatives:
+        return []
+    name = relatives[0].rsplit("/", 1)[-1]
+    # `dev-and-prod.ts` beside a checked-in `dev-and-prod.test.ts`: same folder, same first word.
+    stem = name.split(".", 1)[0]
+    prefixes = tuple({path[: len(path) - len(name)] + stem + "." for path in relatives}) if stem else ()
+    beside = [
+        path for path in tracked[0]
+        if path.startswith(prefixes) and path.rsplit("/", 1)[-1].startswith(f"{stem}.")
+    ] if prefixes else []
+    matches = [path for path in _files_by_name(tracked).get(name.casefold(), []) if path not in relatives]
+    if len(matches) > 3 or name in _AGENT_DOCUMENT_NAMES or name.casefold() == "readme.md":
+        matches = [path for path in matches if _shared_tail(path, relatives[0]) > 1]
+    return sorted(beside) + sorted(
+        set(matches) - set(beside), key=lambda path: (-_shared_tail(path, relatives[0]), path.count("/"), path)
+    )
+
+
+def _folder_label(path: Path, repo: Path | None) -> str:
+    relative = _repo_relative(path, repo)
+    if relative is None:
+        return "the folder of this file"
+    return "the repository root" if relative == "." else f"{relative}/"
+
+
+def _where_and_what_next(
+    roots: list[Path], relatives: list[str], repo: Path | None, tracked: _TrackedTree | None, *, imported: bool = False
+) -> str:
+    """The places checked, a file with the same name if there is one, and the fix."""
+    labels = [_folder_label(root, repo) for root in roots]
+    if imported:
+        text = f"Claude Code resolves an import from the folder of the file that contains it, here {labels[0]}."
+    else:
+        text = f"Checked {labels[0]}." if len(labels) == 1 else f"Checked {', '.join(labels[:-1])} and {labels[-1]}."
+    matches = _same_name_files(relatives, tracked)
+    if not matches:
+        return f"{text} Update the path, or remove the reference if the file is gone."
+    same = matches[0].rsplit("/", 1)[-1].casefold() == relatives[0].rsplit("/", 1)[-1].casefold()
+    kind = "the same name" if same else "a similar name"
+    more = f" ({len(matches) - 2} more)" if len(matches) > 2 else ""
+    shown = " and ".join(f"'{path}'" for path in matches[:2])
+    noun = "A file" if len(matches) == 1 else "Files"
+    verb = "exists" if len(matches) == 1 else "exist"
+    return f"{text} {noun} with {kind} {verb} at {shown}{more}. Point there if that is the intended file."
+
+
+def _import_text(path: Path, relative: str, repo: Path | None) -> str | None:
+    """An imported file's text, from the Git index when it is not on disk."""
+    try:
+        if path.is_file():
+            return path.read_text(encoding="utf-8") if path.stat().st_size <= _IMPORT_SIZE_LIMIT else None
+    except (OSError, ValueError):
+        return None
+    if repo is None:
+        return None
+    status, text = _git_answer(repo, "cat-file", "blob", f":./{relative}", strip=False)
+    return text if status == 0 and len(text) <= _IMPORT_SIZE_LIMIT else None
 
 
 # Why a missing file may be no mistake. The reason is part of the finding at LOW.
@@ -2276,6 +2367,7 @@ _UNSURE = {
     "installed": "The sentence or the path places it in an installed package.",
     "created": "A command in this document creates it.",
     "template": "A template for it is checked in, so it may be generated or a local copy.",
+    "package": "If it is not meant as an import, put it in backticks.",
 }
 
 
@@ -2349,6 +2441,86 @@ class _Text:
         return self.text[left : end + _CONTEXT], left
 
 
+def _detect_missing_imports(source: Path, base: Path, repo: Path | None, lines: list[str]) -> list[Finding]:
+    """Report ``@path`` imports in CLAUDE.md, and in the files it imports, that load nothing."""
+    boundary = repo if repo is not None else base
+    tracked = _tracked_tree(repo) if repo is not None else None
+    found: list[tuple[str, Finding]] = []
+    settled: set[Path] = set()
+    visited = {source.resolve()}
+    # Each entry: folder, lines, chain of file labels, offset in the root document.
+    queue: list[tuple[Path, list[str], tuple[str, ...], int | None]] = [(base, lines, (), None)]
+    while queue:
+        folder, text, chain, root_offset = queue.pop(0)
+        fenced = wording.code_map(text)
+        visible = wording.without_comments(text, fenced, wording.code_spans(text, fenced))
+        spans = wording.code_spans(visible, fenced)
+        starts = [0]
+        for line in text:
+            starts.append(starts[-1] + len(line) + 1)
+        for index, column, end, spelled in wording.imports(visible, fenced, spans):
+            token = spelled.removeprefix("./")
+            path = folder / token
+            if path in settled:
+                continue
+            document = re.search(r"\.(?:md|mdc|markdown|txt)$", token, re.IGNORECASE)
+            # An extension is the evidence that this is a file and not a
+            # person, a decorator or a package.
+            if not (document or _PATH_EXTENSION.search(token)):
+                continue
+            offset = starts[index] + column if root_offset is None else root_offset
+            relative = _repo_relative(path, boundary)
+            try:
+                if relative is None or not _paths_within_boundary([path], boundary):
+                    continue
+                if _path_exists(path, repo, tracked):
+                    settled.add(path)
+                    target = path.resolve()
+                    if (
+                        len(chain) + 1 < _IMPORT_HOPS
+                        and target not in visited
+                        and target.suffix.casefold() in {".md", ".mdc", ".markdown", ".txt"}
+                        and (imported := _import_text(path, relative, repo)) is not None
+                    ):
+                        visited.add(target)
+                        queue.append((target.parent, imported.split("\n"), (*chain, relative), offset))
+                    continue
+                # The name of an import, such as output-format.md, says nothing about the line.
+                prose = re.sub(r"(?<!\S)@\S+", " ", text[index])
+                if _GENERIC_SEGMENT.search(token) or _HYPOTHETICAL_LINE.search(prose):
+                    continue
+                if repo is not None and tracked is not None and _in_submodule(relative, repo, tracked):
+                    continue
+                shift = max(0, column - _CONTEXT)
+                around = visible[index][shift : end + _CONTEXT]
+                if wording.asks_if_it_exists(around[: column - shift], around[end - shift :]):
+                    continue
+                named = document or spelled.startswith(("./", "../"))
+                beside = "/" in token and _directory_exists(folder / token.split("/", 1)[0], repo, tracked)
+                # `@scope/package/index.js` and `@pytest.py` have the shape of an import.
+                unsure = "" if named or beside else "package"
+                if not unsure and _has_template([relative], repo, tracked):
+                    unsure = "template"
+            except (OSError, RuntimeError, ValueError):
+                continue
+            settled.add(path)
+            missing = "does not exist" if tracked is not None else "is not present in this checkout"
+            where = f" in '{chain[-1]}', which this file imports," if chain else ""
+            line_hint = f"The import is on line {index + 1} of '{chain[-1]}'. " if chain else ""
+            found.append((relative, _path_finding(
+                f"@{token}",
+                f"Import '@{token}'{where}",
+                f"Import '@{token}'{where} names a file that {missing}. "
+                "Claude Code loads nothing for it, so those instructions never reach the agent.",
+                unsure,
+                line_hint + _where_and_what_next([folder], [relative], repo, tracked, imported=True),
+                text[index],
+                offset,
+            )))
+    ignored = _git_ignored(repo, {relative for relative, _ in found}) if repo is not None else set()
+    return [finding for relative, finding in found if relative not in ignored]
+
+
 _GENERIC_SEGMENT = re.compile(
     r"(?:^|[/_.-])(?:your|my|foo|bar|baz|example|sample|name|xxx|placeholder)(?:[/_.-]|$)", re.IGNORECASE
 )
@@ -2357,8 +2529,10 @@ _GENERIC_SEGMENT = re.compile(
 class _Missing(NamedTuple):
     """One mention of a missing path, as good a place to report it as any seen so far."""
 
+    rank: tuple[bool, bool]
     unsure: str
     claim: str
+    bases: list[Path]
     intended: list[str]
     line: int
     offset: int
@@ -2372,7 +2546,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     is context that points nowhere. A finding needs ALL of:
 
     - a literal relative path with a directory part, outside code blocks: in
-      backticks or as the target of a Markdown link;
+      backticks, as the target of a Markdown link, or at the start of a list
+      item when its folder exists;
     - whose first segment exists beside the document or at the repository root,
       or is an explicit Markdown link to a file directly in a standard Agent
       Skills resource directory (`scripts/`, `references/`, `assets/`);
@@ -2391,8 +2566,11 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     - it holds a date placeholder and a file with a real date is beside it;
     - it is inside a submodule or an installed package;
     - the words beside the path name another repository for it.
+
+    ``@path`` imports in CLAUDE.md follow Claude Code's rules instead.
     """
-    if config.kind != "instructions" or not config.source_file or "/" not in config.system_prompt:
+    prompt = config.system_prompt
+    if config.kind != "instructions" or not config.source_file or not ("/" in prompt or "@" in prompt):
         return []
     source = Path(config.source_file)
     # Only documents written FOR an agent. A user guide that tells a person to
@@ -2416,7 +2594,13 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     # Every directory from the document up to the repository root, never above it.
     roots = [base, *(parent for parent in base.parents if repo is not None and parent.is_relative_to(repo))]
 
-    source_lines = config.system_prompt.split("\n")
+    source_lines = prompt.split("\n")
+    findings: list[Finding] = []
+    if source.name in _CLAUDE_DOCUMENT_NAMES and "@" in prompt:
+        findings = _detect_missing_imports(source, base, repo, source_lines)
+    if "/" not in prompt:
+        return findings
+
     tracked = _tracked_tree(repo) if repo is not None else None
     fenced = wording.code_map(source_lines)
     lines = wording.without_comments(source_lines, fenced, wording.code_spans(source_lines, fenced))
@@ -2457,6 +2641,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             purposeless = _RESOURCE_CREATION_PURPOSE.sub(lambda match: " " * len(match.group()), source_lines[index])
             last_hypothetical = max((match.start() for match in _HYPOTHETICAL_LINE.finditer(purposeless)), default=-1)
         for match in found:
+            is_plain = match.kind == "plain"
             token = match.token.strip()
             token = re.sub(r"(?::\d+(?:-\d+)?|#[\w-]+)$", "", token)
             if token.startswith("./"):
@@ -2479,7 +2664,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             if re.search(r"(?:^|[/_.-])[Yy]our(?=[A-Z])", token):
                 continue
             kept = pending.get(token)
-            if token in present or (kept is not None and not kept.unsure):
+            if token in present or (kept is not None and kept.rank <= (False, is_plain)):
                 continue  # this mention cannot be surer
             first = literal.split("/", 1)[0]
             skill_resource_link = (
@@ -2517,6 +2702,8 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                     continue
                 # For other references, stat rejects invalid paths before resolution.
                 if not skill_resource_link and not _paths_within_boundary(paths, boundary):
+                    continue
+                if is_plain and not any(_directory_exists(path.parent, repo, tracked) for path in paths):
                     continue
 
                 # The path is absent everywhere the document's own frame
@@ -2578,24 +2765,27 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
             if anchored and not climbs:
                 verb = "does" if tracked is not None else "is"
                 missing += f", although '{first}/' {verb}"
-            # The surest mention is reported.
-            if kept is None or (kept.unsure and not unsure):
-                pending[token] = _Missing(unsure, missing, intended, index, line_offset + match.outer_start)
+            # The surest mention is reported. Backticks and links go before
+            # plain text, which earlier versions did not read: a baseline
+            # records the line that they quoted.
+            rank = (bool(unsure), is_plain)
+            if kept is None or rank < kept.rank:
+                pending[token] = _Missing(rank, unsure, missing, bases, intended, index, line_offset + match.outer_start)
 
     if not pending:
-        return []
-    findings: list[Finding] = []
+        return findings
     ignored = _git_ignored(repo, {name for item in pending.values() for name in item.intended}) if repo is not None else set()
     created = wording.redirect_targets(lines, fenced, spans)
     for token, item in pending.items():
         if item.intended and ignored.issuperset(item.intended):
             continue
+        relatives = [name for root in item.bases if (name := _repo_relative(root / token, repo)) is not None]
         findings.append(_path_finding(
             token,
             f"Referenced path '{token}'",
             f"Referenced path '{token}' {item.claim}. An agent following this instruction is sent to a file that is not there.",
             item.unsure or ("created" if token in created else ""),
-            "Update the path, or remove the reference if the file is gone.",
+            _where_and_what_next(item.bases, relatives, repo, tracked),
             source_lines[item.line],
             item.offset,
         ))

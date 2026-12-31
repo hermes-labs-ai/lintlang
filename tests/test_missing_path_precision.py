@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 from pathlib import Path
@@ -202,6 +203,7 @@ def test_an_unusual_name_is_still_a_name(repo, path):
     "The handler is defined in server-side `src/app/handler.py`.",
     "- `scripts/dev.sh` - local development server",
     "Merge names with `src/app/classNames.ts`.",
+    "- src/app/__init__.py",
 ])
 def test_an_ordinary_instruction_is_still_reported(repo, body):
     assert len(sure(agents(repo, body))) == 1
@@ -274,6 +276,17 @@ def test_prose_starts_at_the_document_or_at_the_root(repo):
     assert missing(agents(repo, "Open `app/main.py`.", "src/.claude/CLAUDE.md")) == []
 
 
+@pytest.mark.parametrize(("name", "elsewhere"), [
+    ("src/app/AGENTS.md", "src/web/docs/gone.md"),
+    ("AGENTS.md", "packages/web/docs/gone.md"),
+])
+def test_the_same_path_in_another_folder_is_a_suggestion(repo, name, elsewhere):
+    write(repo / elsewhere)
+    doc = agents(repo, "Read `docs/gone.md`.", name)
+    assert sure(doc) == ["docs/gone.md"]
+    assert elsewhere in findings(doc)[0].suggestion
+
+
 # ── What Git and the file tree know ────────────────────────────────
 
 
@@ -341,6 +354,12 @@ def test_a_template_beside_the_path_lowers_the_level(repo):
     assert (sure(doc), unsure(doc)) == (["config/gone.yaml"], ["config/local.yaml"])
 
 
+def test_a_source_with_a_similar_name_is_a_hint(repo):
+    write(repo / "src/start.ts")
+    found = findings(agents(repo, "Read [script](src/start.js)."))
+    assert "src/start.ts" in found[0].suggestion
+
+
 @pytest.mark.parametrize("line", [
     "Read `docs/gone.md` and, when available, `docs/guide.md`.",
     "Read `docs/gone.md`; where present, [the guide](docs/guide.md) helps.",
@@ -362,6 +381,209 @@ def test_a_path_inside_a_submodule_is_not_checked(repo):
     (repo / "vendor/lib").mkdir(parents=True)
     write(repo / "AGENTS.md", "Read `vendor/lib/README.md` and `docs/gone.md`.\n")
     assert missing(repo / "AGENTS.md") == ["docs/gone.md"]
+
+
+# ── Paths in plain text ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("body", [
+    "- docs/gone.md",
+    "- docs/gone.md - how to set up",
+    "1. **docs/gone.md** explains the setup",
+])
+def test_a_plain_repository_path_is_reported(repo, body):
+    assert missing(agents(repo, body)) == ["docs/gone.md"]
+
+
+@pytest.mark.parametrize("body", [
+    "- docs/guide.md",
+    "Compare docs/gone.md with the others.",
+    "Before you start, read docs/gone.md.",
+    "- docs/gone.md if it exists",
+    "- create docs/gone.md",
+    "Read other/gone.md.",
+    "Read docs/missing-folder/gone.md.",
+    "See https://example.com/docs/gone.md.",
+    "See example.com/docs/gone.md.",
+    "- docs/*.md",
+    "- docs/<name>.md",
+    "Read docs/{name}.md and/or src/app/{x}.py.",
+    "- $HOME/docs/gone.md",
+    "    docs/gone.md",
+])
+def test_plain_text_that_is_not_clearly_a_path_stays_quiet(repo, body):
+    assert missing(agents(repo, body)) == []
+
+
+# ── @path imports in CLAUDE.md ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("name", ["CLAUDE.md", "CLAUDE.local.md"])
+@pytest.mark.parametrize("line", [
+    "@docs/gone.md",
+    "See @docs/gone.md for the rules.",
+    "- Rules: @./docs/gone.md",
+])
+def test_a_missing_import_is_reported(repo, name, line):
+    found = findings(agents(repo, line, name))
+    assert [f.location for f in found] == ["reference:@docs/gone.md"]
+    assert found[0].severity.value == "medium"
+    assert "never reach the agent" in found[0].description
+
+
+@pytest.mark.parametrize("name", ["output-format", "input-format", "not-found", "created", "examples"])
+def test_the_name_of_an_import_does_not_explain_it(repo, name):
+    assert sure(agents(repo, f"See @docs/{name}.md", "CLAUDE.md")) == [f"@docs/{name}.md"]
+    assert missing(agents(repo, f"The task creates it, for example @docs/{name}.md", "CLAUDE.md")) == []
+
+
+def test_an_import_needs_no_directory_part_and_may_hold_a_space(repo):
+    write(repo / "my notes.md")
+    assert missing(agents(repo, "@RULES.md\n@my\\ notes.md\n@my\\ plan.md", "CLAUDE.md")) == [
+        "@RULES.md", "@my plan.md"
+    ]
+
+
+@pytest.mark.parametrize("path", [
+    "123.md", "./deploy.sh", "docs/gone.markdown", "../shop/docs/gone.md", "../shop/.vscode/settings.json", "docs/gone.json",
+])
+def test_every_documented_kind_of_import_is_checked(repo, path):
+    assert sure(agents(repo, f"@{path} is needed for deployment.", "CLAUDE.md")) == [f"@{path.removeprefix('./')}"]
+
+
+@pytest.mark.parametrize("path", ["acme/ui/index.js", "pytest.py", "other/now.json"])
+def test_a_name_that_may_be_a_package_lowers_the_level(repo, path):
+    doc = agents(repo, f"Built on @{path}.", "CLAUDE.md")
+    assert (sure(doc), unsure(doc)) == ([], [f"@{path}"])
+
+
+@pytest.mark.parametrize("line", [
+    "@docs/guide.md",
+    "> ```md\n> @docs/gone.md\n> ```",
+    "> ~~~text\n> @docs/gone.md\n> ~~~",
+    "Here is code: `foo\n@docs/gone.md\nbar`.",
+    "Use ``see `guidance` @docs/gone.md now``.",
+    "Mention `@docs/gone.md` without importing it.",
+    "@./docs/gone.md (optional)",
+    "An example:\n\n    @docs/gone.md",
+    "Mention `` @docs/gone.md `` without importing it.",
+    "```\n@docs/gone.md\n```",
+    '"@docs/gone.md" is quoted.',
+    "<!--\n@docs/gone.md\n-->",
+    "@~/.claude/gone.md",
+    "@/etc/gone.md",
+    "@docs\\gone.md",
+    "Ask @octocat or mail me@example.com.",
+    "Built on @acme/ui and @types/node.",
+    "@docs/<name>.md",
+])
+def test_text_claude_code_does_not_import_stays_quiet(repo, line):
+    assert missing(agents(repo, line, "CLAUDE.md")) == []
+
+
+def test_a_quote_or_a_stray_backtick_does_not_hide_an_import(repo):
+    body = "> ```md\n> text\n\n@docs/one.md\n\nA stray ` here.\n\n@docs/two.md\n\n- `a\n- @docs/three.md `"
+    assert sure(agents(repo, body, "CLAUDE.md")) == ["@docs/one.md", "@docs/two.md", "@docs/three.md"]
+
+
+def test_an_import_is_relative_to_the_file_that_holds_it(repo):
+    write(repo / "src/app/rules.md")
+    assert missing(agents(repo, "@src/app/rules.md", "src/CLAUDE.md")) == ["@src/app/rules.md"]
+    assert missing(agents(repo, "@app/rules.md", "src/CLAUDE.md")) == []
+
+
+def test_imports_are_followed_for_four_hops(repo):
+    for step in range(1, 5):
+        write(repo / f"docs/{step}.md", f"@{step + 1}.md\n")
+    assert missing(agents(repo, "@docs/1.md", "CLAUDE.md")) == []  # 5.md would be a fifth hop
+    (repo / "docs/4.md").unlink()
+    git(repo, "add", "-A")
+    found = findings(repo / "CLAUDE.md")
+    assert len(found) == 1
+    assert "docs/3.md" in found[0].description
+    # A line number in the description would reopen baselines on every edit.
+    assert "line 1 of 'docs/3.md'" in found[0].suggestion
+    assert "line" not in found[0].description
+
+
+@pytest.mark.parametrize("line", ["@docs/my-preferences.md", "If the task changes the API, see @docs/my-preferences.md"])
+def test_an_import_that_exists_is_followed_whatever_the_line_says(repo, line):
+    write(repo / "docs/my-preferences.md", "@gone.md\n")
+    assert missing(agents(repo, line, "CLAUDE.md")) == ["@gone.md"]
+
+
+def test_an_import_loop_ends(repo):
+    write(repo / "docs/a.md", "@b.md\n")
+    write(repo / "docs/b.md", "@a.md\n")
+    assert missing(agents(repo, "@docs/a.md", "CLAUDE.md")) == []
+
+
+def test_only_claude_documents_import(repo):
+    assert missing(agents(repo, "@docs/gone.md")) == []
+
+
+# ── What the finding says ──────────────────────────────────────────
+
+
+def test_the_finding_says_where_it_looked_and_names_the_moved_file(repo):
+    write(repo / "docs/setup/install.md")
+    found = findings(agents(repo, "Read `docs/install.md`."))
+    assert "docs/setup/install.md" in found[0].suggestion
+    assert "repository root" in found[0].suggestion
+    # Same words as before this check looked further: baselines stay valid.
+    assert found[0].description == (
+        "Referenced path 'docs/install.md' does not exist, although 'docs/' does. "
+        "An agent following this instruction is sent to a file that is not there."
+    )
+
+
+def test_the_nearest_name_in_the_same_folder_comes_first(repo):
+    write(repo / "config/extra.dev.json")
+    write(repo / "src/extra.json")
+    found = findings(agents(repo, "Edit `config/extra.json`."))
+    assert found[0].suggestion.index("config/extra.dev.json") < found[0].suggestion.index("src/extra.json")
+
+
+def test_a_common_name_is_not_offered_as_a_match(repo):
+    for folder in "abcde":
+        write(repo / folder / "index.ts")
+    assert "index.ts'" not in findings(agents(repo, "Open `src/index.ts`."))[0].suggestion
+
+
+def test_the_git_index_gives_the_same_answer(repo, monkeypatch, capsys):
+    write(repo / ".gitignore", "docs/local.md\n")
+    write(repo / "docs/setup/install.md")
+    agents(repo, "Read `docs/install.md` and `docs/local.md`.\n\n- docs/gone.md")
+    write(repo / "docs/rules.md", "@lost.md\n")
+    agents(repo, "@docs/gone.md\n@docs/guide.md\n@docs/rules.md", "CLAUDE.md")
+    monkeypatch.chdir(repo)
+
+    def run(*args: str) -> list[tuple[str, str, str]]:
+        cli.main(["scan", *args, "--format", "json"])
+        report = json.loads(capsys.readouterr().out)
+        files = report if isinstance(report, list) else report.get("results", report.get("files", []))
+        return sorted(
+            (f["location"], f["description"], f["suggestion"])
+            for entry in files for f in entry["structural_findings"] if f["code"] == "H4.5"
+        )
+
+    plain = run("AGENTS.md", "CLAUDE.md")
+    assert {item[0] for item in plain} == {
+        "reference:docs/install.md", "reference:docs/gone.md", "reference:@docs/gone.md", "reference:@lost.md"
+    }
+    assert run("--git-index") == plain
+    # Unstaged ignore rules do not count for an index scan.
+    write(repo / ".gitignore", "docs/local.md\ndocs/install.md\n")
+    assert run("--git-index") == plain
+
+
+def test_an_earlier_plain_mention_does_not_reopen_a_baseline(repo, monkeypatch, capsys):
+    # A baseline from a version that read only backticks quotes the second line.
+    doc = agents(repo, "- docs/gone.md\n\nRead `docs/gone.md`.")
+    assert findings(doc)[0].evidence == "Read `docs/gone.md`."
+    # A surer mention still goes first.
+    doc = agents(repo, "In the `billing` repo, read `docs/gone.md`.\n\n- docs/gone.md")
+    assert findings(doc)[0].evidence == "- docs/gone.md"
 
 
 def test_a_low_finding_passes_the_strict_gate(repo, monkeypatch, capsys):
