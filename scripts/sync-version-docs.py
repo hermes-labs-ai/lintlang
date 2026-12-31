@@ -115,11 +115,11 @@ def synchronized_release_surface(path: Path, text: str, version: str) -> str:
             text,
         )
     if path == Path("docs/integrations.md"):
-        # Pi's reviewed commit and the managed Hermes plugin each select
-        # their own scanner. Preserve these install sections in full.
+        # Pi, the managed Hermes plugin and QwenPaw's published ClawHub
+        # skill each select their own scanner. Keep their install steps intact.
         sections = re.split(r"(?m)(?=^## )", text)
         return "".join(
-            section if section.startswith(("## Pi\n", "## Hermes Agent\n"))
+            section if section.startswith(("## Pi\n", "## Hermes Agent\n", "## QwenPaw\n"))
             else _sync_current(path, section, version)
             for section in sections
         )

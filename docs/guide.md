@@ -88,11 +88,11 @@ pair exits 0. In your own files, decide which rule is right before editing.
 A pass can still miss a reworded conflict, such as
 `Never run the test suite before committing.` in `CLAUDE.md`.
 
-**Which instructions do several agents share?** Try this example from the
-root of a source checkout. The published 0.10.0 CLI lacks this flag.
+**Which instructions do several agents share?** Use the 1.0 CLI from the
+LintLang repository root for the sample files, or substitute your own paths.
 
 ```bash
-uvx --isolated --from . lintlang scan --repeated-directives samples/fixtures/repeated-directives/*.md
+lintlang scan --repeated-directives samples/fixtures/repeated-directives/*.md
 ```
 
 All three files pass. One `O2` (INFO) lists the redaction rule at
@@ -107,7 +107,7 @@ differ. Wording, case, punctuation and internal whitespace must match.
 The same exclusions as `O1` apply, including fenced code and block quotes.
 Add `--orchestration` to check for conflicts in the same run.
 
-In a source checkout, both checks join ordinary Markdown soft wraps with
+Both checks join ordinary Markdown soft wraps with
 one space and report the first line. For example, in the
 [wrapped instructions](https://github.com/hermes-labs-ai/lintlang/tree/main/samples/fixtures/wrapped-directives),
 the rules about sending reports have different conditions. Only the rules
@@ -152,7 +152,7 @@ with the [skills-only CI check](https://github.com/hermes-labs-ai/lintlang/blob/
 
 </div>
 
-In a source checkout, the terminal report starts with counts and the most
+The terminal report starts with counts and the most
 serious findings. It shows up to 12 findings and two examples per type of
 input error, skip or coverage notice. Use `--show-all` for the full per-file
 reports, baseline counts, confidence details and summary table. For scripts,
@@ -246,14 +246,14 @@ With [uv](https://docs.astral.sh/uv/) installed, run this from your project root
 uvx --isolated lintlang scan --discover .
 ```
 If two files each claim highest priority, try the
-[opt-in priority check](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L135)
-from a source checkout if your installed CLI lacks `--priority-claims`.
+[opt-in priority check](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L140)
+with `--priority-claims` in LintLang 1.0.
 To catch a rule disappearing from every instruction file, try the
-[required directive example](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L172)
-with `--require-directive` from the source checkout.
+[required directive example](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt#L177)
+with `--require-directive`.
 The [GitHub Action guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#check-instructions-across-files)
 includes a pinned preview step for running all four checks in your repository.
-In a current source checkout, repeat `--path` to
+Repeat `--path` to
 [generate one workflow for multiple files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#generate-a-workflow-for-several-paths).
 
 [`--isolated`](https://docs.astral.sh/uv/reference/cli/#uv-tool-run--isolated)
@@ -455,7 +455,7 @@ and `--orchestration`. The default scan checks each file independently.
 For individual scans, the release-tagged skill is also available:
 
 ```bash
-gh skill install hermes-labs-ai/lintlang lintlang --pin v0.10.0 --agent codex --scope project
+gh skill install hermes-labs-ai/lintlang lintlang --pin v1.0.0 --agent codex --scope project
 ```
 
 The skill gives Codex project-local instructions for running LintLang and
@@ -466,7 +466,7 @@ reviewing findings. If your project uses `AGENTS.override.md`,
 
 **Does a manual skill need a trigger phrase?** [Claude Code](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)
 keeps the description out of model context when `disable-model-invocation: true`.
-In this checkout, LintLang skips the H1.8 trigger suggestion for that explicit
+LintLang 1.0 skips the H1.8 trigger suggestion for that explicit
 top-level flag in [SKILL.md](https://github.com/hermes-labs-ai/lintlang/blob/main/samples/fixtures/frontmatter-boundary/manual-report/SKILL.md).
 Description, name and body checks still run. Hosts that ignore the flag may
 still select the skill automatically.

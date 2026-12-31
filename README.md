@@ -10,7 +10,7 @@
 
 [LintLang](https://lintlang.ai/) is a static linter for AI agents. It checks `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, prompts and tool definitions locally, without a model or API key.
 
-**Testing 1.0?** [Try `1.0.0rc2` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/.github/releases/v1.0.0rc2.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
+**Upgrading to 1.0?** Read the [1.x compatibility commitments](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#stability-in-1x) and compare reports on the same inputs before switching a blocking check.
 
 ## Quickstart
 
@@ -33,7 +33,7 @@ DeerFlow could select the right skill and still look for its script in the wrong
 
 In your browser, choose **Load file**, then **Run scan**.
 
-A default scan checks files separately. [Compare instructions across files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads) with `--orchestration`. A `PASS` means no covered issue was found in the text inspected.
+A default scan checks files separately. [Compare instructions across files](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#check-the-files-your-agent-reads) with `--orchestration`. A `PASS` can still include low or informational findings.
 
 Still seeing the wrong tool called? [Check the description against a real result](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#when-the-wrong-tool-passes).
 
