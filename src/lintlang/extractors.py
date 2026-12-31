@@ -97,7 +97,7 @@ class ExtractedThreshold:
     """A hardcoded threshold/confidence value found in source."""
 
     name: str
-    value: float
+    value: int | float
     source_file: str
     line: int
     has_comment: bool = False  # Whether there's a calibration comment nearby
@@ -429,9 +429,12 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
                         result.parse_errors.append("Could not inspect threshold calibration comments")
                 nearby = range(node.lineno - 3, node.lineno + 2)
                 cal_text = next((calibration_comments[n] for n in nearby if n in calibration_comments), "")
+                # Preserve existing P1 fingerprints for ordinary integers. At 2**53
+                # adjacent integers start sharing the same binary64 representation.
+                number = value_node.value
                 threshold = ExtractedThreshold(
                     name=target_name,
-                    value=float(value_node.value),
+                    value=number if isinstance(number, int) and number >= 2**53 else float(number),
                     source_file=source_file,
                     line=node.lineno or 0,
                     has_comment=bool(cal_text),
@@ -477,6 +480,9 @@ def detect_uncalibrated_thresholds(result: ExtractionResult) -> list[Finding]:
         return []
     findings: list[Finding] = []
     for t in result.thresholds:
+        # Python accepts hexadecimal literals larger than its decimal conversion
+        # limit. 2048 bits fit below even the minimum configurable 640 digits.
+        value = hex(t.value) if isinstance(t.value, int) and t.value.bit_length() > 2048 else str(t.value)
         if not t.has_comment:
             findings.append(
                 Finding(
@@ -484,9 +490,9 @@ def detect_uncalibrated_thresholds(result: ExtractionResult) -> list[Finding]:
                     pattern_name="Uncalibrated Threshold",
                     severity=Severity.MEDIUM,
                     location=f"{t.source_file}:{t.line}" if t.source_file else f"line:{t.line}",
-                    description=f"Threshold '{t.name} = {t.value}' has no calibration comment. Magic numbers in LLM pipelines cause silent drift.",
+                    description=f"Threshold '{t.name} = {value}' has no calibration comment. Magic numbers in LLM pipelines cause silent drift.",
                     suggestion=f"Add a comment explaining how '{t.name}' was calibrated: distribution analysis, ablation study, or empirical testing. Example: '# Calibrated on 470-question dev set, fires on ~10% of queries'.",
-                    evidence=f"{t.name} = {t.value}",
+                    evidence=f"{t.name} = {value}",
                     source_region=SourceRegion(t.line, t.line),
                 )
             )
@@ -500,9 +506,9 @@ def detect_uncalibrated_thresholds(result: ExtractionResult) -> list[Finding]:
                         pattern_name="Uncalibrated Threshold",
                         severity=Severity.LOW,
                         location=f"{t.source_file}:{t.line}" if t.source_file else f"line:{t.line}",
-                        description=f"Threshold '{t.name} = {t.value}' has a calibration comment but it suggests uncertainty: '{t.comment_text}'.",
+                        description=f"Threshold '{t.name} = {value}' has a calibration comment but it suggests uncertainty: '{t.comment_text}'.",
                         suggestion="Replace vague calibration comment with specific evidence (dataset, sample size, measured distribution).",
-                        evidence=f"{t.name} = {t.value}  # {t.comment_text}",
+                        evidence=f"{t.name} = {value}  # {t.comment_text}",
                         source_region=SourceRegion(t.line, t.line),
                     )
                 )
