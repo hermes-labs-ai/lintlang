@@ -346,7 +346,13 @@ To scan your own files, [run discovery from the project root](https://github.com
 
 ### Work with scan results
 
-The CLI writes redirected output and diagnostics in UTF-8, including on Windows with a legacy code page or a different `PYTHONIOENCODING` setting. Read captured output as UTF-8.
+The CLI writes redirected output and diagnostics in UTF-8, including on Windows
+with a legacy code page or a different `PYTHONIOENCODING` setting. Windows
+PowerShell 5.1 can re-encode that output as UTF-16LE when you use `>`.
+If a JSON reader expects UTF-8, capture the CLI bytes directly. For example,
+run `cmd.exe /d /c "lintlang scan AGENTS.md --format json > report.json"`
+from PowerShell with `lintlang` on your PATH. Check `$LASTEXITCODE` before
+using the report.
 
 Preview an exact single-file rewrite with `lintlang scan AGENTS.md --fix --dry-run`.
 To save the original bytes before applying the rewrite, use `--fix --backup`.
