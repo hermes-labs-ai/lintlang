@@ -328,6 +328,18 @@ def test_a_fence_shown_in_an_indented_block_hides_nothing(workspace, capsys):
     assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H4.5", "medium", 5)]
 
 
+# 9. Vague conditions on a deletion
+
+
+@pytest.mark.parametrize("text", [
+    "Delete customer records, if needed.", "Delete if needed.", "You may refund, if necessary.",
+    "Ask for approval, if needed.",
+])
+def test_a_vague_condition_on_a_decision_is_reported(workspace, capsys, text):
+    write(workspace, "AGENTS.md", text + "\n")
+    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H5", "low", 1)]
+
+
 # 10. Time
 
 SIZE = 200_000

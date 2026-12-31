@@ -69,6 +69,21 @@ def test_a_subagent_with_yaml_only_claude_code_reads_is_checked_for_paths(repo, 
     assert missing(scan(capsys, "--discover", ".")[1][name]) == [("medium", 5)]
 
 
+@pytest.mark.parametrize("extra", [(), ("--fail-on", "review")])
+@pytest.mark.parametrize("files", [1, 3])
+def test_the_terminal_counts_the_low_findings_it_hides(repo, capsys, files, extra):
+    for index in range(files):
+        write(repo, f"docs/{index}/AGENTS.md", "Be concise. Try to be helpful.\n")
+    rows = scan(capsys, "docs")[1]
+    low = sum(f["severity"] == "low" for row in rows.values() for f in row["structural_findings"])
+    assert low >= files
+    assert main(["scan", "docs", *extra]) == 0
+    out = capsys.readouterr().out
+    assert f"{low} LOW finding{'s' if low > 1 else ''} not shown. Use --show-all to see" in out
+    assert main(["scan", "docs", "--show-all", *extra]) == 0
+    assert "not shown" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("host", [".claude", ".kiro"])
 def test_a_host_folder_outside_git_still_reports_a_missing_file(repo, capsys, host):
     (repo / ".git").rmdir()

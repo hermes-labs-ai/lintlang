@@ -486,8 +486,8 @@ reading it. Name the file directly to inspect it.
 The default terminal report starts with verdict and
 severity counts. It lists up to two examples each of input errors, skipped
 files and coverage notes, then counts any others. It shows up to 12 findings
-in severity order, with up to five per code and severity. LOW findings are
-counted. Explicit cross-file checks can also show INFO findings.
+in severity order, with up to five per code and severity. One line says how many
+LOW and INFO findings it leaves out. Explicit cross-file checks can also show INFO findings.
 Use `--show-all` for the per-file report with
 every finding, evidence and HERM confidence details. JSON and SARIF also
 carry every finding.
@@ -720,7 +720,12 @@ HIGH) and H1.2 (under 20 characters, MEDIUM) apply to it, located at
 `frontmatter.description` with its line. H1.8 looks for trigger vocabulary ("use
 when", "if the user", "before", a description written as the situation); it is a
 finite vocabulary, which is why a long description is only LOW. H1.9's directory
-comparison runs only for a file named `SKILL.md`.
+comparison runs only for a file named `SKILL.md`. H1.7 is the
+[Agent Skills limit](https://agentskills.io/specification). It applies to
+`SKILL.md` and to `.claude/commands`, which Claude Code treats as skills, and not
+to `.claude/agents` definitions. Claude Code documents no limit for one subagent
+description and warns when all of them together exceed 15,000 tokens. LintLang
+does not check that total.
 
 H1.3's vague verbs are handle, process, manage, do, perform, deal, work, and it
 reports only a description under 60 characters: a vague opener followed by the
@@ -785,7 +790,8 @@ It is not full JSON Schema validation or an oracle for a tool's implementation.
 
 H4 flags selected instructions that require unlimited retention or use of the
 entire conversation, history or context without a scope limit. For chat prompts
-it also checks for long prompts without recognized boundary markers. The check
+it also checks for long prompts without recognized boundary markers, but not in
+the description of a skill, rule or agent. The check
 examines the wording of the prompt. The host's context window is outside its scope.
 
 For phrases such as "loop through" (H2 in a system prompt) and "always keep"
@@ -838,7 +844,18 @@ and the wording rules know English only.
 
 Checks selected vague qualifiers ("be concise", "be helpful", "use common sense"),
 ambiguous conditionals ("as needed", "when appropriate"), figurative verbs
-("lean into", "err on the side of", "keep it simple"). A trailing "be consistent"
+("lean into", "err on the side of", "keep it simple"). Ambiguous conditionals are
+reported in prompts and in tool, skill and agent descriptions. They are not
+reported in the body of a Markdown instruction document (`AGENTS.md`, `CLAUDE.md`,
+rules and skill bodies), where "create the crate if needed" is ordinary prose, or in
+parameter descriptions. There the phrase is reported only when the same clause has one of the words
+approval, approve, permission, consent, confirmation, confirm, authorization, authorize, sign-off, delete, erase,
+wipe, purge, destroy, pay, charge, refund, purchase, buy, send, email, publish or post, or when it
+drops or truncates a database, schema, table or collection, grants or revokes access, privileges,
+permissions, rights, roles, credentials, tokens or keys, or makes, issues, submits or releases a payment. LintLang
+does not judge how the clause uses the word, so “The dialog can send a message if needed” is
+reported too. "Remove" does not count, because it nearly always means an edit. A decision in
+other words, such as "force push if needed", is missed. A trailing "be consistent"
 reminder sentence is omitted when the immediately preceding live sentence in the
 same paragraph or list item states an explicit rule with a quoted or inline-code
 example bound to the reminder's scope. Each exempt reminder needs its own rule.

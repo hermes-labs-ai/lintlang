@@ -56,10 +56,24 @@ Before you upgrade a blocking check, read
   values follow YAML 1.2, as in Claude Code, so `name: on` is text.
 - Findings about a subagent call it a subagent. Baselines recorded with the earlier
   wording still apply.
+- H1.7 no longer applies the 1,024-character Agent Skills limit to Claude Code
+  subagents, which have no documented limit for one description.
+- H4 no longer reports the description of a skill, rule or agent as a "long
+  system prompt with no context boundary markers". Descriptions that demand
+  unlimited retention are still reported.
+- H5 no longer reports ambiguous conditionals ("if needed", "when possible") in
+  the body of a Markdown instruction document. The findings were LOW, so verdicts
+  and `--fail-on` exit codes do not change. The phrase is still reported beside a word on a
+  short list for approvals, deletions, payments and messages, as in "Approve the payment
+  if needed", and where a step drops or truncates a database or table, or grants or
+  revokes access. Risky steps in other words, such as "force push if needed", are no longer reported.
+  Prompts and descriptions are checked as before.
 - H4.5 reports a missing path at LOW instead of MEDIUM when it is in an installed
   package, when the words beside it name another repository without its owner, and
   when a command in the document or a checked-in template creates it. LOW does not
   fail `--fail-on review`.
+- The compact terminal report says how many LOW and INFO findings it leaves out and
+  how to see them.
 
 ### Fixed
 

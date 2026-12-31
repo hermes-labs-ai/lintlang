@@ -170,11 +170,13 @@ def _compact_findings(
     shown: Counter[tuple[str, Severity]] = Counter()
     hidden: Counter[tuple[str, Severity]] = Counter()
     displayed = 0
+    quiet: Counter[Severity] = Counter()
     for result, finding in sorted(findings, key=lambda pair: -pair[1].severity.score):
         severity = finding.severity
         key = finding.code, severity
         # An explicitly requested cross-file check can produce only INFO.
         if severity == Severity.LOW or (severity == Severity.INFO and not finding.related_locations):
+            quiet[severity] += 1
             continue
         if displayed >= MAX_TERMINAL_FINDINGS or shown[key] >= MAX_SHOWN_PER_CODE:
             hidden[key] += 1
@@ -196,6 +198,13 @@ def _compact_findings(
     if hidden:
         more = ", ".join(f"+ {n} more {code} [{level.name}]" for (code, level), n in hidden.items())
         lines.append(f"  {more}")
+    if quiet:
+        total = sum(quiet.values())
+        counts = " and ".join(f"{n} {level.name}" for level, n in quiet.items())
+        lines.append(
+            f"  {counts} finding{'' if total == 1 else 's'} not shown. "
+            f"Use --show-all to see {'it' if total == 1 else 'them'}."
+        )
     return lines
 
 

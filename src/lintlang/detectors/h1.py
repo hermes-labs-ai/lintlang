@@ -596,7 +596,11 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             ),
         )
     else:
-        if not cursor_rule and not config.copilot_agent and len(description) > _SKILL_DESCRIPTION_LIMIT:
+        agent = config.copilot_agent or config.claude_agent
+        if not cursor_rule and not agent and len(description) > _SKILL_DESCRIPTION_LIMIT:
+            # Claude Code sets no limit for one subagent description. It warns
+            # when all of them together exceed 15,000 tokens
+            # (https://code.claude.com/docs/en/sub-agents).
             # The 1024-character maximum is a field requirement of the Agent
             # Skills specification
             # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,

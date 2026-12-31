@@ -2810,8 +2810,10 @@ def detect_h4(config: AgentConfig) -> list[Finding]:
     prompt = config.system_prompt
 
     if prompt:
-        # Only long chat prompts can trigger the missing-boundary check.
-        scope = analyze_scope(prompt) if _is_chat_prompt(config) and len(prompt) > 500 else None
+        # Only long chat prompts can trigger the missing-boundary check. The
+        # description of a skill, rule or agent is selection text, not a prompt.
+        whole_prompt = _is_chat_prompt(config) and config.segment_role != "skill"
+        scope = analyze_scope(prompt) if whole_prompt and len(prompt) > 500 else None
         if scope is not None and not _has_boundary(prompt, scope) and _shows_cross_context_statefulness(prompt, scope):
             findings.append(
                 Finding(
@@ -3335,6 +3337,30 @@ def _problematic_negatives(prompt: str, scope: ScopeAnalysis) -> list[tuple[int,
     return problematic_negatives
 
 
+_CLAUSE_EDGE = re.compile(r"[.!?;:](?=\s)|(?:\n|(?m:^))[ \t]*#[^\n]*(?=\n)|\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|#|>|\|)|\|")
+_DECISION = re.compile(
+    r"\b(?:approval|approve|permission|consent|confirmation|confirm|authori[sz](?:ation|e)|sign-?off"
+    r"|delete|erase|wipe|purge|destroy|pay|charge|refund|purchase|buy|send|email|publish|post)\b(?!-)"
+    # These verbs are common in harmless steps, so the object decides: "drop
+    # the orders table", but not "drop the trailing comma".
+    r"|(?:(?<!drag and )\b(?:drop|truncate)\s+(?:[^\s,;:]+\s+){0,4}?[`*_\"'(]*(?:database|db|schema|table|collection)s?"
+    r"|\b(?:grant|revoke)\s+(?:[^\s,;:]+\s+){0,4}?[`*_\"'(]*(?:access|privilege|permission|right|role|credential|token|key)s?"
+    r"|\b(?:make|issue|submit|release)\s+(?:[^\s,;:]+\s+){0,2}?payments?)"
+    r"(?=\W*(?:$|(?:and|at|before|after|for|from|in|on|or|then|to|with)\b))", re.IGNORECASE
+)
+
+
+def _hides_a_decision(prompt: str, match: re.Match[str]) -> bool:
+    """Is "if needed" in one clause with an approval, access, a deletion, a payment or a message?
+
+    "Remove" is left out, because in these documents it nearly always means an
+    edit to code. How the clause uses the word is not judged.
+    """
+    before = _CLAUSE_EDGE.split(prompt[max(0, match.start() - 200) : match.start()])[-1]
+    after = _CLAUSE_EDGE.split(prompt[match.end() : match.end() + 200])[0]
+    return _DECISION.search(f"{before} {after}") is not None
+
+
 def detect_h5(config: AgentConfig) -> list[Finding]:
     """Detect implicit instruction failures."""
     findings: list[Finding] = []
@@ -3382,9 +3408,17 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
         # ambiguous instruction (WP5 calibration constraint C3: every such
         # finding on real parameter prose was a false positive). The check
         # stays live on prompts and on tool/skill descriptions.
-        if getattr(config, "segment_role", "") == "parameter" and category.startswith("Ambiguous conditional"):
+        #
+        # In a Markdown instruction document the phrase usually ends a concrete
+        # step ("create the crate if needed"). The phrase stays reported where it leaves
+        # an approval, a deletion, a payment or a message to the agent. Other
+        # vague wording stays reported in every kind of input.
+        conditional = category.startswith("Ambiguous conditional")
+        if conditional and config.segment_role == "parameter":
             continue
         matches = list(re.finditer(pattern, prompt, re.IGNORECASE))
+        if conditional and config.kind == "instructions":
+            matches = [match for match in matches if _hides_a_decision(prompt, match)]
         if not matches:
             continue
         if scope is None:

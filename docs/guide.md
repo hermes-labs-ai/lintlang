@@ -449,6 +449,8 @@ failures, name the file in the command or review the report:
   file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
   it to keep requiring it. Any other broken file still fails, and so does YAML with a kagent agent, a
   prompt or tools, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
+- **A Claude Code subagent has a description over 1,024 characters.** That limit is
+  for skills. It no longer applies to files in `.claude/agents/`.
 - **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
   finding is gone when the words beside the path ask whether it exists (“if exists”, “when
   present”) or name another repository, when Git ignores it, and when `vYYYY_MM_DD.py` has a
