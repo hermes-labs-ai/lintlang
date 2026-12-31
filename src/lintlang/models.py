@@ -67,6 +67,10 @@ class Finding:
     """Character offset of the evidence inside ``AgentConfig.system_prompt``.
     The scanner turns it into a file line for text inputs."""
 
+    # Not a field. An earlier wording of the same finding, which a baseline
+    # recorded with it still matches.
+    recorded_description = ""
+
     @property
     def related_locations(self) -> tuple[tuple[str, int], ...]:
         """Other input paths and one-based lines for a grouped finding."""
@@ -146,6 +150,7 @@ class AgentConfig:
         self.rule_description: SkillMeta | None = None
         self.project_cursor_rule = False
         self.copilot_agent = False
+        self.claude_agent = False
         self.manual_skill_invocation = False
         # This rule's body always loads. Its description is outside selection.
         self.rule_always_applies = False

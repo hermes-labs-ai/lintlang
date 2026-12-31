@@ -14,8 +14,10 @@ minimum_version = ""
 
 [lintlang]
 enabled = true
-argv = ["lintlang", "scan", "--format", "json", "--fail-on", "review", "{files}"]
-trigger_globs = ["**/AGENTS.md", "**/CLAUDE.md", "**/prompts/**", "**/*.prompt", ".codex/**", ".claude/**"]
+# Only the changed files that match trigger_globs reach LintLang. The last three
+# paths hold this project's own skills.
+argv = ["python3", "-I", ".hermes/lintlang_changed.py", "lintlang", "scan", "--format", "json", "--fail-on", "review", "--", "{files}"]
+trigger_globs = ["**/AGENTS.md", "**/CLAUDE.md", "**/prompts/**", "**/*.prompt", ".codex/**", ".claude/**", ".agents/skills/**", "skills/**", "integrations/**/SKILL.md"]
 timeout_seconds = 4.0
 blocking_threshold = "MEDIUM"
 

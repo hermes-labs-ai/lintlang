@@ -84,10 +84,31 @@ RECOGNIZED_PATHS = [
     "packages/worker/mcp.json",
     ".windsurfrules",
     "sub/.windsurfrules",
+    "packages/worker/CLAUDE.local.md",
+    ".cursorrules",
+    ".claude/commands/team/README.md",
+    ".kiro/prompts/review.md",
+    ".cursor/agents/verifier.md",
+    ".cursor/commands/team/review.md",
+    ".github/prompts/review.prompt.md",
+    ".github/prompts/team/review.prompt.md",
+    ".gemini/agents/auditor.md",
+    ".windsurf/rules/style.md",
+    ".windsurf/workflows/release.md",
+    ".devin/rules/team/style.md",
+    ".devin/workflows/release.md",
+    ".devin/global_rules.md",
+    "packages/worker/.kiro/agents/team/planner.md",
 ]
 
 # Paths that must NOT be selected by the hook's `files:` regex.
 UNRECOGNIZED_PATHS = [
+    # These load only under a setting or without another file.
+    ".windsurf/global_rules.md",
+    ".gemini/system.md",
+    ".claude/agent-memory/reviewer/MEMORY.md",
+    ".claude/agent-memory-local/reviewer/MEMORY.md",
+    ".claude/output-styles/terse.md",
     "README.md",
     "CHANGELOG.md",
     "docs/notes.md",
@@ -127,6 +148,17 @@ UNRECOGNIZED_PATHS = [
     ".windsurfrules.old",
     "nested/.WindsurfRules",
     "pyproject.toml",
+    "claude.local.md",
+    ".claude/commands//review.md",
+    ".claude/commands/review.md\n",
+    ".claude/agent-memory/MEMORY.md",
+    ".claude/settings.json",
+    # The content of a subagent file decides whether Claude Code loads it.
+    ".claude/agents/reviewer.md",
+    ".github/prompts/README.md",
+    ".github/prompts/.prompt.md",
+    ".gemini/notes.md",
+    ".windsurf/notes.md",
 ]
 
 

@@ -110,7 +110,7 @@ def parse_file(path: str | Path) -> AgentConfig:
 def is_instruction_text_path(path: Path) -> bool:
     """Paths that select the text parser independently of repository layout."""
     suffix = path.suffix.lower()
-    return suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name == ".windsurfrules"
+    return suffix in _MARKDOWN_SUFFIXES or suffix in (".txt", ".prompt") or path.name in _RULE_BASENAMES
 
 
 def parse_source(text: str, path: str | Path, *, selection_path: Path | None = None) -> AgentConfig:
@@ -250,6 +250,32 @@ class _BoundedSafeLoader(yaml.SafeLoader):
 
 
 _BoundedSafeLoader.add_constructor("tag:yaml.org,2002:int", _BoundedSafeLoader.construct_yaml_int)
+
+
+class _ClaudeAgentLoader(_BoundedSafeLoader):
+    """Read plain values as Claude Code does, by the YAML 1.2 core schema.
+
+    PyYAML follows YAML 1.1, where ``on`` and ``yes`` are booleans and
+    ``2026-01-01`` is a date. Claude Code 2.1.358 reads all of them as text.
+    """
+
+    yaml_implicit_resolvers: dict[str, list[tuple[str, re.Pattern[str]]]] = {}
+
+    def construct_core_int(self, node: yaml.Node) -> int:
+        value = self.construct_scalar(node)
+        base = {"0o": 8, "0x": 16}.get(value[:2], 10)
+        return int(value if base == 10 else value[2:], base)
+
+
+for _tag, _pattern, _first in (
+    ("null", r"(?:~|null|Null|NULL|)", ["~", "n", "N", ""]),
+    ("bool", r"(?:true|True|TRUE|false|False|FALSE)", list("tTfF")),
+    ("int", r"(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)", list("-+0123456789")),
+    ("float", r"(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))",
+     list("-+0123456789.")),
+):
+    _ClaudeAgentLoader.add_implicit_resolver(f"tag:yaml.org,2002:{_tag}", re.compile(rf"{_pattern}\Z"), _first)
+_ClaudeAgentLoader.add_constructor("tag:yaml.org,2002:int", _ClaudeAgentLoader.construct_core_int)
 
 
 class _UniqueKeyFrontMatterLoader(_BoundedSafeLoader):
@@ -460,6 +486,7 @@ _PROJECT_MARKDOWN_FRONT_MATTER = re.compile(
     r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
 )
 _MARKDOWN_SUFFIXES = frozenset({".md", ".markdown", ".mdc"})
+_RULE_BASENAMES = frozenset({".cursorrules", ".windsurfrules"})
 _INSTRUCTION_BASENAMES = frozenset({"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md", "SKILL.md"})
 _CHAT_PROMPT_HEADING = re.compile(r"(?im)^\s{0,3}#{1,6}\s*(?:(?:system|developer|assistant)\s+)?prompt\b")
 _CHAT_ROLE_OPENING = re.compile(
@@ -508,7 +535,7 @@ def is_copilot_agent_path(path: Path) -> bool:
     )
 
 
-def _is_selection_metadata_path(source_file: str) -> bool:
+def is_selection_metadata_path(source_file: str) -> bool:
     """Recognize selection definition paths.
 
     - ``SKILL.md`` in any directory.
@@ -550,31 +577,94 @@ def _markdown_is_chat_prompt(body: str) -> bool:
     return bool(_CHAT_PROMPT_HEADING.search(body) or _CHAT_ROLE_OPENING.search(body))
 
 
-def has_claude_agent_front_matter(text: str) -> bool:
-    """Recognize the required fields of a Claude Code subagent definition."""
+_CLAUDE_AGENT_NAME_LINE = re.compile(r"^name[ \t]*:", re.MULTILINE)
+_CLAUDE_AGENT_OPEN_HEADER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n((?:[^\r\n]*\S[^\r\n]*(?:\r?\n|\Z))+)")
+_SIMPLE_YAML_ENTRY = re.compile(r"^([A-Za-z_-]+):[ \t]+(.+?)[ \t]*$")
+_YAML_SPECIAL_TEXT = re.compile(r"[{}\[\]*&#!|>%@`]|: ")
+
+
+def is_claude_agent_path(path: Path) -> bool:
+    """Recognize Markdown at any depth in a Claude Code agents directory."""
+    parents = Path(os.path.abspath(path)).parts[:-1]
+    return path.name.endswith(".md") and any(
+        parts == (".claude", "agents") for parts in zip(parents, parents[1:], strict=False)
+    )
+
+
+def _quote_simple_yaml_values(text: str) -> str:
+    """Quote one-line values the way Claude Code does when strict parsing fails.
+
+    A description such as ``Use when: reviewing`` is not valid YAML, but Claude
+    Code loads it. Treating it as broken would report a working subagent.
+    """
+    lines = []
+    for line in text.splitlines():
+        entry = _SIMPLE_YAML_ENTRY.match(line)
+        if entry:
+            key, value = entry.groups()
+            quoted = len(value) > 1 and value[0] == value[-1] and value[0] in "\"'"
+            if not quoted and _YAML_SPECIAL_TEXT.search(value):
+                line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def load_front_matter(text: str) -> dict | None:
+    """Read a rule's front matter mapping, accepting an unquoted glob."""
     match = _FRONT_MATTER.match(text)
     if match is None:
-        return False
+        return None
     try:
         meta = yaml.load(match.group(1), Loader=_BoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
-    except (YamlIntegerLimitError, UnpairedSurrogateError):
-        # Discovery surfaces this input error through the scanner.
-        raise
-    except (yaml.YAMLError, ValueError, RecursionError):
-        return False
-    if not isinstance(meta, dict):
-        return False
-    name = meta.get("name")
-    description = meta.get("description")
-    return (
-        isinstance(name, str)
-        and bool(name.strip())
-        and len(name) <= 256
-        and not name.lstrip().startswith("-")
-        and ":" not in name
-        and isinstance(description, str)
-        and bool(description.strip())
-    )
+    except yaml.YAMLError:
+        meta = yaml.load(  # noqa: S506 - SafeLoader subclass
+            _quote_simple_yaml_values(match.group(1)), Loader=_BoundedSafeLoader
+        )
+    return meta if isinstance(meta, dict) else None
+
+
+def claude_agent_front_matter(text: str) -> tuple[dict, str] | None:
+    """Return the fields and YAML of a Claude Code subagent definition.
+
+    None means documentation kept beside the definitions, which has no ``name``.
+    A file that declares a name but that Claude Code would not load for its
+    front matter raises ValueError.
+    """
+    subject = "the Claude Code subagent"
+    match = _FRONT_MATTER.match(text)
+    if match is None:
+        header = _CLAUDE_AGENT_OPEN_HEADER.match(text)
+        if header and _CLAUDE_AGENT_NAME_LINE.search(header.group(1)):
+            raise ValueError(f"Unclosed YAML front matter in {subject} at line 1, column 1")
+        return None
+    source = match.group(1)
+    try:
+        meta = yaml.load(source, Loader=_ClaudeAgentLoader)  # noqa: S506 - SafeLoader subclass
+    except yaml.YAMLError as error:
+        try:
+            source = _quote_simple_yaml_values(source)
+            meta = yaml.load(source, Loader=_ClaudeAgentLoader)  # noqa: S506 - SafeLoader subclass
+        except yaml.YAMLError:
+            if not _CLAUDE_AGENT_NAME_LINE.search(source):
+                return None
+            mark = getattr(error, "problem_mark", None)
+            # The opening fence is on line 1, before the parsed YAML.
+            where = f" at line {mark.line + 2}, column {mark.column + 1}" if mark is not None else ""
+            raise ValueError(f"Invalid YAML front matter in {subject}{where}") from None
+    if not isinstance(meta, dict) or meta.get("name") in (None, ""):
+        return None
+    name = meta["name"]
+    if not isinstance(name, str) or not name.strip():
+        problem = "must be text"
+    elif len(name) > 256:
+        problem = "is longer than 256 characters"
+    elif name.lstrip().startswith("-"):
+        problem = "starts with '-'"
+    elif ":" in name:
+        problem = "contains ':'"
+    else:
+        return meta, source
+    raise ValueError(f"The front matter name of {subject} {problem}, so Claude Code does not load the file")
 
 
 def parse_text(text: str, source_file: str = "", *, selection_path: Path | None = None) -> AgentConfig:
@@ -604,6 +694,8 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     manual_skill_invocation = False
     project_cursor_rule = False
     offset = 0
+    claude_agent = is_claude_agent_path(layout) and not (skill_document or claude_rule or copilot_agent)
+    agent_definition = claude_agent_front_matter(text) if claude_agent else None
 
     # The general matcher expects a line between fences. Do not let it read
     # past an empty skill header into a later Markdown section.
@@ -625,8 +717,12 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
             loader = _SkillFrontMatterLoader
         else:
             loader = _BoundedSafeLoader
+        front_matter = match.group(1)
         try:
-            meta = yaml.load(match.group(1), Loader=loader)  # noqa: S506 - SafeLoader subclass
+            if agent_definition is not None:
+                meta, front_matter = agent_definition
+            else:
+                meta = yaml.load(front_matter, Loader=loader)  # noqa: S506 - SafeLoader subclass
         except yaml.YAMLError as error:
             if skill_document or copilot_agent:
                 subject = "the Copilot agent profile" if copilot_agent else "SKILL.md"
@@ -671,16 +767,22 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
                 if project_cursor_rule or "description" in meta:
                     rule = _skill_meta(meta, match.group(1), source_file)
             elif skill_document or (
-                _is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta)
+                is_selection_metadata_path(selection_source) and ("description" in meta or "name" in meta)
             ):
-                skill = _skill_meta(meta, match.group(1), source_file)
+                skill = _skill_meta(meta, front_matter, source_file)
                 manual_skill_invocation = skill_document and _manual_skill(meta, match.group(1))
+            elif agent_definition is not None:
+                # Selection checks do not run on nested definitions. A missing
+                # description is different: Claude Code does not load the file.
+                skill = _skill_meta(meta, front_matter, source_file)
+                if skill.description.strip():
+                    skill = None
 
     if copilot_agent and skill is None:
         skill = _skill_meta({}, "", source_file)
 
     kind = "prompt"
-    if path.name == ".windsurfrules" or claude_rule:
+    if path.name in _RULE_BASENAMES or claude_rule:
         kind = "instructions"
     elif suffix in _MARKDOWN_SUFFIXES:
         kind = "instructions"
@@ -711,6 +813,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     config.manual_skill_invocation = manual_skill_invocation
     config.project_cursor_rule = project_cursor_rule
     config.copilot_agent = copilot_agent
+    config.claude_agent = claude_agent
     return config
 
 

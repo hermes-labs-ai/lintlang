@@ -226,7 +226,11 @@ LintLang catches problems like:
 - **Embedded agent logic** — supported Python prompts, literal tool definitions, and selected pipeline thresholds.
 
 Each result says what LintLang inspected. For a `SKIPPED` file, read the reason in the report.
-For example, a directory scan skips Python test files. Name one directly to inspect it.
+For example, a directory scan skips Python test files. It also leaves out project documentation such as a README and
+prints how many files that was. Name one directly to inspect it.
+Use `--show-all` to list those files and every build, dependency or cache folder it did not open.
+LintLang does not read agent files written in TOML, plugins in other folders, or files that a
+setting points to.
 If all matched files are skipped, the scan returns `ERROR` by default.
 Use `--allow-uninspected` only when you can accept `SKIPPED` for every match.
 
@@ -381,11 +385,56 @@ See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/d
 
 `lintlang scan --discover` also selects
 [Claude Code project subagents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#native-host-integrations)
-that have a name and description in YAML front matter, including nested
+that have a name in YAML front matter, including nested
 files in `.claude/agents/`. It also selects legacy `.windsurfrules` files at any
-depth. Discovery uses exact, case-sensitive names. Explicit file and directory
+depth, local instructions, commands, prompts, settings and hooks.
+Discovery uses exact, case-sensitive names. Explicit file and directory
 scans match supported extensions case-insensitively, so malformed `.JSON` and
 `.YAML` files report parsing errors.
+
+### Agent files LintLang does not read yet
+
+Discovery, `--git-index` and the pre-commit hook do not select these files and do not
+list them as skipped:
+
+- Codex command rules
+- Cursor permission and sandbox settings
+- Kiro workflows
+- Pi system prompts
+- OpenCode agents
+- Qwen Code's `QWEN.md`
+- plugins in other folders, and files that a setting points to
+
+A directory scan (`lintlang scan .`) still reads those with a Markdown, YAML, JSON or
+text extension. You can also name a file:
+`lintlang scan path/to/file.md`. Agent files written in TOML are reported as skipped.
+
+### Upgrade a check that already blocks
+
+These builds can fail after an upgrade although no instruction file changed.
+They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
+
+- **Discovery, `--git-index` or pre-commit reads more files.** All three now select
+  more [files that agent hosts load](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt), such as `CLAUDE.local.md`,
+  Claude Code commands, Copilot prompts and Windsurf rules. A finding in one of
+  them counts toward the threshold. The pre-commit hook leaves out settings, hook
+  files, other JSON and TOML agent files, and Claude Code subagents in
+  `.claude/agents/`. Use `--discover` or `--git-index` for those.
+- **A directory scan reads more files.** It no longer leaves out agent files in
+  folders named `build` or `dist`, or agent files with names such as
+  `security-review.md`.
+- **Discovery or `--git-index` meets broken settings.** A `.claude/settings.json` or another listed
+  settings or hook file that is not valid JSON is an input error. A directory
+  scan already reported it.
+- **Discovery meets a subagent that Claude Code would not load.** Front matter that
+  cannot be read, or an invalid name, is an input error. A missing description is
+  H1.1 (HIGH).
+
+An input error also stops `--write-baseline`.
+
+Run the new version without `--fail-on` first and compare the reports. Then fix
+the findings, exclude a file on purpose with `--exclude`, or record a
+[baseline](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/baselines.md).
 
 ### Install the Pi skill
 

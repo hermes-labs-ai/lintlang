@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased]
+
+Before you upgrade a blocking check, read
+[what can newly fail](docs/guide.md#upgrade-a-check-that-already-blocks).
+
+### Changed
+
+- One list, taken from each host's documentation, now decides which files an agent
+  loads. The directory scan and discovery both use it, and an unreadable file on it
+  is an error. Discovery, `--git-index` and the pre-commit hook newly select `CLAUDE.local.md`,
+  commands, prompts, workflows, and the rules and subagents of
+  Cursor, Gemini, Windsurf and Kiro. Discovery and
+  `--git-index` also select settings and hooks. They leave out files that load only
+  under a setting or without another file: output styles, agent memories, Gemini's
+  `system.md`, and `.windsurf/global_rules.md` beside `.devin/global_rules.md`. A
+  directory scan reads those as before. Settings, hooks and TOML files alone still count
+  as no match for `--allow-empty`.
+- A directory scan reads `.windsurfrules` and `.cursorrules`. A caller of
+  `scan_directory` that passes its own `extensions` still gets only those.
+- A folder named `build` or `dist`, or a file named like a security policy or a
+  license, is no longer left out where an agent loads it, for example
+  `.claude/agents/security-review.md`. The terminal report counts the project
+  documentation a directory scan leaves out for its name. `--show-all` lists every
+  skipped file and every build, dependency or cache folder that was not opened, also
+  when nothing was inspected.
+- Discovery reports a Claude Code subagent with unreadable front matter or an
+  invalid name as an error, and one without a description as H1.1. It used to
+  omit them without a message. Front matter that is not strict YAML but that
+  Claude Code loads, such as a description containing `: `, is now scanned. Plain
+  values follow YAML 1.2, as in Claude Code, so `name: on` is text.
+- Findings about a subagent call it a subagent. Baselines recorded with the earlier
+  wording still apply.
+
 ## [1.0.1] - 2026-12-31
 
 No detector changed. Scan findings match 1.0.0.

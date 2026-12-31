@@ -17,6 +17,7 @@ from .patterns import _reference_batch
 from .report import (
     DIM,
     RESET,
+    _single_line,
     compute_verdict,
     format_compact_terminal,
     format_markdown,
@@ -168,6 +169,8 @@ def _terminal(
     started: float,
     review_sink: Callable[[str], None] | None,
     review_note: Callable[[], str],
+    left_out: list[str],
+    pruned: str,
 ) -> None:
     use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
     if args.show_all:
@@ -178,6 +181,12 @@ def _terminal(
             baseline_count=sum(baseline_counts.values()) if args.baseline else None,
         )
         print(summary if use_color else strip_ansi(summary))
+    if left_out:
+        shown = left_out if args.show_all else left_out[:2]
+        more = f", and {len(left_out) - len(shown)} more (see --show-all)" if len(left_out) > len(shown) else ""
+        print(f"  Not scanned, named as documentation ({len(left_out)}): {', '.join(map(_single_line, shown))}{more}")
+    if args.show_all and pruned:
+        print(f"  {_single_line(pruned)}")
     if review_sink is not None and any(r.structural_findings for r in results.values()):
         with _reference_batch(enabled=False):
             review_sink(review_note())
@@ -222,6 +231,8 @@ def emit_report(
     skipped_links: int,
     started: float,
     review_sink: Callable[[str], None] | None,
+    left_out: list[str],
+    pruned: str,
 ) -> ReportStatus:
     suppressed = sum(baseline_counts.values()) if args.baseline else None
 
@@ -237,7 +248,7 @@ def emit_report(
     if args.format in {"sarif", "gitlab"}:
         return _repository_report(args, results, suppressed)
     if args.format == "terminal":
-        _terminal(args, results, baseline_counts, started, review_sink, review_note)
+        _terminal(args, results, baseline_counts, started, review_sink, review_note, left_out, pruned)
     elif args.format == "review":
         print(review_note())
     elif args.format == "markdown":

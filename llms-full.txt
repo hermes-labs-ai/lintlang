@@ -88,10 +88,57 @@ The 1.0 scanner and hook also check Copilot project profiles in
 `.github/agents/`. See [Copilot project agents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#github-copilot-project-agents)
 for profile descriptions, named scans, and staged-file checks.
 Discovery selects `.md` subagent definitions recursively under
-`.claude/agents/` when their opening YAML front matter declares a subagent name
-and nonempty description. For nested definitions, LintLang scans the Markdown
-body as in an explicit scan. Selection-description checks apply to discovered
-direct children and explicit paths that include `.claude/agents/`.
+`.claude/agents/` when their opening YAML front matter declares a `name`. For
+nested definitions, LintLang scans the Markdown body as in an explicit scan.
+Selection-description checks apply to discovered direct children and explicit
+paths that include `.claude/agents/`. A subagent that Claude Code would skip is
+reported at any depth: a missing or empty description is H1.1, and a name that
+starts with `-`, contains `:` or exceeds 256 characters, an unclosed header or
+unreadable YAML is an `ERROR`. When strict YAML fails, one-line values are quoted
+the way Claude Code does, so `description: Use when: reviewing` loads. Plain values
+follow YAML 1.2: `on`, `yes` and `2026-01-01` are text, while `true` and `123` are
+not text and cannot be a name. A file
+without a `name` is documentation and stays out of discovery.
+
+Discovery and the directory scan share one list of the other files that agent
+hosts document. A file on it that cannot be read is an `ERROR`:
+
+- Claude Code: `CLAUDE.local.md`, `.claude/commands/**/*.md`,
+  `.claude/settings.json` and `.claude/settings.local.json`.
+- Codex: `.codex/hooks.json`.
+- Cursor: `.cursorrules`, `.cursor/agents/**/*.md`, `.cursor/commands/**/*.md` and
+  `.cursor/hooks.json`.
+- Copilot: `.github/prompts/**/*.prompt.md`, `.github/hooks/*.json` and
+  `.github/copilot/settings.json` with its `.local` variant.
+- Gemini CLI: `.gemini/agents/**/*.md` and `.gemini/settings.json`.
+- Windsurf and Devin: `rules/**/*.md`, `workflows/**/*.md` and `global_rules.md` in
+  `.windsurf/` and `.devin/`, `.windsurf/hooks.json`, `.devin/hooks.v1.json` and
+  `.devin/mcp_config.json` with its `.local` variant.
+- Kiro: `.kiro/prompts/**/*.md`, `.kiro/agents/**/*.md`, `.kiro/agents/**/*.json` and `.kiro/hooks/*.json`.
+
+Some files load only under a setting or without another file. Discovery,
+`--git-index` and the hook leave them out. A directory scan reads them:
+`.claude/output-styles/**/*.md`, `.claude/agent-memory/*/MEMORY.md`,
+`.claude/agent-memory-local/*/MEMORY.md`, `.gemini/system.md`, and
+`.windsurf/global_rules.md`, which discovery and `--git-index` select only when
+there is no `.devin/global_rules.md` beside it.
+
+`--git-index` selects the same files from the Git index. The pre-commit hook leaves
+out the JSON and TOML files on this list and `.claude/agents/**/*.md`: pre-commit
+names each file, and naming a settings file that holds no instructions is an error.
+Use `--discover` or `--git-index` for those files. LintLang does not read TOML. Both scans report
+`.codex/config.toml`, `.codex/agents/**/*.toml` and `.gemini/commands/**/*.toml`
+as SKIPPED.
+
+Not covered, and not reported as unread:
+
+- Files that a setting points to, for example extra instruction paths or hook scripts.
+- Plugin folders outside the layouts above, and plugins installed elsewhere.
+- Claude Code workflow scripts (`.claude/workflows/*.js`).
+- The [files listed as not read yet](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#agent-files-lintlang-does-not-read-yet).
+
+Name a Markdown, YAML, JSON, text or Python file explicitly to inspect it.
+
 Ordinary Markdown under `.github/instructions/` needs the
 `.instructions.md` suffix. You can also name files explicitly. Discovery
 adds to that selection and keeps distinct interpretations of aliases.
@@ -505,7 +552,14 @@ then text. Directory discovery uses the listed, case-sensitive extensions only.
 Directories are traversed in sorted order; dependency/cache/build trees,
 issue/pull-request template directories and conventional non-prompt names such
 as README, CHANGELOG, LICENSE (and other licence, NOTICE and third-party notice
-files), CONTRIBUTING, and SECURITY are skipped. Python test code (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) is returned as SKIPPED
+files), CONTRIBUTING, and SECURITY are skipped. None of these names hides a file
+that an agent loads: `.claude/agents/security-review.md` and
+`.claude/skills/build/SKILL.md` are inspected. Inside agent folders only installed
+dependencies and caches are pruned. The terminal report gives the number of files
+left out for their names, and `--show-all` lists them. Other formats do not
+mention them. `--show-all` also names each folder pruned as build output,
+a dependency or a cache, in directory scans and discovery. The files inside are not
+counted. Python test code (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) is returned as SKIPPED
 during a walk: it holds fixtures, not what an agent is given, and its explicit result keeps that exclusion visible. A `.txt` file met during a walk
 is scanned only if it contains prompt language; name it explicitly to scan it
 regardless. Front matter is read as skill metadata only when it has a
@@ -776,7 +830,9 @@ for path, scanned in results.items():
 
 `scan_file(path, patterns=None)` returns a `ScanResult` with `file`, `score`,
 `herm`, `structural_findings`, `input_error`, `inspected`, `notes`, and
-`skipped`. Load/parse failures use the `input_error` channel; inputs with no
+`skipped`. Load/parse failures use the `input_error` channel. With the default
+`extensions`, `scan_directory` also reads agent files with other
+names, such as `.cursorrules`. Your own `extensions` decide alone. Inputs with no
 recognized agent-facing content return `SKIPPED`, never `PASS`.
 `scan_directory(directory, patterns=None,
 extensions=(".yaml", ".yml", ".json", ".txt", ".md", ".mdc", ".prompt", ".py"),

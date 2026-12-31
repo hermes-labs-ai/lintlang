@@ -111,16 +111,15 @@ def test_yaml_integer_limit_preserves_standard_values_and_strings(monkeypatch):
     assert config.raw["quoted"] == "1:23:45"
 
 
-def test_discovery_reports_a_claude_agent_with_an_over_limit_yaml_integer(monkeypatch, tmp_path, capsys):
+def test_base_60_is_text_in_a_claude_agent(monkeypatch, tmp_path, capsys):
+    # Claude Code reads YAML 1.2, which has no base-60 integers to limit.
     monkeypatch.setattr(parsers, "_MAX_YAML_BASE60_INTEGER_LENGTH", 3, raising=False)
     agent = tmp_path / ".claude" / "agents" / "example.md"
     agent.parent.mkdir(parents=True)
-    agent.write_text("---\nname: example\ndescription: Review the build output.\ntimeout: 1:23\n---\nReview.\n")
+    agent.write_text("---\nname: example\ndescription: Use to review the build output.\ntimeout: 1:23\n---\nReview.\n")
 
-    code = main(["scan", "--discover", str(tmp_path), "--fail-on", "fail"])
-    output = capsys.readouterr()
-    assert code == 1
-    assert "YAML base-60 integer exceeds the 3-character limit." in output.out + output.err
+    assert main(["scan", "--discover", str(tmp_path), "--fail-on", "fail"]) == 0
+    assert "PASS" in capsys.readouterr().out
 
 
 class TestParseJson:

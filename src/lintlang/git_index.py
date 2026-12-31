@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ._agent_paths import is_configuration, is_older_global_rules, is_unsupported
 from .instructions import is_recognized_instruction_path
 from .patterns import indexed_references
 
@@ -56,6 +57,7 @@ def _entries(additional: list[str], tracked: set[str]) -> Iterator[tuple[Path, b
             continue
         if not (
             name == b".lintlangignore" or is_recognized_instruction_path(path)
+            or is_configuration(path) or is_unsupported(path) or is_older_global_rules(path)
             or path.name in additional
             or (name.endswith(b".md") and b"/.claude/agents/" in b"/" + name)
         ):

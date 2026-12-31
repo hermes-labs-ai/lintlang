@@ -100,7 +100,7 @@ def _fingerprint(finding: Finding, source: str, relative_path: str) -> str:
         "code": finding.code,
         "severity": finding.severity.value,
         "location": location,
-        "description": finding.description,
+        "description": finding.recorded_description or finding.description,
         "evidence": finding.evidence,
     }
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")

@@ -425,15 +425,15 @@ def test_selection_definition_metadata_keeps_findings(tmp_path, path, front, cod
 
 
 @pytest.mark.parametrize("path,label", [
-    (".claude/commands/review.md", "review"),
-    (".claude/commands/release/deploy.md", "deploy"),
-    (".claude/agents/reviewer.md", "reviewer"),
+    (".claude/commands/review.md", "Skill 'review'"),
+    (".claude/commands/release/deploy.md", "Skill 'deploy'"),
+    (".claude/agents/reviewer.md", "Subagent 'reviewer'"),
 ])
 def test_unnamed_selection_file_is_labelled_by_its_file_name(tmp_path, path, label):
     # Commands rarely carry `name:`; the host names them after the file.
     result = scan(tmp_path, path, "---\ndescription: Writes a status summary from a template.\n---\n\nBody.\n")
     (finding,) = [f for f in result.structural_findings if f.code == "H1.8"]
-    assert finding.description.startswith(f"Skill '{label}' description")
+    assert finding.description.startswith(f"{label} description")
     assert "this file" not in finding.description
 
 

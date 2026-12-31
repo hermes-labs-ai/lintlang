@@ -166,3 +166,31 @@ def test_references_use_indexed_names_even_for_non_instruction_files(repo, capsy
     [finding] = row["structural_findings"]
     assert finding["code"] == "H4.5"
     assert finding["location"] == "reference:src/worker.ts"
+
+
+@pytest.mark.parametrize("name", [
+    ".claude/settings.json", ".codex/hooks.json", ".github/hooks/a.json", "packages/a/.kiro/agents/a.json",
+])
+def test_broken_settings_fail_in_the_index_as_in_discovery(repo, capsys, name):
+    _write("AGENTS.md", RULE)
+    _write(name, "{")
+    _git("add", "--force", ".")
+    assert main(["scan", "--discover", ".", "--fail-on", "fail"]) == 1
+    capsys.readouterr()
+    rows = {Path(row["file"]).as_posix(): row for row in _scan(capsys, "--fail-on", "fail", expected=1)}
+    assert rows[name]["verdict"] == "ERROR"
+
+
+def test_the_index_and_discovery_select_the_same_listed_files(repo, capsys):
+    from lintlang._agent_paths import CONFIGURATION, INSTRUCTION_TEXT, SUBAGENTS, UNSUPPORTED
+
+    listed = (*INSTRUCTION_TEXT, *SUBAGENTS, *CONFIGURATION, *UNSUPPORTED)
+    names = [pattern.replace("**/", "team/").replace("*", "a") for pattern in listed]
+    for name in names:
+        front = "---\nname: a\ndescription: Reviews code changes for security problems.\n---\n"
+        _write(name, "{}" if name.endswith(".json") else "" if name.endswith(".toml") else front + RULE)
+    _git("add", "--force", ".")
+    main(["scan", "--discover", ".", "--format", "json"])
+    discovered = {row["file"] for row in json.loads(capsys.readouterr().out)}
+    assert {Path(name).as_posix() for name in discovered} == set(names)
+    assert {row["file"] for row in _scan(capsys)} == discovered

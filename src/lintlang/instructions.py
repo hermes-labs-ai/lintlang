@@ -18,6 +18,8 @@ Only exact, documented instruction surfaces:
   that layout, not every Markdown file that happens to live there
 * ``*.md`` files directly or indirectly under ``.kiro/steering``, ``.claude/rules``,
   or ``.github/agents``
+* the other local instructions, rules, prompts, commands, output styles and
+  subagents listed in ``_agent_paths.INSTRUCTION_TEXT``
 * ``*.mdc`` files anywhere in the tree — the Cursor rule extension.
   Cursor's documented project layout keeps them under ``.cursor/rules``,
   but rule collections keep the same files under other roots (the largest
@@ -39,8 +41,8 @@ What is deliberately *not* recognized
 -------------------------------------
 Arbitrary Markdown, prose documentation, prompts with other names, and any
 file that merely has a supported extension. Generic directory scanning
-(``scanner.scan_directory``) keeps its separate, broader extension sweep; this
-module never changes it.
+(``scanner.scan_directory``) keeps its separate, broader extension sweep. Both
+use ``_agent_paths`` to decide which files an agent host loads.
 
 Editor and host boundaries
 --------------------------
@@ -58,14 +60,22 @@ import os
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+from ._agent_paths import (
+    is_active_older_global_rules,
+    is_authored_folder,
+    is_configuration,
+    is_instruction_text,
+    is_listed,
+    is_unsupported,
+)
 from .parsers import (
-    UnpairedSurrogateError,
-    YamlIntegerLimitError,
-    has_claude_agent_front_matter,
+    claude_agent_front_matter,
+    is_claude_agent_path,
     is_claude_rule_path,
     is_copilot_agent_directory,
     is_copilot_agent_path,
     is_instruction_text_path,
+    is_selection_metadata_path,
     read_file_text,
 )
 from .scanner import NON_PROMPT_DIRS, _walk_symlink
@@ -97,6 +107,8 @@ RECOGNIZED_INSTRUCTION_BASENAMES = frozenset(
         ".windsurfrules",
     }
 )
+
+_FOLDED_BASENAMES = frozenset(name.lower() for name in RECOGNIZED_INSTRUCTION_BASENAMES)
 
 #: Exact multi-segment layouts, matched against the tail of a path.
 RECOGNIZED_INSTRUCTION_RELATIVE_PATHS = frozenset({".github/copilot-instructions.md"})
@@ -176,27 +188,41 @@ def is_recognized_instruction_path(path: str | os.PathLike[str]) -> bool:
         if any(ancestors[index : index + width] == directory for index in range(len(ancestors) - width + 1)):
             return True
 
+    if is_instruction_text(raw):
+        return True
     return is_claude_rule_path(Path(path)) or is_copilot_agent_path(Path(path)) or any(
         len(name) > len(suffix) and name.endswith(suffix)
         for suffix in RECOGNIZED_INSTRUCTION_CURSOR_RULE_SUFFIXES
     )
 
 
-def _is_claude_agent_candidate(path: Path) -> bool:
-    if path.suffix != ".md":
-        return False
-    # Detect the layout even when ROOT is relative to a directory within it.
-    parts = Path(os.path.abspath(path.parent)).parts
-    return any(parts[index : index + 2] == (".claude", "agents") for index in range(len(parts) - 1))
+def is_agent_file_path(path: str | os.PathLike[str]) -> bool:
+    """Would a failure to parse ``path`` mean that an agent file is broken?
+
+    Broader than the path-only predicate: settings, hooks and every Markdown
+    file in an agents directory count too. Layouts are resolved from the
+    absolute path, so a scan started inside one still recognizes its files.
+    """
+    layout = Path(os.path.abspath(path))
+    return (
+        is_recognized_instruction_path(layout)
+        or is_listed(layout)
+        # Some hosts and filesystems fold case. An unusual spelling is still
+        # more likely to be an agent file than an unrelated one.
+        or layout.name.lower() in _FOLDED_BASENAMES
+        or is_claude_agent_path(layout)
+        or is_selection_metadata_path(str(layout))
+    )
 
 
 def _should_scan_claude_agent_candidate(path: Path) -> bool:
     if not path.is_file():
         return False
     try:
-        return has_claude_agent_front_matter(read_file_text(path))
-    except (OSError, UnicodeError, YamlIntegerLimitError, UnpairedSurrogateError):
-        # Let the scanner report decoding errors and parser limits through its input-error path.
+        return claude_agent_front_matter(read_file_text(path)) is not None
+    except (OSError, ValueError, RecursionError):
+        # Let the scanner report decoding errors, parser limits and broken
+        # definitions through its input-error path.
         return True
 
 
@@ -208,6 +234,7 @@ def discover_instruction_files(
     is_excluded: Callable[[Path], bool] | None = None,
     is_excluded_dir: Callable[[Path], bool] | None = None,
     onerror: Callable[[OSError], None] | None = None,
+    pruned: list[Path] | None = None,
 ) -> list[Path]:
     """Return every recognized instruction file under ``root``, sorted.
 
@@ -232,7 +259,11 @@ def discover_instruction_files(
     *directory* is pruned without inspection and is therefore not collected:
     deciding whether it holds instruction files would mean following it.
 
-    Within a Copilot agent directory, visible subdirectories with otherwise
+    Pass ``pruned`` to collect the build output, dependency and cache folders
+    that were not opened.
+
+    Folders named ``build`` or ``dist`` are kept inside the folders an agent
+    reads. Within a Copilot agent directory, visible subdirectories with otherwise
     pruned names may still hold profiles. Only Copilot profiles are scanned
     within those subdirectories.
     """
@@ -256,7 +287,11 @@ def discover_instruction_files(
             if profiles_only and name.startswith("."):
                 continue
             normally_pruned = name.lower() in NON_PROMPT_DIRS or name.lower().endswith(".egg-info")
+            if normally_pruned and not in_copilot_agents and is_authored_folder(child):
+                normally_pruned = False
             if normally_pruned and (not in_copilot_agents or name.startswith(".")):
+                if pruned is not None and not (is_excluded_dir and is_excluded_dir(child)):
+                    pruned.append(child)
                 continue
             if (is_excluded_dir and is_excluded_dir(child)) or _walk_symlink(child, onerror) is not False:
                 continue
@@ -274,10 +309,14 @@ def discover_instruction_files(
                 profiles_only or is_recognized_instruction_path(candidate)
                 or (filename in additional_names and is_instruction_text_path(candidate))
             )
-            if not recognized and candidate.name.endswith(".md"):
+            if not recognized:
                 layout = Path(os.path.abspath(candidate))
-                recognized = is_claude_rule_path(layout) or is_copilot_agent_path(layout)
-            if not recognized and not _is_claude_agent_candidate(candidate):
+                recognized = (
+                    is_instruction_text(layout) or is_configuration(layout) or is_unsupported(layout)
+                    or is_claude_rule_path(layout) or is_copilot_agent_path(layout)
+                    or is_active_older_global_rules(layout)
+                )
+            if not recognized and not is_claude_agent_path(candidate):
                 continue
             if is_excluded is not None and is_excluded(candidate):
                 continue

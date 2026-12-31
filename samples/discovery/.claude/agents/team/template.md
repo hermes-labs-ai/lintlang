@@ -1,4 +1,4 @@
 ---
-name: review-template
+title: Review template
 ---
-Add a description before saving a subagent definition.
+Add a name and a description before saving a subagent definition.

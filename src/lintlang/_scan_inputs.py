@@ -68,6 +68,8 @@ class ScanBatch:
     swept: set[str] = field(default_factory=set)
     selection_paths: dict[Path, Path] = field(default_factory=dict)
     skipped_links: int = 0
+    left_out: list[Path] = field(default_factory=list)
+    pruned: list[Path] = field(default_factory=list)
     _discovered: set[str] = field(default_factory=set)
     _members: dict[str, list[str]] = field(default_factory=dict)
 
@@ -116,6 +118,7 @@ class ScanBatch:
         files = discover_instruction_files(
             root, additional_names=frozenset(args.also_discover), skipped_symlinks=links,
             is_excluded=is_filtered, is_excluded_dir=is_filtered.excludes_directory, onerror=errors.append,
+            pruned=self.pruned,
         )
         for error in sorted(errors, key=lambda item: str(item.filename or root)):
             failed = Path(error.filename) if error.filename else root
@@ -162,6 +165,23 @@ class ScanBatch:
             if result.input_error is None and result.skipped is not None and previous.skipped is None:
                 return
         self.results[key] = result
+
+    def is_settings_only(self, key: str) -> bool:
+        """Did the scan itself pick up a file that 1.0.0 did not match? For --allow-empty it does not count."""
+        from ._agent_paths import is_configuration, is_unsupported
+
+        path = os.path.abspath(key)
+        return key in self.swept and (is_unsupported(path) or (key in self._discovered and is_configuration(path)))
+
+    def left_out_names(self) -> list[str]:
+        """Documentation a directory scan passed over and no other input read."""
+        read = {os.path.realpath(key) for key in self.results}
+        return sorted({str(path) for path in self.left_out if os.path.realpath(path) not in read})
+
+    def pruned_note(self) -> str:
+        """Name the build output, dependency and cache folders that were not opened."""
+        names = sorted({str(path) for path in self.pruned})
+        return f"Folders not opened ({len(names)}): {', '.join(names)}" if names else ""
 
     def check_paths(self, output_format: str) -> None:
         # Keep original keys for repository output validation. A fabricated

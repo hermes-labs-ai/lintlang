@@ -554,6 +554,11 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 source_region=SourceRegion(max(line, 1), max(line, 1)),
             )
         )
+        if config.claude_agent:
+            # These findings used to call a subagent a skill.
+            findings[-1].recorded_description = description.replace("Subagent", "Skill", 1).replace(
+                "what the subagent is", "what the skill is"
+            ).replace("load this subagent", "load this skill").replace("selects a subagent", "selects a skill")
 
     source = Path(config.source_file)
     # An unnamed command or sub-agent is called after its file by the host.
@@ -566,6 +571,10 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         subject = f"Copilot agent '{skill.name or source.name}'"
         target = "agent"
         selection = "Copilot uses the description when considering which custom agent to use."
+    elif config.claude_agent:
+        subject = f"Subagent '{label}'"
+        target = "subagent"
+        selection = "The description is the only text a model sees when deciding whether to load this subagent."
     else:
         subject = f"Skill '{label}'"
         target = "skill"
@@ -624,7 +633,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 "H1.8", Severity.MEDIUM if len(description) < 120 else Severity.LOW, "description",
                 skill.description_line,
                 f"{subject} description says what the {target} is but not when to use it. "
-                + (selection if cursor_rule or config.copilot_agent else "A model selects a skill from its description alone."),
+                + (selection if cursor_rule or config.copilot_agent else f"A model selects a {target} from its description alone."),
                 "Add the trigger: 'Use when the user asks to ...', 'Use before ...', or the phrases that "
                 "should select it.",
                 evidence=description[:120],
