@@ -23,7 +23,7 @@ Run this from your own project locally or in CI. Replace the quoted path with th
 
 ```bash
 uvx --from lintlang==1.0.1 \
-  lintlang scan --fail-on fail -- 'dify/Order Status.yml'
+  lintlang scan --fail-on fail --show-all -- 'dify/Order Status.yml'
 ```
 
 Omit `--fail-on fail` for advisory review. Use `--format json` for coverage counts or `--format sarif` for file annotations. A finding in a private prompt can include a short excerpt in the report.
@@ -37,7 +37,7 @@ set -o pipefail
 difyctl export console_app dsl --app-id "$DIFY_APP_ID" \
   | jq -er '.data | select(type == "string" and length > 0)' \
   | uvx --from lintlang==1.0.1 \
-      lintlang scan --stdin-filename app.yaml -- -
+      lintlang scan --show-all --stdin-filename app.yaml -- -
 ```
 
 If the scan reports nothing inspected, confirm that the YAML is from a Workflow or Chatflow and that an LLM node contains a nonempty system or completion prompt. `inspected.nested_prompts` counts the templates actually scanned. Each template is checked independently. Jinja templates are checked as authored text, with no rendering or variable expansion. Coverage is limited to these LLM fields. Use Dify's own DSL validation and draft execution to check graph wiring, runtime conditions and rendered behavior.

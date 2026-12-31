@@ -20,7 +20,7 @@ case "$mode" in
     capture)
         [[ $# == 4 && $3 =~ $uuid_pattern ]] || usage
         export_args+=(--workflow-id "$3")
-        scan_args=(--write-baseline "$4")
+        scan_args=(--write-baseline "$4" --show-all)
         ;;
     check)
         [[ $# == 3 ]] || usage

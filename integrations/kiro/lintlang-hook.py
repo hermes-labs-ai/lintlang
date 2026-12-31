@@ -90,7 +90,7 @@ def report(result: subprocess.CompletedProcess[str]) -> None:
     noun = "finding" if len(findings) == 1 else "findings"
     print(f"LintLang {verdict}. {len(findings)} {noun}{detail}.")
     if findings:
-        print("For repair guidance, run `lintlang scan -- <edited file>` locally.")
+        print("For repair guidance, run `lintlang scan --show-all -- <edited file>` locally.")
 
 
 def main() -> int:

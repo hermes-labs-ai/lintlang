@@ -47,7 +47,7 @@ See the [T3 project actions documentation](https://t3.codes/docs/t3-json).
 If the action cannot find `uvx`, check `uvx --version` in a T3 terminal
 on that environment. Restart the T3 server after updating its PATH. For
 offline use, install `lintlang==1.0.1` ahead of time and change the command
-to `lintlang scan --discover . --fail-on review`. Add a path after the scan
+to `lintlang scan --discover . --fail-on review --show-all`. Add a path after the scan
 options to include a nonstandard instruction filename, or use
 [`.lintlangignore`](../../docs/compatibility.md#repository-scans)
 to skip directories you don't want the discovery scan to inspect.

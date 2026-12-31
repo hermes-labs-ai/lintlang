@@ -39,7 +39,7 @@ changes the files, scan the staged copies that the release actually installs.
     lintlang scan \
       skills/release-drafter/SKILL.md \
       skills/changelog-reviewer/SKILL.md \
-      --patterns H1 --fail-on fail
+      --patterns H1 --fail-on fail --show-all
 ```
 
 `--patterns H1` selects description and related metadata checks.

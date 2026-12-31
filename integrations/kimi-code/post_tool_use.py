@@ -119,7 +119,7 @@ def review(file: Path, content: bytes) -> str | None:
         if isinstance(code, str) and FINDING_CODE.fullmatch(code):
             codes.append(f"{code} at line {line}" if type(line) is int and line > 0 else code)
     details = f" ({', '.join(codes)})" if codes else ""
-    return f"{report['verdict']}: {len(findings)} structural finding(s){details}. Run LintLang on the file for details."
+    return f"{report['verdict']}: {len(findings)} structural finding(s){details}. Run `lintlang scan --show-all` on the file for details."
 
 
 def main() -> None:

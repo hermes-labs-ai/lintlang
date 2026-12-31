@@ -3,4 +3,4 @@ repos:
     rev: 5bea0a6b6bdf3d51d8a20bc4d8b78c8e7706c888 # v1.0.1
     hooks:
       - id: lintlang
-        args: [--fail-on, fail]
+        args: [--fail-on, fail, --show-all]

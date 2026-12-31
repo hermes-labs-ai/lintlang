@@ -16,7 +16,7 @@ lintlang scan --fail-on fail -- examples/real-world/skill-empty-description/fixt
 ```
 
 The first scan reports `H1.1` and exits `1`. The repaired file passes and exits `0`.
-In your own repository, run `lintlang scan -- AGENTS.md` or pass the path to one of your skills.
+In your own repository, run `lintlang scan --show-all -- AGENTS.md` or pass the path to one of your skills.
 
 ## Check future edits in Droid
 

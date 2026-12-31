@@ -2,7 +2,8 @@
 
 Run the LintLang hook through Super-Linter's built-in pre-commit runner. The
 [configuration](pre-commit-config.yaml) pins LintLang 1.0.1 and fails for
-high or critical findings. Medium findings are printed for review. The 1.0 hook also
+high or critical findings. Other findings are printed for review. The
+`--show-all` argument keeps every location in the log. The 1.0 hook also
 selects `AGENTS.override.md`, which the 0.10.0 hook skipped.
 
 ## Add it to the existing job
@@ -62,7 +63,7 @@ file filters do not set the pre-commit hook's file scope. Narrow it with the
 hook's `files` or `exclude` settings. In a project using pre-commit locally,
 point `pre-commit install --config` and manual runs at the same file.
 
-Remove the hook's `args` entry for advisory findings. Input errors still fail
+Remove `--fail-on, fail` from the hook's `args` for advisory findings. Input errors still fail
 with the pinned scanner. If a finding appears without failing your existing
 job, check whether it sets `DISABLE_ERRORS` or continues the Actions step on
 failure. To update LintLang, change only the hook's `rev` to a reviewed release

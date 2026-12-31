@@ -45,7 +45,7 @@ The tool result should show `HIGH H1.1`. You can reproduce the finding from
 your project terminal with:
 
 ```sh
-lintlang scan .qwen/skills/release-notes-drafter/SKILL.md --fail-on fail
+lintlang scan .qwen/skills/release-notes-drafter/SKILL.md --fail-on fail --show-all
 ```
 
 Ask Qwen Code to use its `edit` tool to replace the empty description with
@@ -64,7 +64,7 @@ is eight seconds in
 Run the CLI directly after edits made through a shell command or another editor:
 
 ```sh
-lintlang scan QWEN.md
+lintlang scan QWEN.md --show-all
 ```
 
 The extension sends the file to the local scanner and supplies Qwen Code a

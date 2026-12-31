@@ -1,4 +1,4 @@
 defaultTabs:
   - title: Agent
   - title: Instruction check
-    command: uvx --offline --from lintlang==1.0.1 lintlang scan --discover .
+    command: uvx --offline --from lintlang==1.0.1 lintlang scan --show-all --discover .

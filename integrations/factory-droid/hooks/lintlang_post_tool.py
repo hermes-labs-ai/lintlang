@@ -95,7 +95,7 @@ def scan_notice(path: Path) -> str | None:
     detail = f" ({', '.join(codes[:8])})" if codes else ""
     return (
         f"LintLang reported {result['verdict']} on the edited instruction file{detail}. "
-        "Run `lintlang scan` on that file to see locations and suggested repairs."
+        "Run `lintlang scan --show-all` on that file to see locations and suggested repairs."
     )
 
 
