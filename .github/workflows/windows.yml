@@ -84,6 +84,7 @@ jobs:
         run: |
           python -m pytest -v -rs --junitxml="$env:RUNNER_TEMP\windows.xml" tests/test_windows_report_paths.py `
             tests/test_coverage_cli.py::test_alias_and_escape `
+            tests/test_joint_report_example.py tests/test_reviewdog_example.py `
             tests/test_release_integration_defaults.py::test_woodpecker_readme_first_run_matches_the_image_and_scanner
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           [xml]$report = Get-Content -LiteralPath "$env:RUNNER_TEMP\windows.xml" -Raw
