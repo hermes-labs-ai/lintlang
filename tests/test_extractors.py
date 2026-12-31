@@ -23,6 +23,7 @@ and respond with a structured JSON output containing your analysis."""
 '''
         result = extract_from_python(source)
         assert len(result.prompts) >= 1
+        assert result.prompts[0].is_dynamic is False
         assert any("you are" in p.text.lower() for p in result.prompts)
 
     def test_short_strings_ignored(self):
@@ -93,6 +94,7 @@ Respond with a JSON output containing your analysis of the user message."""
 '''
         result = extract_from_python(source)
         assert len(result.prompts) >= 1
+        assert result.prompts[0].is_dynamic is True
 
     def test_deduplication(self):
         source = '''
