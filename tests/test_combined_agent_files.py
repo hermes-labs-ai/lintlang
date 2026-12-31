@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from lintlang.cli import main
+
+SKILL = "---\nname: {}\ndescription: Use when the user asks for a review of a change.\n---\n"
 
 
 def write(root: Path, name: str, text: str = "x\n") -> None:
@@ -21,6 +24,50 @@ def repo(tmp_path, monkeypatch):
     (tmp_path / ".git").mkdir()
     write(tmp_path, "AGENTS.md", "# Rules\n\nRun `make test` before you push.\n")
     return tmp_path
+
+
+def scan(capsys, *args):
+    rc = main(["scan", *args, "--format", "json"])
+    return rc, {Path(row["file"]).as_posix(): row for row in json.loads(capsys.readouterr().out)}
+
+
+def missing(row):
+    return [(f["severity"], f["line"]) for f in row["structural_findings"] if f["code"] == "H4.5"]
+
+
+@pytest.mark.parametrize("host", [".claude", ".cursor", ".devin", ".kiro", ".windsurf"])
+def test_every_listed_host_folder_belongs_to_the_project_around_it(repo, capsys, host):
+    write(repo, "pkg/src/app.py")
+    write(repo, "src/other.py")
+    name = f"pkg/{host}/skills/review/SKILL.md"
+    write(repo, name, SKILL.format("review") + "Read `src/app.py` first.\n")
+    assert missing(scan(capsys, "--discover", ".")[1][name]) == []
+    write(repo, name, SKILL.format("review") + "Read `src/gone.py` first.\n")
+    assert missing(scan(capsys, "--discover", ".")[1][name]) == [("medium", 5)]
+
+
+@pytest.mark.parametrize("name", ["skills/build/SKILL.md", ".claude/skills/dist/SKILL.md"])
+def test_a_missing_script_is_found_in_a_skill_folder_named_like_output(repo, capsys, name):
+    write(repo, f"{name.rpartition('/')[0]}/scripts/other.sh")
+    write(repo, name, SKILL.format(Path(name).parent.name) + "Run `scripts/check.sh` first.\n")
+    for roots in ((".",), ("--discover", ".")):
+        assert missing(scan(capsys, *roots)[1][name]) == [("medium", 5)]
+
+
+def test_a_subagent_with_yaml_only_claude_code_reads_is_checked_for_paths(repo, capsys):
+    write(repo, "docs/a.md")
+    name = ".claude/agents/on.md"
+    write(repo, name, "---\nname: on\ndescription: Use when: a review is needed for a change.\n---\nRead `docs/gone.md` first.\n")
+    assert missing(scan(capsys, "--discover", ".")[1][name]) == [("medium", 5)]
+
+
+@pytest.mark.parametrize("host", [".claude", ".kiro"])
+def test_a_host_folder_outside_git_still_reports_a_missing_file(repo, capsys, host):
+    (repo / ".git").rmdir()
+    write(repo, f"{host}/docs/other.md")
+    name = f"{host}/CLAUDE.md"
+    write(repo, name, "Read `docs/guide.md` first.\n")
+    assert missing(scan(capsys, name)[1][name]) == [("medium", 1)]
 
 
 def test_documentation_named_by_its_full_path_is_not_called_unscanned(repo, capsys):

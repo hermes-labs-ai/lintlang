@@ -796,17 +796,38 @@ heuristic recognizes selected lowercase continuations and can miss unfamiliar
 wording or longer wraps. See [one wrap](samples/wrapped-instructions.yaml)
 and [two wraps](samples/two-wraps.yaml).
 
-H4.5 (MEDIUM; only `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, Copilot
-instruction files and files with skill front matter, read from disk) reports a
-referenced project file that does not exist. It needs all of: a literal relative
-path with a directory part and a known file extension, in backticks or a Markdown
-link, outside fenced code; a first segment that exists beside the document or at
-the repository root; a path that resolves from no directory between the document
-and the repository root, both included (nothing above the root is read); and a
-line that does not talk about creating, renaming, removing or exemplifying it. The
-check requires files on disk and skips standard input. It excludes directories,
-globs, placeholders, paths into other projects and paths that resolve outside
-the repository through `..` segments or a symlink.
+H4.5 (MEDIUM, or LOW as listed below; only `AGENTS.md`, `CLAUDE.md`,
+`CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, Copilot instruction files and files with
+skill front matter, read from disk) reports a referenced project file that does not
+exist. It needs a literal relative path with a directory part and a known file
+extension, outside code blocks and HTML comments, whose first segment exists beside the
+document or at the repository root. It reads paths in backticks and Markdown link targets,
+never the link text.
+
+A path may start at the document's folder or at any folder above it, up to the repository
+root. Nothing above the root is read. A link that begins with `../` starts at the document's
+folder only.
+
+A line that speaks of creating, moving, removing or exemplifying something, or that
+contains "not" or "if the", is skipped whole. A path is also skipped when the sentence
+names a folder or a sibling skill that has it. These rules are those of 1.0.0.
+
+A missing path is not reported when one of these facts explains it:
+
+- the words beside it ask whether it exists, as in "if exists" or "when present";
+- the words beside it name another repository, with a GitHub or GitLab link or as
+  "the `owner/name` repository";
+- Git ignores it in the folders it can mean, or it is inside a submodule;
+- it holds a date placeholder such as `vYYYY_MM_DD.py`, and a file with a real date is
+  beside it.
+
+It is LOW, with the reason, when the words beside it name the repository in backticks
+without its owner; when it is in an installed package; when a shell command in the document
+writes it with `>`; and when a template such as `x.yaml.example` or `x.md.j2` is checked in. LOW findings do not fail `--fail-on review`; the
+terminal shows them with `--show-all`.
+
+Limits: directories, globs, standard input and web links are not checked,
+and the wording rules know English only.
 
 ### H5: Implicit Instruction Failure
 

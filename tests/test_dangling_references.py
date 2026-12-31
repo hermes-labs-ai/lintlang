@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from lintlang import patterns
+from lintlang.parsers import parse_file
 from lintlang.scanner import scan_file
 
 
@@ -563,3 +564,101 @@ def test_alternative_spellings_accept_one_existing_file(tmp_path, instructions):
     (repo / ".git").mkdir()
     write(repo / ".github" / "pull_request_template.md")
     assert h45(write(repo / "AGENTS.md", instructions)) == []
+
+
+# --- December 2026: facts from the read of 73 public skill collections ---
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "If `docs/brand.md` exists, read it before asking questions.",
+        "- **Context:** if `docs/brand.md` exists, read it first.",
+        "If `docs/brand.md` or `docs/design.md` exists, read whichever is there.",
+        "If `docs/brand.md` exists (or `docs/old.md`, in older setups), read it.",
+        "If `docs/brand.md` (or `docs/old.md`) exists, read it.",
+        "Check whether `docs/brand.md` is present, then continue.",
+        "If `./docs/brand.md` exists, read it.",
+        "If `docs/brand.md#voice` exists, read it.",
+    ],
+)
+def test_a_path_whose_existence_is_the_condition_is_not_reported(tmp_path, sentence):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+    assert h45(write(repo / "AGENTS.md", sentence + "\n")) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "If tests fail, read `docs/brand.md`.",
+        "If tests fail, read `docs/brand.md`. A summary exists.",
+        "If builds fail, `docs/brand.md` explains which runner exists.",
+        "Read `docs/brand.md` if deadlines exist.",
+        "When reviewing, follow `docs/brand.md`, which is available to everyone.",
+        "If `docs/brand.md` disagrees with the code, call `exists()` on the path.",
+        "The `when` field in `docs/brand.md` is available to every rule.",
+        "Prefer `if` over ternaries: `docs/brand.md` exists to explain why.",
+    ],
+)
+def test_a_condition_about_something_else_still_reports(tmp_path, sentence):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+    assert h45(write(repo / "AGENTS.md", sentence + "\n")) == ["reference:docs/brand.md"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "See [`docs/cli.md`](https://github.com/acme/tool/blob/main/docs/cli.md) first.\n",
+        "See [the `docs/cli.md` page](https://acme.dev/cli) first.\n",
+        "See [`docs/cli.md`][cli] first.\n\n[cli]: https://acme.dev/cli\n",
+        "See [`docs/cli.md`][] first.\n\n[`docs/cli.md`]: https://acme.dev/cli\n",
+    ],
+)
+def test_the_text_of_a_full_link_is_not_a_local_path(tmp_path, body):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+    assert h45(write(repo / "AGENTS.md", body)) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "See [`docs/cli.md`](docs/cli.md) first.\n",
+        "See `docs/cli.md` and [the site](https://acme.dev/cli).\n",
+        "See [`docs/cli.md`][cli] first.\n\n[cli]: docs/cli.md\n",
+        "See [`docs/cli.md`][cli] first.\n\n[other]: https://acme.dev/cli\n",
+        "See [`docs/cli.md`][cli] first.\n\n```md\n[cli]: https://acme.dev/cli\n```\n",
+    ],
+)
+def test_a_link_that_does_not_lead_to_a_full_url_still_reports(tmp_path, body):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+    assert h45(write(repo / "AGENTS.md", body)) == ["reference:docs/cli.md"]
+
+
+@pytest.mark.parametrize(
+    ("piece", "count"), [("[a](https://" + "x" * 32, 250), ("[a](https://", 250), ("if" + " " * 128, 60), ("if ", 2_500), ("if `a` ", 1_250)]
+)
+def test_long_lines_grow_in_step(tmp_path, piece, count):
+    repo = tmp_path.resolve()
+    (repo / ".git").mkdir()
+    (repo / "docs").mkdir()
+
+    def seconds(times: int) -> float:
+        filler = piece * times
+        config = parse_file(write(repo / "AGENTS.md", f"{filler} `docs/one.md` {filler} `docs/two.md`\n"))
+        best = float("inf")
+        for _ in range(3):
+            started = time.process_time()
+            patterns._detect_dangling_references(config)
+            best = min(best, time.process_time() - started)
+        return best
+
+    # Four times the text: about 4 when linear, about 16 when quadratic.
+    assert seconds(4 * count) < 9 * seconds(count) + 0.05

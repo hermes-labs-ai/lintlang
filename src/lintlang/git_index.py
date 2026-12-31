@@ -121,7 +121,7 @@ def index_workspace(additional: list[str]) -> Iterator[None]:
                 "Cannot read the Git index. Check Git, the repository root and local file availability."
             ) from error
         try:
-            with indexed_references(Path.cwd(), frozenset(tracked)):
+            with indexed_references(Path.cwd(), frozenset(tracked), original):
                 yield
         finally:
             os.chdir(original)

@@ -430,8 +430,13 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
 - **Discovery meets a subagent that Claude Code would not load.** Front matter that
   cannot be read, or an invalid name, is an input error. A missing description is
   H1.1 (HIGH).
+- **The path check reads more.** Under `--fail-on review` only, H4.5 (MEDIUM) can newly
+  report broken `../` links, and paths in `CLAUDE.local.md`.
 - **`sarif-file` in the GitHub Action names an existing file.** The Action now stops unless
   that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
+- **A baseline reopens H4.5.** Under `--fail-on review` only, a recorded finding can come back in an unchanged file,
+  because the quoted line and the severity are part of its identity. Review it, then
+  write the baseline again.
 
 An input error also stops `--write-baseline`.
 
@@ -443,6 +448,11 @@ failures, name the file in the command or review the report:
   file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
   it to keep requiring it. Any other broken file still fails, and so does YAML with a kagent agent, a
   prompt or tools, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
+- **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
+  finding is gone when the words beside the path ask whether it exists (“if exists”, “when
+  present”) or name another repository, when Git ignores it, and when `vYYYY_MM_DD.py` has a
+  neighbour with a real date. It is LOW when the path is in an installed package, or when a
+  command or a template creates it.
 
 Run the new version without `--fail-on` first and compare the reports. Then fix
 the findings, exclude a file on purpose with `--exclude`, or record a

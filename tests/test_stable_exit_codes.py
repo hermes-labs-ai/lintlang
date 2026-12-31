@@ -27,6 +27,10 @@ def scan(capsys, *args):
     return rc, {Path(row["file"]).as_posix(): row for row in json.loads(captured.out)}, captured.err
 
 
+def codes(row):
+    return [(f["code"], f["severity"], f["line"]) for f in row["structural_findings"]]
+
+
 @pytest.fixture(autouse=True)
 def workspace(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -238,3 +242,132 @@ def test_an_inspected_agent_file_still_counts_with_allow_empty(workspace, monkey
 def test_the_older_global_rules_load_when_the_newer_are_absent(workspace, capsys):
     write(workspace, ".windsurf/global_rules.md", LOOP)
     assert scan(capsys, "--discover", ".", "--fail-on", "fail")[0] == 1
+
+
+# 7. Missing paths
+
+MISSING = [
+    "Put imports in the order given in `docs/gone.md`.",
+    "Extract secrets following the policy in `docs/gone.md`.",
+    "Export the symbols listed in `docs/gone.md`.",
+    "Read `docs/gone.md` here and compare with the copy in github.com/acme/docs",
+    "Compare with github.com/acme/docs and then read `docs/gone.md`.",
+    "In `acme/docs`, tests run nightly, so keep `docs/gone.md` open.",
+    "Read `docs/gone.md` when available memory is low.",
+    "Read `docs/gone.md` if deadlines exist.",
+    "Follow `docs/YYYY-MM-DD.md`.",
+    "Open `docs/path/to/gone.md`.",
+    "Read `docs/gone.md` in the billing repo.",
+    "Read these when present:\n\n- `docs/gone.md`",
+    "- item\n\n    Read `docs/gone.md`.",
+    "- item\n\n  more\n\n    Read `docs/gone.md`.",
+]
+NOT_MISSING = [
+    # Silent in 1.0.0.
+    "Create a summary as described in `docs/gone.md` on the release branch.",
+    "Create a summary based on `docs/gone.md` if that document exists.",
+    "Generate the report as described in `docs/gone.md`.",
+    "Write the report to `docs/gone.md`.",
+    "Save the rules in `docs/gone.md`.",
+    # The words beside the path name another repository.
+    "Read `docs/gone.md` in github.com/acme/docs.",
+    "Read `docs/gone.md` and `docs/gone2.md` in github.com/acme/docs.",
+    "In github.com/acme/docs, open and read `docs/gone.md`.",
+    # They ask whether the file exists.
+    "Read `docs/gone.md` when available.",
+    "Read `docs/gone.md` when present.",
+    "Read `docs/gone.md` (if exists).",
+    "Read `docs/gone.md` where that file exists.",
+    "Read `docs/gone.md` if present in the repository.",
+    "When `docs/gone.md` is present, read it.",
+    # It is shown, not said.
+    "Example:\n\n    see [guide](docs/gone.md)\n    and `docs/gone.md`\n\nDone.",
+    "Example:\n\n\tRead `docs/gone.md`.\n",
+]
+
+
+@pytest.mark.parametrize("text", MISSING)
+def test_a_missing_path_is_reported(workspace, capsys, text):
+    write(workspace, "docs/a.md")
+    write(workspace, "AGENTS.md", text + "\n")
+    found = codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"])
+    assert [(code, level) for code, level, _ in found] == [("H4.5", "medium")]
+
+
+@pytest.mark.parametrize("text", NOT_MISSING)
+def test_an_explained_path_is_not_reported(workspace, capsys, text):
+    write(workspace, "docs/a.md")
+    write(workspace, "AGENTS.md", text + "\n")
+    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == []
+
+
+def test_a_date_in_a_name_needs_a_file_with_a_real_date(workspace, capsys):
+    write(workspace, "docs/vYYYY.md")
+    write(workspace, "AGENTS.md", "Add one like `docs/v2.md`.\n\nFollow `docs/vYYYY_MM_DD.md`.\n")
+    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H4.5", "medium", 3)]
+    write(workspace, "docs/v2026_01_31.md")
+    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == []
+
+
+@pytest.mark.parametrize(("text", "path"), [
+    ("Read `docs/gone.md` inside that installed package first.", "docs/gone.md"),
+    ("Read `node_modules/next/gone.md`.", "node_modules/next/gone.md"),
+    ("Read `docs/gone.md` in the `billing` repository.", "docs/gone.md"),
+])
+def test_a_path_outside_the_project_is_low(workspace, capsys, text, path):
+    write(workspace, "docs/a.md")
+    write(workspace, "node_modules/next/a.md")
+    write(workspace, "AGENTS.md", text + "\n")
+    found = scan(capsys, "AGENTS.md")[1]["AGENTS.md"]["structural_findings"]
+    assert [(f["location"], f["severity"]) for f in found] == [(f"reference:{path}", "low")]
+
+
+def test_a_fence_shown_in_an_indented_block_hides_nothing(workspace, capsys):
+    write(workspace, "docs/a.md")
+    write(workspace, "AGENTS.md", "Example:\n\n    ```\n\nRead `docs/gone.md`.\n")
+    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H4.5", "medium", 5)]
+
+
+# 10. Time
+
+SIZE = 200_000
+
+
+@pytest.mark.parametrize("piece", [
+    "always ", "Create the summary as described in `docs/guide{n}.md` ", "`docs/guide{n}.md` when ", "`docs/{n}.md` in ",
+    "In `a/b` `docs/{n}.md` ", "if `docs/{n}.md` ", "`docs/{n}.md` (", "`docs/YYYY-{n}.md` ", "- docs/{n}.md ",
+    "| [a](scripts/{n}.md) | create ", "`docs/{n}.md`, ", "`docs/{n}.md` inside that installed ", "installed " ,
+])
+def test_a_long_line_takes_linear_time(workspace, piece):
+    from time import process_time
+
+    from lintlang.scanner import scan_file
+
+    write(workspace, "docs/a.md")
+    count = SIZE // len(piece)
+    text = "".join(piece.replace("{n}", str(n)) for n in range(count))
+    path = write(workspace, "SKILL.md", f"---\nname: a\ndescription: Use when asked.\n---\n{text}\n")
+    started = process_time()
+    assert scan_file(path).input_error is None
+    assert process_time() - started < 20
+
+
+@pytest.mark.parametrize("line", ["Always check before you respond.", "Always " + "check " * 84 + "before you respond."])
+def test_the_prompt_signals_reach_the_end_of_a_long_line(workspace, capsys, line):
+    write(workspace, "AGENTS.md", "Run `make test`.\n")
+    write(workspace, "prompt.txt", f"Retry forever until it passes.\n{line}\n")
+    rc, rows, _ = scan(capsys, ".", "--fail-on", "fail")
+    assert (rc, rows["prompt.txt"]["verdict"]) == (1, "FAIL")
+    assert "critical" in [finding["severity"] for finding in rows["prompt.txt"]["structural_findings"]]
+
+
+@pytest.mark.parametrize("text", ["always " * 28_000, "never do not " * 15_000])
+def test_the_prompt_signals_take_linear_time(text):
+    from time import process_time
+
+    from lintlang.extractors import PROMPT_SIGNALS
+
+    started = process_time()
+    assert not [label for pattern, label in PROMPT_SIGNALS if pattern.search(text)]
+    assert process_time() - started < 5
+    assert any(pattern.search("Always check, then respond.") for pattern, _ in PROMPT_SIGNALS)

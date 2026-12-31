@@ -5,6 +5,10 @@
 Before you upgrade a blocking check, read
 [what can newly fail](docs/guide.md#upgrade-a-check-that-already-blocks).
 
+### Added
+
+- H4.5 reports broken `../` links, and paths in `CLAUDE.local.md`.
+
 ### Changed
 
 - A directory scan skips a file that cannot be parsed in three cases: a known
@@ -49,6 +53,18 @@ Before you upgrade a blocking check, read
   values follow YAML 1.2, as in Claude Code, so `name: on` is text.
 - Findings about a subagent call it a subagent. Baselines recorded with the earlier
   wording still apply.
+- H4.5 reports a missing path at LOW instead of MEDIUM when it is in an installed
+  package, when the words beside it name another repository without its owner, and
+  when a command in the document or a checked-in template creates it. LOW does not
+  fail `--fail-on review`.
+
+### Fixed
+
+- H4.5 checks a link's target and no longer its text. It stays silent when the
+  words beside the path ask whether it exists or name another repository by
+  a link or as “the `owner/name` repository”, when Git ignores it, when a date placeholder has a neighbour
+  with a real date, and when it is in a submodule.
+- A long line of repeated words no longer slows the scan down.
 
 ## [1.0.1] - 2026-12-31
 
