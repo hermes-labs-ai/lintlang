@@ -1,0 +1,10 @@
+---
+name: invoices
+description: >-
+  Never use when the user
+  requests invoice summaries.
+---
+
+# Invoices
+
+Summarize the selected invoices.
