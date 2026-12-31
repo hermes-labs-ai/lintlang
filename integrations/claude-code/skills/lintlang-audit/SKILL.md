@@ -32,7 +32,7 @@ rewrites a file or blocks a tool call.
 
 2. **Resolve a runner, in this order.** Stop at the first that works.
 
-   - `lintlang --version` prints `lintlang` 1.0.1 or newer → use `lintlang`.
+   - `lintlang --version` prints a stable version from 1.0.0 onward → use `lintlang`.
      A newer installed release is fine — report which version produced the
      result, because counts and codes can differ between releases.
    - Otherwise, if `uvx` is available, use the pinned release with no install

@@ -17,11 +17,15 @@ from typing import Any
 SUPPORTED_SUFFIXES = {".json", ".md", ".prompt", ".py", ".txt", ".yaml", ".yml"}
 MAX_FINDINGS = 8
 PINNED_VERSION = "1.0.1"
-# The installed runner is accepted at the pinned release or newer: a user who
+# Oldest installed CLI this hook works with. Raise it only when the hook needs
+# something an older CLI lacks, not on every release: the plugin can update
+# before the CLI does.
+MINIMUM_VERSION = "1.0.0"
+# The installed runner is accepted at the minimum release or newer: a user who
 # deliberately installed a newer lintlang must never be refused or told to
 # downgrade. The strict `==` pin applies only to the fetch/install guidance
 # (uvx / pip), never to an executable the user already has.
-_MINIMUM_VERSION = tuple(int(part) for part in PINNED_VERSION.split("."))
+_MINIMUM_VERSION = tuple(int(part) for part in MINIMUM_VERSION.split("."))
 VERSION_PROBE_TIMEOUT = 3
 
 # Claude Code runs hooks with the user's project directory as the working
@@ -150,14 +154,14 @@ def _lintlang_command(observed: list[str] | None = None) -> list[str] | None:
 def _unavailable_message(observed: list[str]) -> str:
     if not observed:
         return (
-            f"LintLang could not check the changed file because no lintlang {PINNED_VERSION} or newer is available. "
+            f"LintLang could not check the changed file because no lintlang {MINIMUM_VERSION} or newer is available. "
             f"Install it with `pipx install lintlang=={PINNED_VERSION}`, then retry the edit or run "
             "`lintlang scan <file>`."
         )
     return (
-        f"LintLang could not check the changed file: this hook requires lintlang {PINNED_VERSION} or newer, and "
+        f"LintLang could not check the changed file: this hook requires lintlang {MINIMUM_VERSION} or newer, and "
         f"{'; '.join(observed)}. If a probe was only slow, retry the edit or run `lintlang scan <file>`; "
-        f"otherwise install the pinned version with `pipx install lintlang=={PINNED_VERSION}`."
+        f"otherwise install the pinned version with `pipx install --force lintlang=={PINNED_VERSION}`."
     )
 
 

@@ -481,7 +481,11 @@ that an earlier CLI generated. Repeat your original arguments with
 [`--stdout`](#preview-or-check-a-workflow) to see the proposal. Then use
 [`--force`](#idempotence-and-existing-workflows) to replace the file.
 
-To keep your own edits, replace only the LintLang `uses:` line in the scan job.
+To preserve hand edits, compare your workflow with `--stdout` and update the
+LintLang `uses:` line. For an advisory workflow, also add
+`job-summary: "false"` under `with:` if it is missing, to keep findings in the
+job log only. `--check` compares the whole generated file, so intentional
+customizations can still produce exit 1.
 
 ```yaml
 uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0

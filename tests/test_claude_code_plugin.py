@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import re
@@ -238,15 +239,48 @@ def _handler_module():
     return module
 
 
-def test_hook_minimum_version_tracks_pinned_version() -> None:
-    """The >= acceptance floor must move in lockstep with PINNED_VERSION.
-
-    A release bump that updates PINNED_VERSION but not _MINIMUM_VERSION leaves
-    the hook and the on-demand skill disagreeing about the version floor.
-    """
+@pytest.mark.parametrize(("version", "accepted"), [("1.0.0", True), ("0.10.0", False)])
+def test_hook_scans_with_the_minimum_cli_after_a_plugin_update(tmp_path, monkeypatch, capsys, version, accepted):
+    """The plugin can update before the CLI. That must not stop edit checks."""
     handler = _handler_module()
-    pinned = tuple(int(part) for part in handler.PINNED_VERSION.split("."))
-    assert pinned == handler._MINIMUM_VERSION
+    # Report the installed version, then run the real scanner.
+    _fake_lintlang(tmp_path, "\n".join([
+        "import sys",
+        "if '--version' in sys.argv:",
+        f"    print('lintlang {version}')",
+        "else:",
+        f"    sys.path[0] = {str(ROOT / 'src')!r}",
+        "    from lintlang.cli import main",
+        "    raise SystemExit(main(sys.argv[1:]))",
+    ]))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(handler, "_module_command", lambda: None)
+    event = {"tool_input": {"file_path": str(ROOT / "samples/bad_tool_descriptions.yaml")}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+
+    assert handler.main() == 0
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert ("H1.1" in context) is accepted
+    assert ("could not check" in context) is not accepted
+    if not accepted:
+        assert "requires lintlang 1.0.0 or newer" in context
+        assert f"reported 'lintlang {version}'" in context
+
+
+def test_a_release_bump_moves_the_pin_but_not_the_minimum_cli():
+    """Raising the floor is a deliberate edit, never a side effect of the sync."""
+    spec = importlib.util.spec_from_file_location("version_sync", ROOT / "scripts/sync-version-docs.py")
+    sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync)
+    floors = {
+        HANDLER: 'MINIMUM_VERSION = "1.0.0"',
+        PLUGIN_ROOT / "README.md": "any stable CLI from 1.0.0 onward",
+        SKILL: "a stable version from 1.0.0 onward",
+    }
+    for path, floor in floors.items():
+        updated = sync.synchronized_release_surface(path.relative_to(ROOT), path.read_text(encoding="utf-8"), "9.8.7")
+        assert floor in updated, path
+        assert "9.8.7" in updated, path
 
 
 def test_hook_reports_input_error_even_with_skipped_metadata(tmp_path: Path) -> None:
@@ -424,8 +458,8 @@ def test_other_installed_version_is_named_in_the_hook_message(tmp_path, monkeypa
     message = handler._unavailable_message(observed)
 
     assert "reported 'lintlang 0.0.1'" in message
-    assert f"requires lintlang {handler.PINNED_VERSION}" in message
-    assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message
+    assert f"requires lintlang {handler.MINIMUM_VERSION}" in message
+    assert f"pipx install --force lintlang=={handler.PINNED_VERSION}" in message
 
 
 @pytest.mark.parametrize("stdout", [b"", b"version unavailable", b"\xff"])
@@ -469,6 +503,6 @@ def test_missing_lintlang_keeps_the_install_instruction() -> None:
     message = handler._unavailable_message([])
 
     assert message.startswith(
-        f"LintLang could not check the changed file because no lintlang {handler.PINNED_VERSION} or newer is available."
+        f"LintLang could not check the changed file because no lintlang {handler.MINIMUM_VERSION} or newer is available."
     )
     assert f"pipx install lintlang=={handler.PINNED_VERSION}" in message

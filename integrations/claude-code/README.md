@@ -89,7 +89,7 @@ pipx install lintlang==1.0.1
 lintlang --version
 ```
 
-The hook prefers the installed executable and accepts version 1.0.1 or newer.
+The hook prefers the installed executable and accepts any stable CLI from 1.0.0 onward.
 An explicitly installed release candidate above that floor also works with
 the source hook. An RC of the minimum version itself is too old.
 The hook falls back to the installed Python module and runs from its own handler

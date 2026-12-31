@@ -142,6 +142,11 @@ def test_workflow_from_an_older_cli_drifts_until_force_updates_it(capsys, option
     current = "ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0"
     assert rendered.count(f"hermes-labs-ai/lintlang@{current}") == 1
     old = rendered.replace(current, old_pin)
+    if options == ("--advisory",):
+        # The 1.0.0 CLI left this out unless --cross-file-preview was set.
+        summary = '          job-summary: "false"\n'
+        assert old.count(summary) == 1
+        old = old.replace(summary, "")
     path = WORKFLOW.with_name("lintlang-advisory.yml") if "--advisory" in options else WORKFLOW
     path.parent.mkdir(parents=True)
     path.write_text(old, encoding="utf-8")
