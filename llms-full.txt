@@ -1,6 +1,6 @@
 # LintLang: full technical reference
 
-**Testing 1.0?** [Try `1.0.0rc1` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/rc1.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
+**Testing 1.0?** [Try `1.0.0rc2` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/.github/releases/v1.0.0rc2.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
 
 LintLang performs local, deterministic static analysis of recognized agent
 instructions, tool/configuration structures, and extractable Python prompt
@@ -123,7 +123,7 @@ checks; they still run in Python extraction mode when an H-series filter is set.
 `--min-severity` accepts `info` (default), `low`, `medium`, `high`, or `critical`.
 It filters structural findings before verdict computation and baseline matching.
 `--format`/`-f` accepts `terminal` (default), `markdown`, `json`, `sarif`, `gitlab`, or
-`review` (source checkout only).
+`review` (available in the 1.0 candidates).
 `--no-suggestions` hides suggestions in terminal, Markdown, SARIF, and GitLab reports;
 it does not remove the JSON `suggestion` field or redact finding evidence.
 `--fail-under` is a separate legacy HERM quality-score gate; prefer `--fail-on`
@@ -395,7 +395,7 @@ LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 empty discovery result. A directory scan can skip a Python test file before
 reading it. Name the file directly to inspect it.
 
-In a source checkout, the default terminal report starts with verdict and
+In RC2, the default terminal report starts with verdict and
 severity counts. It lists up to two examples each of input errors, skipped
 files and coverage notes, then counts any others. It shows up to 12 findings
 in severity order, with up to five per code and severity. LOW findings are

@@ -27,7 +27,7 @@ def run(root, command, status=0):
 
 def check_shell(root, shell, version):
     # Use native PowerShell redirection. PS 5.1 can write UTF-16LE with a BOM.
-    for name in ("console.json", "module.json"):
+    for name in ("console.json", "module.json", "demo.json"):
         (root / name).unlink(missing_ok=True)
     script = r"""
 $ErrorActionPreference = 'Stop'
@@ -36,6 +36,15 @@ $PSVersionTable.PSVersion.ToString()
 if ($LASTEXITCODE -ne 0) { exit 1 }
 & .\.venv\Scripts\python.exe -m lintlang scan AGENTS.md --format json > module.json
 if ($LASTEXITCODE -ne 0) { exit 1 }
+'min_score = 9007199254740992' | Set-Content -Encoding ascii score.py
+& .\.venv\Scripts\lintlang.exe scan score.py --write-baseline demo.json | Out-Null
+if ($LASTEXITCODE -ne 0) { exit 2 }
+& .\.venv\Scripts\lintlang.exe scan score.py --baseline demo.json --fail-on review | Out-Null
+if ($LASTEXITCODE -ne 0) { exit 3 }
+'min_score = 9007199254740993' | Set-Content -Encoding ascii score.py
+$report = & .\.venv\Scripts\lintlang.exe scan score.py --baseline demo.json --fail-on review --show-all
+if ($LASTEXITCODE -ne 1 -or !($report -match 'P1') -or !($report -match '9007199254740993')) { exit 4 }
+exit 0
 """
     actual = run(root, [shell, "-NoProfile", "-NonInteractive", "-Command", script]).decode("ascii").strip()
     assert actual.startswith(version), actual
@@ -44,6 +53,7 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
     (row,) = json.loads(console)
     assert row["file"] == "AGENTS.md" and row["verdict"] == "PASS" and not row["structural_findings"]
     print("PowerShell", actual, "console and module PASS", "UTF-16LE" if console.startswith(b"\xff\xfe") else "UTF-8")
+    print("PowerShell", actual, "P1 baseline and one-unit edit PASS")
 
 
 def quickstart(root, commands, version):

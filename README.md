@@ -10,7 +10,7 @@
 
 [LintLang](https://lintlang.ai/) is a static linter for AI agents. It checks `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, prompts and tool definitions locally, without a model or API key.
 
-**Testing 1.0?** [Try `lintlang 1.0.0rc1` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/rc1.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
+**Testing 1.0?** [Try `1.0.0rc2` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/.github/releases/v1.0.0rc2.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
 
 ## Quickstart
 
