@@ -312,6 +312,55 @@ def format_sarif(
     return json.dumps(document, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
 
 
+_TEXT = {"text": re.compile(r".*", re.DOTALL)}
+_LEVEL = re.compile(r"error|warning|note")
+_VERSION = re.compile(r"[0-9][\w.+-]*")
+_LOCATION = {"physicalLocation": {
+    "artifactLocation": {"uri": re.compile(r"\S+")}, "region": {"startLine": int, "endLine": int},
+}}
+# Everything that `format_sarif` can write. Free text occurs in messages only.
+_REPORT = {
+    "$schema": re.compile(re.escape(SARIF_SCHEMA_URI)),
+    "version": re.compile(r"2\.1\.0"),
+    "runs": [{
+        "tool": {"driver": {
+            "name": re.compile("LintLang"), "informationUri": re.compile(r"https://github\.com/[\w-]+/lintlang"),
+            "version": _VERSION, "semanticVersion": _VERSION,
+            "rules": [{"id": re.compile(r"[A-Z]\d+(?:\.\d+)?"), "shortDescription": _TEXT, "helpUri": re.compile(r"https://\S+")}],
+        }},
+        "invocations": [{"executionSuccessful": bool, "toolExecutionNotifications": [{
+            "descriptor": {"id": re.compile(r"LL_[A-Z_]+")}, "level": _LEVEL, "message": _TEXT, "locations": [_LOCATION],
+        }]}],
+        "results": [{
+            "ruleId": re.compile(r"[A-Z]\d+(?:\.\d+)?"), "level": _LEVEL, "message": _TEXT, "locations": [_LOCATION],
+            "relatedLocations": [{"id": int, **_LOCATION}],
+        }],
+        "properties": {"lintlangBaseline": {"suppressed": int, "verdictScope": re.compile("remaining findings")}},
+    }],
+}
+
+
+def _fits(value: object, shape: object) -> bool:
+    if isinstance(shape, dict):
+        return isinstance(value, dict) and all(key in shape and _fits(item, shape[key]) for key, item in value.items())
+    if isinstance(shape, list):
+        return isinstance(value, list) and all(_fits(item, shape[0]) for item in value)
+    if isinstance(shape, re.Pattern):
+        return isinstance(value, str) and shape.fullmatch(value) is not None
+    return type(value) is shape
+
+
+def is_sarif_report(path: Path) -> bool:
+    """Whether the whole file is a report that LintLang wrote. Nothing else may be replaced."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        run, = document["runs"]
+        complete = {"tool", "invocations", "results"} <= run.keys() and {"name", "informationUri"} <= run["tool"]["driver"].keys()
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError):
+        return False
+    return complete and document.keys() == _REPORT.keys() and _fits(document, _REPORT)
+
+
 def format_sarif_error(message: str) -> str:
     """Return a valid SARIF envelope that unambiguously records a fatal output error."""
     document = json.loads(format_sarif({}, repository_root=Path.cwd()))

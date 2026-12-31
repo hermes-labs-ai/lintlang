@@ -64,7 +64,7 @@ inputs:
     required: false
     default: "true"
   sarif-file:
-    description: Optional path for SARIF 2.1.0 output. When omitted, terminal output is unchanged.
+    description: Optional path for SARIF 2.1.0 output. It must name a new file or an earlier LintLang report. When omitted, terminal output is unchanged.
     required: false
     default: ""
 
@@ -301,14 +301,29 @@ runs:
         if baseline and collides(baseline):
             raise SystemExit("Error: inputs baseline and sarif-file must differ.")
 
+        if report.is_symlink():
+            raise SystemExit("Error: sarif-file must not be a symbolic link.")
+
+        # Checked before anything is written: every input and every file that a
+        # scan can reach exists, so an existing file is never replaced unless
+        # the whole of it is a LintLang report.
+        from lintlang.sarif import is_sarif_report
+
+        if report.exists() and not is_sarif_report(report):
+            raise SystemExit("Error: sarif-file must name a new file or an earlier LintLang report. "
+                             "It must differ from every other file.")
+
+        if resolved.name == ".lintlangignore":
+            raise SystemExit("Error: sarif-file must differ from .lintlangignore.")
+
         if roots:
-            from lintlang.instructions import RECOGNIZED_INSTRUCTION_BASENAMES
+            from lintlang.instructions import RECOGNIZED_INSTRUCTION_BASENAMES, is_agent_file_path
 
             reserved = RECOGNIZED_INSTRUCTION_BASENAMES.union(names.splitlines(), {".lintlangignore"})
 
             def protected(name):
                 # Markdown profiles may be selected by layout or front matter.
-                return name in reserved or name.endswith((".md", ".mdc"))
+                return name in reserved or name.endswith((".md", ".mdc")) or is_agent_file_path(resolved)
 
             # resolve() can preserve a different spelling of the same directory
             # or file on case-insensitive and Unicode-normalizing filesystems.
@@ -317,14 +332,7 @@ runs:
                     root.is_dir() and any(p.exists() and root.samefile(p) for p in resolved.parents)
                 )
 
-            if any(in_workspace(Path(root)) for root in paths) and (
-                protected(resolved.name) or (
-                    resolved.exists() and any(
-                        protected(entry.name) and entry.is_file() and resolved.samefile(entry)
-                        for entry in resolved.parent.iterdir()
-                    )
-                )
-            ):
+            if any(in_workspace(Path(root)) for root in paths) and protected(resolved.name):
                 raise SystemExit("Error: sarif-file must differ from workspace instruction and ignore files.")
 
         # Stage outside the scan tree. Publish even on a blocking verdict, but

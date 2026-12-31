@@ -916,7 +916,7 @@ mapping.
 
 Use a report path different from every input and baseline. Shell redirection can
 truncate an input before the CLI starts; the CLI cannot undo that. The Action's
-`sarif-file` route guards input/baseline aliases and writes via a temporary file.
+`sarif-file` route writes via a temporary file and replaces only an earlier LintLang report.
 Report generation does not perform an upload. See
 [GitHub Code Scanning](docs/github.md#code-scanning) for the sole maintained full
 workflow, artifact handoff, least-privilege permissions, and fork restrictions.

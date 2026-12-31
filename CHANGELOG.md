@@ -25,6 +25,9 @@ Before you upgrade a blocking check, read
   documentation a directory scan leaves out for its name. `--show-all` lists every
   skipped file and every build, dependency or cache folder that was not opened, also
   when nothing was inspected.
+- The GitHub Action refuses a `sarif-file` that exists, unless the whole file is an
+  earlier LintLang report. It checks this before the scan, so no input can be
+  overwritten, also when the scan stops early. It refuses a symbolic link too.
 - Discovery reports a Claude Code subagent with unreadable front matter or an
   invalid name as an error, and one without a description as H1.1. It used to
   omit them without a message. Front matter that is not strict YAML but that

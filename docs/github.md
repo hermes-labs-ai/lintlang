@@ -971,7 +971,9 @@ and location limits.
 The Action's optional `sarif-file` input generates a report but does not upload
 it. It writes through a temporary file outside the scanned tree, preserves the
 scanner's exit status, and rejects destinations that resolve to any named input or
-baseline, including symlink aliases. Output-write errors remain fatal.
+baseline, including symlink aliases. The path must name a new file or an earlier
+LintLang report. The Action checks this before the scan and replaces no other file,
+not even an empty one. Output-write errors remain fatal.
 
 The [canonical workflow](../examples/github-code-scanning.yml) separates two jobs:
 

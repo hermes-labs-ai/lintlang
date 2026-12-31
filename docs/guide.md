@@ -429,6 +429,8 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
 - **Discovery meets a subagent that Claude Code would not load.** Front matter that
   cannot be read, or an invalid name, is an input error. A missing description is
   H1.1 (HIGH).
+- **`sarif-file` in the GitHub Action names an existing file.** The Action now stops unless
+  that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
 
 An input error also stops `--write-baseline`.
 
