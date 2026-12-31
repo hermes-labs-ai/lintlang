@@ -17,16 +17,26 @@
 From the project root, run this with [uv](https://docs.astral.sh/uv/) and Python 3.10+.
 
 ```bash
-uvx --isolated lintlang scan --discover .
-```
-
-To find instructions that contradict each other across files, add `--orchestration`.
-
-```bash
 uvx --isolated lintlang scan --discover . --orchestration
 ```
 
-It compares rules such as “always run tests” and “never run tests” when the rest of the wording matches. It misses reworded conflicts and can report a false conflict, for example when no agent reads both files.
+This checks each agent file it finds and also compares instructions across those files. For example, put `Always run tests` in `AGENTS.md` and `Never run tests` in `CLAUDE.md`. LintLang 1.0.1 prints:
+
+```text
+  SUMMARY — 2 of 2 inputs inspected in 0.02s
+  1 REVIEW, 1 PASS — 1 MEDIUM
+  ~ [MEDIUM] O1: AGENTS.md:1 vs CLAUDE.md:1  Two instruction files give opposite explicit directives for the same action: 'Always run tests' and 'Never run tests'.
+    → Review both instructions and reconcile them, or state the conditions that make each one apply.
+  Use --show-all for all findings, evidence and confidence details.
+```
+
+`--orchestration` compares direct opposites, such as “always” and “never”, when the rest of the wording matches. It misses reworded conflicts. It can report a false conflict when no agent reads both files, or when two commands differ only in spaces inside quotes.
+
+To check each file on its own, leave the flag out. The two files above then both pass.
+
+```bash
+uvx --isolated lintlang scan --discover .
+```
 
 For `REVIEW` or `FAIL`, start with the reported file and line. Check the suggested fix, edit the file and scan again. Use `--show-all` to see every finding.
 
