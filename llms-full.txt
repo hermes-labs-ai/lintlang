@@ -1,6 +1,6 @@
 # LintLang: full technical reference
 
-**Testing 1.0?** [Try `1.0.0rc1` in a separate environment](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/rc1.md) and [share a result](https://github.com/hermes-labs-ai/lintlang/issues/new?template=release_feedback.yml). The default install still selects 0.10.0.
+**Upgrading to 1.0?** Read the [1.x compatibility commitments](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#stability-in-1x) and compare reports on the same inputs before switching a blocking check.
 
 LintLang performs local, deterministic static analysis of recognized agent
 instructions, tool/configuration structures, and extractable Python prompt
@@ -21,7 +21,8 @@ for pasted, redacted reports. The command name alone cannot distinguish them.
 
 ## Install
 
-Requires Python 3.10+. The sole runtime dependency is `pyyaml>=6.0.3,<6.0.5`.
+LintLang 1.0 requires Python 3.10 or later. The only runtime dependency
+is `pyyaml>=6.0.3,<6.0.6`.
 
 ```bash
 uvx lintlang scan AGENTS.md
@@ -81,9 +82,9 @@ agent-instruction file found anywhere under `ROOT`: `AGENTS.md`, `CLAUDE.md`,
 `.github/instructions/`, and `*.mdc` (Cursor rules) anywhere in the tree,
 matched case-sensitively. Discovery and pre-commit also select legacy
 `.windsurfrules` files and `.md` files anywhere under `.kiro/steering/`.
-The source scanner and hook include nested `.md` files under `.claude/rules/`.
+The 1.0 scanner and hook include nested `.md` files under `.claude/rules/`.
 LintLang 0.10.0 can scan a [named Claude Code rule or an explicit hook filter](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#claude-code-project-rules).
-The source scanner and hook also check Copilot project profiles in
+The 1.0 scanner and hook also check Copilot project profiles in
 `.github/agents/`. See [Copilot project agents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#github-copilot-project-agents)
 for profile descriptions, named scans, and staged-file checks.
 Discovery selects `.md` subagent definitions recursively under
@@ -123,14 +124,14 @@ checks; they still run in Python extraction mode when an H-series filter is set.
 `--min-severity` accepts `info` (default), `low`, `medium`, `high`, or `critical`.
 It filters structural findings before verdict computation and baseline matching.
 `--format`/`-f` accepts `terminal` (default), `markdown`, `json`, `sarif`, `gitlab`, or
-`review` (source checkout only).
+`review`.
 `--no-suggestions` hides suggestions in terminal, Markdown, SARIF, and GitLab reports;
 it does not remove the JSON `suggestion` field or redact finding evidence.
 `--fail-under` is a separate legacy HERM quality-score gate; prefer `--fail-on`
 for structural findings. None of these flags changes what arbitrary prose means.
 
 The GitHub initializer requires existing targets inside the nearest Git root.
-In current source, repeat `--path` for multiple targets relative to that root.
+Repeat `--path` for multiple targets relative to that root.
 Automatic selection chooses one target. Use `--cross-file-preview` with
 explicit paths for the pinned preview. Identical workflows stay untouched.
 Different content requires `--force`. See [GitHub CI](docs/github.md) for details.
@@ -138,15 +139,15 @@ The initializer does not scan, commit, publish, or enable repository features.
 
 ### Competing priority claims
 
-In a source checkout, add `--priority-claims` to `lintlang scan` to check
+Add `--priority-claims` to `lintlang scan` to check
 which instruction files each claim highest priority. The flag works alone
 or alongside `--orchestration` and `--repeated-directives`. It requires
 on-disk files and cannot be combined with `--fix`.
 
-From the checkout root, try the two files in this example.
+Try the sample files from the LintLang repository root with the 1.0 CLI.
 
 ```bash
-uvx --isolated --from . lintlang scan --priority-claims samples/fixtures/priority-claims
+lintlang scan --priority-claims samples/fixtures/priority-claims
 ```
 
 Both files claim priority for sending email. The example exits 0 by default
@@ -176,10 +177,10 @@ load together. LintLang cannot determine the effective priority at runtime.
 ### Required directives
 
 Use `--require-directive` once for each rule you want to keep across a set
-of instruction files. Try this from a source checkout.
+of instruction files. Try this from the LintLang repository root with the 1.0 CLI.
 
 ```bash
-uvx --isolated --from . lintlang scan --fail-on review \
+lintlang scan --fail-on review \
   --require-directive 'Always escalate billing disputes to support.' \
   samples/fixtures/required-directives/SOUL.md samples/fixtures/required-directives/TOOLS.md
 ```
@@ -216,11 +217,11 @@ Use JSON or SARIF to keep the file-level finding.
 ### Add your own instruction filenames to discovery
 
 If different workspaces keep rules in `SOUL.md` or `TOOLS.md`, add the names
-you want to scan. Run this example from the current source checkout.
-The released 0.10.0 CLI needs explicit paths as shown above.
+you want to scan. Use the 1.0 CLI with the same two files as above.
+With 0.10.0, use explicit paths as shown above.
 
 ```bash
-uvx --isolated --from . lintlang scan --discover samples/fixtures/required-directives \
+lintlang scan --discover samples/fixtures/required-directives \
   --also-discover SOUL.md --also-discover TOOLS.md \
   --require-directive 'Always escalate billing disputes to support.' --fail-on review
 ```
@@ -240,7 +241,7 @@ fail the scan. The usual empty-scan check still applies.
 
 To catch a staged edit that conflicts with an unchanged instruction,
 run `lintlang scan --git-index --orchestration --fail-on review` from the
-Git repository root with a CLI installed from current source. This checks
+Git repository root with the LintLang 1.0 CLI. This checks
 one shared instruction set using indexed files and the indexed root
 `.lintlangignore`. Unstaged edits and untracked files stay out of the scan.
 For a managed installation, use the [pinned pre-commit hook](examples/pre-commit-index/.pre-commit-config.yaml)
@@ -252,10 +253,10 @@ for the threshold and a staged conflict example.
 Use `--independent-roots` when agents read separate sets of instructions.
 For example, a parcel agent asks for delivery confirmation and a letter
 agent never does. Only the parcel workspace tells the agent to report
-delivery errors. Run this from a current source checkout.
+delivery errors. Run this from the LintLang repository root with the 1.0 CLI.
 
 ```bash
-uvx --isolated --from . lintlang scan --independent-roots \
+lintlang scan --independent-roots \
   samples/fixtures/independent-roots/parcels samples/fixtures/independent-roots/letters \
   --also-discover SOUL.md --also-discover TOOLS.md --orchestration \
   --require-directive 'Always report delivery errors to support.' --fail-on review
@@ -295,11 +296,12 @@ headings stay unchanged, including headings spanning several lines.
 The preview marks an unterminated last line with
 `\ No newline at end of file`. That marker never enters the file.
 
-These continuation and heading checks and the preview marker are in the
-source checkout. The 0.10.0 release can rewrite a heading or part of a
+Version 1.0 includes the continuation and heading checks and the preview marker. The 0.10.0 release can rewrite a heading or part of a
 wrapped instruction. Inspect the preview before applying a change.
 
-### Startup guide coverage (from source)
+<a id="startup-guide-coverage-from-source"></a>
+
+### Startup guide coverage
 
 `lintlang coverage ROOT --harness codex|claude-code [--cwd DIR] [--require GUIDE MARKER] [--warn-bytes N] [--format json]`
 estimates direct guide source bytes for one launch. Supply the project boundary explicitly.
@@ -374,10 +376,11 @@ scanned. `--write-baseline` keeps its own stricter, pre-existing behavior:
 zero scanned files is always an error and writes nothing, `--allow-empty` or
 not.
 
-Every result states what it inspected: the terminal and Markdown reports print
-an `Inspected:` line ("12 tools (11 described, 12 with a schema)", "skill front
-matter, instruction text (418 lines)"), and JSON carries the same counts under
-`inspected`. A verdict covers that content and nothing else.
+Every result states what it inspected. Single-file terminal reports,
+`--show-all` and Markdown reports print an `Inspected:` line ("12 tools (11
+described, 12 with a schema)", "skill front matter, instruction text (418
+lines)"). JSON carries the same counts under `inspected`. A verdict covers
+that content and nothing else.
 
 A file in which nothing was inspected is `SKIPPED`, with the reason (for example
 "this is a JSON Schema document, not agent-facing content", or "no embedded prompt
@@ -392,10 +395,16 @@ LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 
 `--allow-uninspected` reports both as SKIPPED instead. It does not cover an
 empty discovery result. A directory scan can skip a Python test file before
-reading it. Name the file directly to inspect it. In a multi-file terminal scan,
-SKIPPED files are listed once at the end and clean files appear only in the
-summary table. Terminal output shows five findings per finding code and counts
-the rest; `--show-all`, JSON and SARIF carry every finding.
+reading it. Name the file directly to inspect it.
+
+The default terminal report starts with verdict and
+severity counts. It lists up to two examples each of input errors, skipped
+files and coverage notes, then counts any others. It shows up to 12 findings
+in severity order, with up to five per code and severity. LOW findings are
+counted. Explicit cross-file checks can also show INFO findings.
+Use `--show-all` for the per-file report with
+every finding, evidence and HERM confidence details. JSON and SARIF also
+carry every finding.
 
 PASS applies only to the inspected content and selected checks. It does not mean
 that prose is true or that a model will behave correctly. Determinism describes findings and
@@ -838,7 +847,7 @@ report omits it, reports the count on standard error, and exits nonzero even
 in advisory mode. Input, baseline, and outside-root path failures also remain
 nonzero while stdout stays a valid array.
 
-For O1 findings, the development GitLab formatter identifies the file pair
+For O1 findings, the LintLang 1.0 GitLab formatter identifies the file pair
 by repository-relative paths and keeps line numbers out of the fingerprint.
 Scanner 0.10.0 includes both line numbers. Compare reports generated with
 the same scanner version. This change does not alter baseline fingerprints.
@@ -964,11 +973,11 @@ From a source checkout:
 lintlang scan samples/bad_tool_descriptions.yaml
 ```
 
-Excerpt from `lintlang 0.10.0`:
+Excerpt from `lintlang 1.0.0`:
 
 ```text
 FAIL — 1 CRITICAL, 1 HIGH, 5 MEDIUM, 3 LOW
-H1.1: Tool 'process_ticket' has no description
+!! [CRITICAL] H1.1 samples/bad_tool_descriptions.yaml:34  tool:process_ticket  Tool 'process_ticket' has no description.
 ```
 
 This is a deliberately failing fixture, not a broken installation. Compare it
@@ -983,7 +992,7 @@ Only the install reaches the network to obtain the package and dependencies.
 Every `lintlang scan` below is offline.
 
 ```bash
-python -m pip install lintlang==0.10.0
+python -m pip install lintlang==1.0.0
 
 cat > /tmp/agent.yaml <<'YAML'
 system_prompt: |
@@ -1001,7 +1010,7 @@ YAML
 lintlang scan /tmp/agent.yaml --fail-on fail
 ```
 
-`lintlang 0.10.0` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
+`lintlang 1.0.0` reports `FAIL — 1 CRITICAL, 1 HIGH, 1 MEDIUM` and exits `1`.
 H1.1 identifies the empty tool description. This is a successful detection; do
 not hide the exit status with `|| true`. To use the newest package instead, run
 `python -m pip install --upgrade lintlang` and re-read the counts below as approximate.
@@ -1052,7 +1061,7 @@ lintlang init --github --path AGENTS.md
 
 An identical generated workflow is unchanged. A different existing workflow is
 left alone. Review any local edits before replacing it with `--force`.
-With the current source CLI, add `--stdout` to inspect proposed
+Add `--stdout` to inspect proposed
 YAML locally or `--check` to compare without printing YAML. Neither writes a
 workflow. A missing or different file returns 1 with `--check`. The published
 0.10.0 CLI lacks both options. See [GitHub CI](docs/github.md#preview-or-check-a-workflow)
@@ -1063,7 +1072,7 @@ for examples of both modes.
 Use the same inputs and outcomes with PowerShell-native temporary paths:
 
 ```powershell
-python -m pip install lintlang==0.10.0
+python -m pip install lintlang==1.0.0
 $badPath = Join-Path $env:TEMP "agent.yaml"
 $fixedPath = Join-Path $env:TEMP "agent-fixed.yaml"
 

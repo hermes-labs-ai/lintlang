@@ -10,8 +10,10 @@ import pytest
 
 from lintlang.cli import main
 
+# Use the Bash found on PATH. Windows can otherwise start the system WSL launcher.
+BASH = shutil.which("bash")
 DOC = Path(__file__).resolve().parents[1] / "docs/compatibility.md"
-pytestmark = pytest.mark.skipif(not shutil.which("jq") or not shutil.which("bash"), reason="needs Bash and jq")
+pytestmark = pytest.mark.skipif(not shutil.which("jq") or not BASH, reason="needs Bash and jq")
 
 
 def test_joint_report_example(tmp_path, monkeypatch, capsys):
@@ -31,7 +33,7 @@ def test_joint_report_example(tmp_path, monkeypatch, capsys):
 
     def render(rows, *, status=0):
         return subprocess.run(
-            ["bash", "-c", f"uvx() {{ cat; return {status}; }}\n" + command],
+            [BASH, "-c", f"uvx() {{ cat; return {status}; }}\n" + command],
             input=json.dumps(rows),
             text=True,
             capture_output=True,

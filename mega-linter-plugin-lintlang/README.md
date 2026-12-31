@@ -5,7 +5,11 @@ By default, it selects conventionally named agent-instruction, prompt, tool,
 skill, and system files for LintLang's deterministic local scan. The scanner
 makes no LLM calls; loading the plugin and installing its package can use the network.
 
-For a local scan without Docker, [run the native beta with SARIF](#run-without-docker).
+The [MegaLinter catalog warning](https://megalinter.io/beta/plugins/lintlang/#megalinter-checks)
+applies to the Docker descriptor below. It lacks `native_install`, and native
+mode skips Docker installation commands. For a local scan without Docker,
+[run the native beta with SARIF](#run-without-docker) using the separate
+`native/` descriptor and a preinstalled scanner.
 
 On GitHub Actions, [try one advisory check on a pull request](../docs/github.md#try-one-advisory-check)
 to review findings for one tracked instruction file before enabling enforcement.
@@ -27,13 +31,14 @@ make a test service fail on every call and count the attempts.
 
 ## Configure
 
+The example pins a reviewed descriptor that installs LintLang 0.10.0.
 Use a multi-linter Docker image. Standalone single-linter images skip plugins.
 With MegaLinter’s default selection, add only the descriptor to `PLUGINS` in
 `.mega-linter.yml`. Append it to any existing list, including inherited entries.
 
 ```yaml
 PLUGINS:
-  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/main/mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
+  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/1cd8e594252bbce3ca0197acdd7ad69815928102/mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
 ```
 
 **Keep the default checks.** Starting an `ENABLE_LINTERS` list with only
@@ -57,12 +62,15 @@ PLUGINS:
   - file://mega-linter-plugin-lintlang/lintlang.megalinter-descriptor.yml
 ```
 
-The `main` descriptor URL is mutable even though the descriptor pins its scanner
-package. Review descriptor changes separately from package upgrades; those are
-different parts of the installation chain.
+Avoid following `main` for this URL. Between a release merge and the
+PyPI upload, a build that follows `main` can request a package that is
+still unavailable. To upgrade, check the [published files](https://pypi.org/project/lintlang/#files),
+review the descriptor at the matching release commit and replace the
+commit ID in the URL. Check the same pin before using a local descriptor.
 
-MegaLinter's loader runs the descriptor's installation step at run time
-(`pip install --no-cache-dir lintlang==0.10.0`) inside the existing image, then invokes:
+For the 1.0.0 release, wait for both files on PyPI before using its Docker
+or native descriptor. The 1.0.0 Docker descriptor runs
+`pip install --no-cache-dir lintlang==1.0.0` inside the existing image, then invokes:
 
 ```console
 lintlang scan --fail-on fail <selected files>
@@ -104,13 +112,16 @@ nonzero exit. With the SARIF reporter off, LintLang uses its terminal format.
 
 ## Run without Docker
 
-MegaLinter’s native mode is beta. Use this **LintLang-only trial** in a
-separate checkout you have reviewed and trust. Its pinned native descriptor
-and selection lists are for this trial. Keep your shared CI configuration intact.
+The tested beta setup used Python 3.13, MegaLinter
+`10.2.0.post0.dev20261205101557` and LintLang `0.10.0`. The native descriptor
+uses `runtime_provided`, so the scanner must already be on your path.
+Use this **LintLang-only trial** in a separate checkout you have reviewed
+and trust. These selection lists exclude other checks. Keep your shared CI
+configuration intact.
 
 ```yaml
 PLUGINS:
-  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/v0.10.0/mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml
+  - https://raw.githubusercontent.com/hermes-labs-ai/lintlang/v1.0.0/mega-linter-plugin-lintlang/native/lintlang.megalinter-descriptor.yml
 ENABLE_LINTERS:
   - AI_LINTLANG
 NATIVE_LINTERS:
@@ -121,7 +132,7 @@ From the repository root, activate a fresh Python 3.13 virtual environment and
 install both packages in it.
 
 ```console
-python -m pip install lintlang==0.10.0 'megalinter == 10.2.0.post0.dev20261205101557'
+python -m pip install lintlang==1.0.0 'megalinter == 10.2.0.post0.dev20261205101557'
 lintlang --version
 megalinter run --trust-repo-commands --runtimes never --json --sarif
 ```
@@ -130,8 +141,7 @@ Use `--trust-repo-commands` only in a checkout whose config, commands, and plugi
 sources you trust. A fresh native setup requires this option to load
 repository-declared plugins. The option also enables commands and remote
 extensions declared by the repository.
-Native mode uses the installed scanner. Keep the original descriptor in Docker
-workflows that run an older MegaLinter.
+Keep using the Docker descriptor in Docker workflows.
 
 In `megalinter-reports/mega-linter-report.json`, find the `AI_LINTLANG` entry
 under `linters` and confirm its `files` list includes your intended files. Open
@@ -189,7 +199,7 @@ unrelated metadata. It initialized `AI_LINTLANG` and selected only the two
 conventionally named instruction surfaces. The bad fixture produced FAIL; after
 removing it, only `AGENTS.md` was selected and the process exited 0. This is
 historical loader/selector evidence, not a new real-container test of the current
-0.10.0 package, nor a claim about agent behavior or adoption.
+1.0.0 package, nor a claim about agent behavior or adoption.
 
 The descriptor also validates against MegaLinter's published
 [descriptor JSON schema](https://github.com/oxsecurity/megalinter/blob/main/megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json).

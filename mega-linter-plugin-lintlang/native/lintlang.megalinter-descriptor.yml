@@ -43,14 +43,14 @@ linters:
       - lintlang scan agent.yaml tools.json --fail-on fail
     install:
       dockerfile:
-        - RUN pip install --no-cache-dir lintlang==0.10.0
+        - RUN pip install --no-cache-dir lintlang==1.0.0
     native_install:
       method: runtime_provided
-      version: "0.10.0"
+      version: "1.0.0"
       suggest:
-        darwin: python -m pip install lintlang==0.10.0
-        linux: python -m pip install lintlang==0.10.0
-        windows: python -m pip install lintlang==0.10.0
+        darwin: python -m pip install lintlang==1.0.0
+        linux: python -m pip install lintlang==1.0.0
+        windows: python -m pip install lintlang==1.0.0
       platforms:
         - linux/amd64
         - linux/arm64

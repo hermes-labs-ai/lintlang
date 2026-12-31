@@ -48,7 +48,8 @@ ALLOW
 
 Preflight does not guess missing preferences or providers. A host can supply
 explicit context from the user, a repository, or a separate system such as
-Hermeneutic:
+Hermeneutic. Run the following example from the repository root so the CLI
+can find the [sample context](../examples/preflight/video-context.json).
 
 ```console
 $ printf '%s' 'Make a video about alligators.' \

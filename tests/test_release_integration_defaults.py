@@ -111,8 +111,9 @@ def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
     command = shlex.split(scanner.replace("\\\n", ""))
     assert command[:len(runner)] == runner
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONUTF8="1")
+    skill = Path("release-notes") / "SKILL.md"
     for source, code, expected in (
-        (broken, 1, ("FAIL — 1 HIGH\n", "H1.1 release-notes/SKILL.md:3 ")),
+        (broken, 1, ("FAIL — 1 HIGH\n", f"H1.1 {skill}:3 ")),
         (fixed, 0, ("PASS — 0 findings",)),
     ):
         result = subprocess.run(

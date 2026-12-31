@@ -6,9 +6,8 @@ can accompany an input error and exit 1.
 
 ## Stability in 1.x
 
-[Try RC1 alongside 0.10.0](rc1.md) before changing a blocking gate.
-The following commitments start with stable 1.0.0. Release candidates are
-for testing these contracts and may change before the stable release.
+These commitments apply from stable 1.0.0. Before switching a blocking
+gate, compare the same inputs and options with your previous installation.
 
 | Interface | What stays compatible across 1.x |
 | --- | --- |
@@ -28,11 +27,18 @@ remove it only in a new major version. We document migration steps before
 changing a default wire format or dropping a supported Python version.
 [Security support](../SECURITY.md) applies to the latest stable release.
 
-**Python support.** RC1 requires Python 3.10 or later. The
-[CI matrix](../.github/workflows/ci.yml) covers Python 3.10 through 3.14 on
-Linux. Use a supported interpreter and check the package's `Requires-Python`
-metadata before upgrading. The [Windows test](https://github.com/hermes-labs-ai/lintlang/issues/488)
-is still pending.
+**Python support.** LintLang 1.0 requires Python 3.10 or later.
+The [Linux CI matrix](../.github/workflows/ci.yml) covers Python 3.10 through
+3.14. Check the package's `Requires-Python` metadata before upgrading.
+
+**Windows.** SARIF and GitLab Code Quality use the resolved path relative
+to the repository. Check paths and source lines when using drive aliases
+or junctions. Windows PowerShell 5.1 can re-encode redirected JSON.
+See [how to capture the original UTF-8 output](guide.md#work-with-scan-results).
+
+**Baselines.** Python P1 now keeps integer thresholds at or above 2⁵³
+exact. A finding can reopen if a previous scanner rounded its value.
+[Compare the source](baselines.md) before accepting the finding again.
 
 **What can move.** A fix can change which files are inspected, which rules
 fire and whether a gate fails. Review the release notes for detector changes.

@@ -32,21 +32,21 @@ rewrites a file or blocks a tool call.
 
 2. **Resolve a runner, in this order.** Stop at the first that works.
 
-   - `lintlang --version` prints `lintlang` 0.10.0 or newer → use `lintlang`.
+   - `lintlang --version` prints `lintlang` 1.0.0 or newer → use `lintlang`.
      A newer installed release is fine — report which version produced the
      result, because counts and codes can differ between releases.
    - Otherwise, if `uvx` is available, use the pinned release with no install
      and no PATH change:
 
      ```bash
-     uvx --from lintlang==0.10.0 lintlang --version
+     uvx --from lintlang==1.0.0 lintlang --version
      ```
 
-     Keep the `==0.10.0` pin so an unreviewed newer release is never fetched.
+     Keep the `==1.0.0` pin so an unreviewed newer release is never fetched.
      This downloads the package into uv's cache once; the scan itself still
      makes no network call.
    - Otherwise stop and relay the install line:
-     `python -m pip install lintlang==0.10.0`. Do not install anything
+     `python -m pip install lintlang==1.0.0`. Do not install anything
      persistently on the user's machine yourself.
 
    A different installed version still works — say which version produced the
@@ -62,7 +62,7 @@ rewrites a file or blocks a tool call.
    If step 2 selected `uvx`, run the pinned package instead:
 
    ```bash
-   uvx --from lintlang==0.10.0 lintlang scan --format json -- <file> [<file> ...]
+   uvx --from lintlang==1.0.0 lintlang scan --format json -- <file> [<file> ...]
    ```
 
    The `--` keeps a path that begins with `-` from being read as a flag. JSON
@@ -79,9 +79,9 @@ rewrites a file or blocks a tool call.
    of them in that one run. A conflict is reported as `O1` under only one of the
    files; its `location` names both lines. `O1` only matches direct opposites
    with the same action wording (`Always ask before sending email.` against
-   `Never ask before sending email.`) in Markdown and text files, so report a
-   run without it as "no direct opposite found", not as agreement. It needs
-   LintLang 0.10.0 or newer; with an older runner, say conflicts were not checked.
+   `Never ask before sending email.`) in Markdown and text files, so an empty
+   result means "no direct opposite found". Do not infer agreement. O1 first
+   shipped in LintLang 0.10.0. With an earlier runner, say conflicts were not checked.
 
 4. **Read `input_error` and `verdict` before anything else.**
 
@@ -163,7 +163,7 @@ YAML
 lintlang scan --fail-on fail -- "${TMPDIR:-/tmp}/lintlang-check.yaml"
 ```
 
-On `lintlang 0.10.0` that reports `FAIL` and exits `1`, with `H1.1
+On `lintlang 1.0.0` that reports `FAIL` and exits `1`, with `H1.1
 tool:process_ticket` — "Tool 'process_ticket' has no description." The seeded
 finding is the expected outcome: it shows the detector fired, not that the
 install is broken. Delete the file afterwards.

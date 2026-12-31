@@ -8,10 +8,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+# Use the Bash found on PATH. Windows can otherwise start the system WSL launcher.
+BASH = shutil.which("bash")
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/github-reviewdog.yml"
 
 
-@pytest.mark.skipif(not shutil.which("jq") or not shutil.which("bash"), reason="needs Bash and jq")
+@pytest.mark.skipif(not shutil.which("jq") or not BASH, reason="needs Bash and jq")
 def test_reviewdog_report_caps_annotations_and_keeps_reports_unchanged(tmp_path, monkeypatch):
     workflow = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
     step = workflow["jobs"]["review-instructions"]["steps"][-1]
@@ -25,7 +27,7 @@ def test_reviewdog_report_caps_annotations_and_keeps_reports_unchanged(tmp_path,
     path.write_text(json.dumps(report), encoding="utf-8")
     # Capture the actual YAML step's stream without needing a reviewdog installation.
     script = "reviewdog() { cat; }\n" + step["run"]
-    command = ["bash", "-e", "-o", "pipefail", "-c", script]
+    command = [BASH, "-e", "-o", "pipefail", "-c", script]
     result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=True)
     selected = json.loads(result.stdout)["runs"][0]["results"]
     assert [finding["level"] for finding in selected] == ["error", *(["warning"] * 8)]

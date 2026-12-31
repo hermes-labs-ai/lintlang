@@ -14,7 +14,7 @@ unchanged until you pass `--baseline`.
 later. Install the release:
 
 ```bash
-python -m pip install lintlang==0.10.0
+python -m pip install lintlang==1.0.0
 ```
 
 ## Create and review the starting set
@@ -196,6 +196,13 @@ HERM
 scores, quality thresholds, and source input errors are unchanged. Terminal and
 Markdown reports state that their verdict covers remaining findings; JSON adds
 `baseline.suppressed` to each scanned result.
+
+For Python P1 findings, older scanners rounded integer thresholds to a
+floating-point value. Starting at 2<sup>53</sup>, two neighboring integers
+can then look identical. The scanner keeps these large integers
+exact and displays values wider than 2,048 bits in hexadecimal. If an old
+baseline reopens a finding, compare the value against the original source
+before accepting it again.
 
 ### Paths and invocation roots
 

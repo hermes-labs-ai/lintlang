@@ -102,7 +102,9 @@ def test_alias_and_escape(tmp_path, capsys):
         pytest.skip("symlinks unavailable")
     assert coverage(capsys, root, harness="claude-code")["included_bytes"] == 5
     (tmp_path / "other.md").write_bytes(b"private")
-    (root / "AGENTS.override.md").symlink_to("../other.md")
+    link = root / "AGENTS.override.md"
+    link.symlink_to(Path("..") / "other.md")
+    assert link.samefile(tmp_path / "other.md")
     assert main(["coverage", str(root), "--harness", "codex"]) == 1
     assert "outside" in capsys.readouterr().err
 

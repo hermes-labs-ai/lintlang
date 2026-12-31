@@ -15,7 +15,7 @@ responses produce a diagnostic. The example pins one release for
 reproducibility. Install with Python 3.10+ on the host's `PATH`:
 
 ```bash
-pipx install lintlang==0.10.0
+pipx install lintlang==1.0.0
 lintlang --version
 ```
 
@@ -45,7 +45,7 @@ front matter.
 
 ## OpenCode V2.4.5
 
-For LintLang 0.10.0, use [the V2 adapter in this checkout](v2/index.js).
+Use [the V2 adapter in this checkout](v2/index.js).
 From the repository root, start with an empty scratch project and copy the
 adapter into it. These commands stop if the plugin directory already exists.
 
@@ -57,7 +57,7 @@ project=$(mktemp -d) &&
   cd "$project"
 ```
 
-Restart OpenCode with `lintlang 0.10.0` on the server's `PATH`. If you are
+Restart OpenCode with `lintlang 1.0.0` on the server's `PATH`. If you are
 migrating from V1, remove its copied `lintlang.js` from the active plugin
 directories. OpenCode V2.4.5 logs a load warning when it encounters the legacy
 adapter, and the edit completes without LintLang guidance.
@@ -147,7 +147,7 @@ python -m pytest -q tests/test_opencode_plugin.py
 ```
 
 The adapter contract tests use Node.js. Set `LINTLANG_OPENCODE_TEST_SCANNER` to the
-absolute path of a released `lintlang 0.10.0` executable to exercise that scanner
+absolute path of a released `lintlang 1.0.0` executable to exercise that scanner
 in the same tests.
 
 Related: [integrations](../../docs/integrations.md),
