@@ -21,6 +21,8 @@ Check whether they apply in the same context. A clean result can miss conflicts
 phrased differently. To compare discovered files,
 use `uvx --isolated lintlang scan --discover . --orchestration`.
 
+Already have conflicting rules? [See what a pull request adds](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/baselines.md#compare-two-checkouts) without committing a baseline.
+
 If a bundled `lintlang-audit` reports `PASS` for conflicting files or rejects the flag,
 [check the scanner version and replay the comparison](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#compare-files-after-a-bundled-audit).
 
