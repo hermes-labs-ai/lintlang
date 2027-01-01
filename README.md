@@ -34,7 +34,9 @@ This checks each agent file it finds and also compares instructions across those
 
 Findings are advisory by default. Add `--fail-on review` to make this example exit 1.
 
-To check each file on its own, leave the flag out. The two files above then both pass.
+[Try this example in your browser](https://lintlang.ai/playground/instruction-conflicts) without installing anything. Click **Scan both files** to see the conflict. The browser uses `--fail-on review`. In `CLAUDE.md`, change `Never run tests.` to `Always run tests.` and scan again. Both files should pass.
+
+To check each file on its own, omit `--orchestration`. Both files pass even when the instructions conflict.
 
 ```bash
 uvx --isolated lintlang scan --discover .
