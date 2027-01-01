@@ -316,16 +316,24 @@ The first run may download the [LintLang package](https://github.com/pkgxdev/pan
 and its dependencies.
 
 ```bash
-pkgx lintlang@0.10.0 scan --discover .
+pkgx lintlang@1.0.1 --version
+pkgx lintlang@1.0.1 scan --discover .
 ```
 
-On macOS, pkgx 2.11.1 can raise `FileNotFoundError` at `os.execv` before
-LintLang starts if the pkgx installation path contains spaces. No files
-were scanned in that case. Keep your project where it is and run the same
-release with [uv](https://docs.astral.sh/uv/) instead:
+Expect `lintlang 1.0.1`. Upgrading from 0.10.0 can change the result of a
+blocking check. Discovery now includes `AGENTS.override.md`, and
+[retry findings and other results can differ](https://github.com/hermes-labs-ai/lintlang/blob/v1.0.1/CHANGELOG.md#upgrading-from-0100).
+Run both versions on the same files with `--show-all` and compare them
+before you switch.
+
+The older 0.10.0 package can fail on macOS before scanning any files
+if the pkgx installation path contains spaces. If you see
+`FileNotFoundError` at `os.execv`, compare both releases with
+[uv](https://docs.astral.sh/uv/) from the same directory.
 
 ```bash
-uvx --isolated --from lintlang==0.10.0 lintlang scan --discover .
+uvx --isolated --from lintlang==0.10.0 lintlang scan --discover . --show-all
+uvx --isolated --from lintlang==1.0.1 lintlang scan --discover . --show-all
 ```
 
 ### Try one instruction
