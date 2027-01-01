@@ -103,13 +103,15 @@ def test_published_caller_uses_the_workflow_pin_exercised_by_ci(workflow, checko
     assert set(caller[True]) == {"pull_request"}
     assert caller["permissions"] == {"contents": "read"}
     job = caller["jobs"]["check-instructions"]
-    pin = "hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@17e1305937f6150f401274f45138f95af804c946"
+    pin = "hermes-labs-ai/lintlang/.github/workflows/instruction-advisory.yml@21e18d311a52109623655229d8295f509ff93370"
     assert job["uses"] == smoke["jobs"]["pinned"]["uses"] == pin
     paths = job["with"]["paths"]
     assert paths.splitlines() == ["AGENTS.md", "CLAUDE.md"]
     result = _run(workflow, checkout, 1, INSTRUCTION_PATHS=paths)
     assert result.returncode == 0, result.stderr
-    assert "(../examples/github-instruction-advisory.yml)" in (ROOT / "docs/github.md").read_text(encoding="utf-8")
+    guide = (ROOT / "docs/github.md").read_text(encoding="utf-8")
+    assert "(../examples/github-instruction-advisory.yml)" in guide
+    assert f"/blob/{pin.split('@')[1]}/.github/workflows/instruction-advisory.yml" in guide
 
 
 def test_validation_accepts_explicit_eligible_files(workflow, checkout):

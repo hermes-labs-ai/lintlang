@@ -208,11 +208,25 @@ def test_published_caller_scopes_the_trigger_to_the_scanned_file():
     caller = yaml.safe_load(example.read_text(encoding="utf-8"))
     job = caller["jobs"]["inspect-instructions"]
     assert job == {
-        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@55ac1917f75e1153031a2bec16ac05c671190607",
+        "uses": "hermes-labs-ai/lintlang/.github/workflows/skill-advisory.yml@21e18d311a52109623655229d8295f509ff93370",
         "with": {"path": "skills/release-notes-drafter/SKILL.md"},
     }
     assert caller["permissions"] == {"contents": "read"}
     assert caller[True] == {"pull_request": {"paths": [
         ".github/workflows/lintlang-advisory.yml", job["with"]["path"],
     ]}}
-    assert "(../examples/github-skill-advisory.yml)" in (ROOT / "docs/github.md").read_text(encoding="utf-8")
+    pin = job["uses"].split("@")[1]
+    guide = (ROOT / "docs/github.md").read_text(encoding="utf-8")
+    assert "(../examples/github-skill-advisory.yml)" in guide
+    assert f"/blob/{pin}/.github/workflows/skill-advisory.yml" in guide
+    assert SMOKE["jobs"]["pinned"] == {
+        "uses": job["uses"],
+        "with": {"path": SMOKE["jobs"]["broken"]["with"]["path"] + "/SKILL.md"},
+    }
+    for event in ("pull_request", "push"):
+        assert "examples/github-skill-advisory.yml" in SMOKE[True][event]["paths"]
+    verify = SMOKE["jobs"]["check-outputs"]
+    assert "pinned" in verify["needs"]
+    step, = verify["steps"]
+    assert step["env"]["PINNED"] == "${{ needs.pinned.outputs.findings }}"
+    assert 'test "$PINNED" = 1' in step["run"]
