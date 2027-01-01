@@ -37,10 +37,16 @@ Before you upgrade a blocking check, read
   directory scan reads those as before. Settings, hooks and TOML files alone still count
   as no match for `--allow-empty`.
 - `.cursorrules` is read as an instruction file, like `AGENTS.md`, and no longer as a chat prompt. H2 no longer
-  reports "loop until ..." there, H4 no long prompt without a context boundary, and H5 no missing priority order
-  and no number of negatives. A check that names the file can pass now. As in 1.0.1, H2 still reports
+  reports "loop until ...", "repeat until ...", "continue until ..." and "repeat as many times ..." there. After an
+  unpaired double quote on the same line, as in `On a 27" screen, keep trying until it works`, it also no longer
+  reports "keep trying until", "keep on trying until", "retry until", "retrying until", "try again until",
+  "retry", "retrying" or "try again" with "as many times", "do not stop until", "don't stop until" and "continue indefinitely". H4 no longer reports a long prompt without a
+  context boundary there, and H5 no missing priority order and no number of negatives. A check that names the file
+  can pass now. As in 1.0.1, H2 still reports
   "loop over" or "loop through" something "forever", "indefinitely" or with a similar word there, also where the
   text only describes or warns about such a loop. Other instruction files do not report it, as before.
+- `.cursorrules` is always read as text. 1.0.1 read it as data when it was valid JSON or YAML, such as a heading
+  with a list. That was an input error, and now it can pass. A `system_prompt` or `tools` key in it has no meaning any more.
 - A directory scan reads `.windsurfrules` and `.cursorrules`. A line there can now satisfy
   `--require-directive`. A caller of
   `scan_directory` that passes its own `extensions` still gets only those.

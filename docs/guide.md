@@ -469,8 +469,19 @@ failures, review the report:
   each say “Do not use …”, and many instructions without a priority order, as in 15 lines that each say
   “Use module N to review request N”. H2, H4 and the other checks still run on these files.
 - **You name `.cursorrules`.** LintLang now reads it as an instruction file, like `AGENTS.md`, and no longer as a chat prompt.
-  Gone are “loop until …” (H2, CRITICAL, so also under `--fail-on fail`), a long prompt without a context
-  boundary (H4, MEDIUM) and the two H5 findings above. “Loop over the queue indefinitely” stays H2 (CRITICAL) in this file.
+  A long prompt without a context boundary (H4, MEDIUM) and the two H5 findings above are gone. These H2 findings are
+  gone too. They are CRITICAL, so this also counts under `--fail-on fail`:
+  - “loop until …”, “repeat until …”, “continue until …” and “repeat as many times …”. A step such as
+    “Loop until all tests pass. There is no retry limit.” stays H2.
+  - after an unpaired double quote on the same line, as in `On a 27" screen, keep trying until it works`:
+    “keep trying until”, “keep on trying until”, “retry until”, “retrying until”,
+    “try again until”, “retry”, “retrying” or “try again” with “as many times”,
+    “do not stop until”, “don’t stop until” and “continue indefinitely”.
+
+  “Loop over the queue indefinitely” stays H2 (CRITICAL) in this file.
+- **You name a `.cursorrules` that is also valid JSON or YAML.** 1.0.1 read it as data. A file with only a heading and a
+  list, or with lines such as `Language: Python`, was an input error and exited 1. It is now read as text and can
+  pass. If it holds a `system_prompt` or `tools` key, LintLang no longer checks that as a prompt or as tools.
 - **The description of a skill, rule, command or agent is long and speaks of earlier conversations.** Under
   `--fail-on review` only. H4 (MEDIUM) no longer calls it a long system prompt without context
   boundary markers. A description that demands unlimited retention is still reported.

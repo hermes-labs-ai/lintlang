@@ -896,7 +896,8 @@ example bound to the reminder's scope. Each exempt reminder needs its own rule.
 Standalone, unscoped, or unrelated-topic "be consistent" instructions still
 report LOW. The instruction-count finding is LOW for a literal extracted from Python. In a
 file that LintLang reads as an instruction document, H2 does not report "loop / repeat / continue until <condition>"
-(a stated termination condition) or text inside a quoted example. These are `AGENTS.md`, `AGENTS.override.md`,
+(a stated termination condition), "repeat as many times ...", or a phrase after an unpaired double quote on its line, as inside
+a quoted example. In `.cursorrules` such a quote does not hide "loop over ... forever". These files are `AGENTS.md`, `AGENTS.override.md`,
 `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.cursorrules`, `.windsurfrules`, Claude Code rules, Copilot instructions, and
 other Markdown files that do not look like a chat prompt. Such another file looks like one when it opens with "You are",
 "Act as" or "Your role is", also below one heading, or has a heading that begins with "Prompt" or "System prompt",
