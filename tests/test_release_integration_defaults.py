@@ -38,6 +38,7 @@ def test_released_action_pins_match_the_maintained_release():
         ".github/workflows/lintlang.yml": 1,
         ".github/workflows/lintlang-advisory.yml": 1,
         ".github/workflows/skill-advisory.yml": 1,
+        ".github/workflows/instruction-advisory.yml": 1,
         ".github/workflows/shared/lintlang.md": 1,
         "examples/github-code-scanning.yml": 1,
         "examples/github-reviewdog.yml": 1,
@@ -49,7 +50,10 @@ def test_released_action_pins_match_the_maintained_release():
             for line in lines
             if "uses: hermes-labs-ai/lintlang@" in line
         ]
-        current = path in {"src/lintlang/github_init.py", ".github/workflows/ci.yml", "docs/github.md"}
+        current = path in {
+            "src/lintlang/github_init.py", ".github/workflows/ci.yml", "docs/github.md",
+            ".github/workflows/skill-advisory.yml", ".github/workflows/instruction-advisory.yml",
+        }
         assert pins == [INIT_PIN if current else expected] * count, path
 
 

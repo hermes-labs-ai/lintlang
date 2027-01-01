@@ -7,6 +7,10 @@ on:
         description: One SKILL.md file or skill folder in the caller's checkout.
         required: true
         type: string
+    outputs:
+      findings:
+        description: Total findings in inspected content, including those without a line notice.
+        value: ${{ jobs.skill-advisory.outputs.findings }}
 
 permissions:
   contents: read
@@ -15,6 +19,8 @@ jobs:
   skill-advisory:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      findings: ${{ steps.report.outputs.findings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,11 +47,12 @@ jobs:
           except (OSError, RuntimeError, ValueError):
               raise SystemExit("::error title=LintLang::Set path to one SKILL.md file or skill folder in this checkout.") from None
       - name: Scan the skill
-        uses: hermes-labs-ai/lintlang@cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9 # v0.10.0
+        uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0
         with:
           path: ${{ inputs.path }}
           sarif-file: ${{ runner.temp }}/lintlang-skill-advisory.sarif
       - name: Report the findings
+        id: report
         shell: python3 -I -X utf8 {0}
         env:
           SCAN_REPORT: ${{ runner.temp }}/lintlang-skill-advisory.sarif
@@ -126,4 +133,6 @@ jobs:
               summary += f"\n[LintLang rule reference]({rules})\n"
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
               output.write(summary)
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              print(f"findings={len(findings)}", file=output)
           print(*shown, sep="\n")
