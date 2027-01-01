@@ -19,4 +19,9 @@ jobs:
           order = ("ERROR", "FAIL", "REVIEW", "PASS", "SKIPPED")
           summary = ", ".join(f"{v} {counts[v]}" for v in order if counts[v])
           print("LintLang — " + (summary or "No matching files"))
+          if not counts:
+              print("\nNothing was inspected. [Choose files explicitly](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/github.md#review-several-instruction-files-on-pull-requests) if you expected a match.")
+          elif any(counts[v] for v in ("ERROR", "FAIL", "REVIEW", "SKIPPED")):
+              print("\nInspect the details locally from the repository root at the same revision:\n")
+              print("    pipx run --spec lintlang==1.0.1 lintlang scan --discover . --allow-empty --min-severity medium --show-all")
           sys.exit(bool(counts["ERROR"]))' >> "$GITHUB_STEP_SUMMARY"

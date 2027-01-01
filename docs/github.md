@@ -6,8 +6,14 @@ Save the [repository check](../examples/github-discovery-advisory.yml) as
 `.github/workflows/lintlang.yml`. On a pull request, open the
 LintLang run's **Summary** to see file counts by verdict. The workflow keeps
 paths and quoted findings out of the summary and discards scanner diagnostics.
-Run `pipx run --spec lintlang==1.0.1 lintlang scan --discover . --min-severity medium --show-all`
-locally to see the evidence and any input errors.
+If you see `REVIEW`, `FAIL`, `ERROR` or `SKIPPED`, copy the command from
+the summary. Run it at the root of a clean checkout of the revision CI
+scanned. On a pull request that can be the test merge commit. The local
+output can include paths and excerpts. Review it before sharing.
+
+```sh
+pipx run --spec lintlang==1.0.1 lintlang scan --discover . --allow-empty --min-severity medium --show-all
+```
 
 Findings are advisory. A `FAIL` count means an input needs attention.
 The step fails on scanner errors, including an `ERROR` alongside a readable
