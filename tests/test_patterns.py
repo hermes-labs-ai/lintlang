@@ -1631,6 +1631,47 @@ class TestH5:
 
 
 class TestH6:
+    def test_prior_hook_output_does_not_set_the_reply_format(self):
+        result = scan_file(SAMPLES_DIR / "h6-hook-result.md", explicit=True)
+        assert not result.input_error
+        assert not any(f.pattern_id == "H6" for f in result.structural_findings)
+
+    @pytest.mark.parametrize("report", [
+        "The script has created a branch and output JSON.",
+        "## Context\nThe script has created a branch and output JSON.",
+        "## Context\n\nThe script has created a branch and output JSON.",
+        "The command had finished and output XML.",
+        "The command has run and output JSON.",
+        "- The hook has created a new feature branch and output JSON.",
+        "If a hook ran successfully, it will have created/switched to a branch and output JSON.",
+        "The tool has generated an index\nand output JSON.",
+    ])
+    def test_completed_output_does_not_request_a_format(self, report):
+        assert not detect_h6(AgentConfig(system_prompt=f"{report} Return Markdown only."))
+
+    @pytest.mark.parametrize("instruction", [
+        "Run the hook and output JSON.",
+        "Wait until the script has finished and output JSON only.",
+        "Wait until\nthe script has finished and output JSON only.",
+        "Wait until:\n- the script has finished and output JSON only.",
+        "Wait until:\n1. the script has finished and output JSON only.",
+        "Wait until:\na. the script has finished and output JSON only.",
+        "Wait until:\n\n- the script has finished and output JSON only.",
+        "## Wait until:\n- the script has finished and output JSON only.",
+        "The script has finished the scan so summarize and output JSON.",
+        "The tool has returned a result so parse and output JSON only.",
+        "The script will run. Verify its status and output JSON.",
+        "If the command has finished, validate the response and output JSON.",
+        "The tool has finished. Read its report and output JSON.",
+        "The hook has created a branch and output JSON. Also return JSON.",
+        "The script has finished\n\nCompare the results and output JSON.",
+        "The script has finished so read its report and output JSON.",
+        "Return JSON only. Check that the table renders correctly in Markdown preview.",
+    ])
+    def test_requested_output_after_tool_still_counts(self, instruction):
+        prompt = f"{instruction} Return Markdown only."
+        assert any("JSON, Markdown" in f.description for f in detect_h6(AgentConfig(system_prompt=prompt)))
+
     @pytest.mark.parametrize(
         ("prompt", "formats"),
         [

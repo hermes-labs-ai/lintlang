@@ -3123,6 +3123,27 @@ def detect_h6(config: AgentConfig) -> list[Finding]:
     # Skip suffixes of the same word when scanning long, unbroken text.
     cleaned = re.sub(r"\b\w+\.(?:json|yaml|yml|xml|md|toml|csv)\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"--(?:json|format|output)(?:\s+\w+)?", " ", cleaned, flags=re.IGNORECASE)  # CLI flags
+    # "The hook has created a branch and output JSON" describes a
+    # completed action. Only mask the coordinated verb so a later request
+    # for that same format can still establish a competing contract.
+    # Limit bare subjects to the start of a prompt or context block. A list
+    # elsewhere could complete an instruction such as "Wait until:".
+    actor = rf"(?:an?|the){_WORD_GAP}(?:hook|script|command|tool){_WORD_GAP}"
+    section = r"(?:^\s*|(?:^|\n) {0,3}#{1,6}[ \t]+(?:context|background|results?)[ \t]*\r?\n\s*)"
+    marker = r"(?:(?:[-*+]|\d+[.)])[ \t]+)?"
+    cleaned = re.sub(
+        rf"((?:{section}{marker}{actor}|(?:^|\n)[ \t]*{marker}if{_WORD_GAP}{actor}"
+        rf"ran(?:{_WORD_GAP}[\w'-]+){{0,8}},{_WORD_GAP}it{_WORD_GAP})"
+        rf"(?:has|had|will{_WORD_GAP}have){_WORD_GAP}"
+        rf"(?:run|finished|completed|generated|created(?:/switched)?|switched)(?:{_WORD_GAP}to)?"
+        rf"(?:{_WORD_GAP}(?:an?|the){_WORD_GAP}(?:(?:new|git|feature){_WORD_GAP}){{0,2}}"
+        r"(?:branch|file|index|report|result|record|scan))?"
+        rf"{_WORD_GAP}and{_WORD_GAP})"
+        rf"output(?={_WORD_GAP}(?:json|markdown|xml)\b)",
+        r"\1#",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
 
     # Mixed format instructions. A bare mention is not a contract: naming JSON and
     # Markdown while describing which file types a tool reads is ordinary prose,
