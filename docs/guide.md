@@ -438,36 +438,57 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
   a list item, and broken `../` links.
 - **`sarif-file` in the GitHub Action names an existing file.** The Action now stops unless
   that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
-- **Standard input is named as a TOML agent file.** LintLang does not read those, such as
-  `.codex/config.toml`. The scan passed before and now exits 1, as it does when you name the file.
+- **The only input is a TOML agent file.** LintLang does not read those, such as `.codex/config.toml`.
+  A scan that names only such files, or reads one from standard input, passed on 1.0.1 and now exits 1,
+  also without `--fail-on`. Beside another file that LintLang reads, it still exits 0. To keep the old
+  result, pass `--allow-uninspected`.
 - **A baseline reopens H4.5.** Under `--fail-on review` only, a recorded finding can come back in an unchanged file,
   because the quoted line and the severity are part of its identity. Review it, then
   write the baseline again.
 
 An input error also stops `--write-baseline`.
 
-A check that failed on 1.0.0 can also pass now. If you count on one of these
-failures, name the file in the command or review the report:
+A check that failed on 1.0.0 or 1.0.1 can also pass now. If you count on one of these
+failures, review the report:
 
 - **A directory scan cannot parse a file of one of three kinds.** This applies to a
   lockfile, to YAML in which each of several documents has `apiVersion` and `kind`, and to a
   file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
-  it to keep requiring it. Any other broken file still fails, and so does YAML with a kagent agent, a
-  prompt or tools in a document before the error, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`. A lockfile that begins with
-  `lockfileVersion`, `version` or `metadata` is not searched for them.
+  it to keep requiring it. Any other broken file still fails, and so does a file with a kagent agent, YAML with a
+  prompt, tools or messages in a document before the error, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
+  LintLang does not look for a prompt, tools or messages in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
+  `lockfileVersion`, `version` or `metadata`, if the text `apiVersion` is nowhere in the file.
+- **A scan found no file to read before.** `--discover` and `--git-index` select more files, and a
+  directory scan reads `.cursorrules` and `.windsurfrules`. A folder with only such files used to exit 1.
 - **A Claude Code subagent has a description over 1,024 characters.** That limit is
   for skills. It no longer applies to files in `.claude/agents/`.
+- **An agent file opens like a chat prompt, for example with “You are”.** Under `--fail-on review` only. Two
+  H5 findings (MEDIUM) are gone for the files that discovery selects, except an `.mdc` file outside `.cursor/rules`. Examples are
+  `.cursor/commands/fix.md` and `CLAUDE.local.md`. The findings are too many negative instructions, as in six lines that
+  each say “Do not use …”, and many instructions without a priority order, as in 15 lines that each say
+  “Use module N to review request N”. H2, H4 and the other checks still run on these files.
+- **You name `.cursorrules`.** LintLang now reads it as an instruction file, like `AGENTS.md`, and no longer as a chat prompt.
+  Gone are “loop until …” (H2, CRITICAL, so also under `--fail-on fail`), a long prompt without a context
+  boundary (H4, MEDIUM) and the two H5 findings above.
+- **The description of a skill, rule, command or agent is long and speaks of earlier conversations.** Under
+  `--fail-on review` only. H4 (MEDIUM) no longer calls it a long system prompt without context
+  boundary markers. A description that demands unlimited retention is still reported.
+- **`--orchestration` compares fewer files.** Under `--fail-on review` only. O1 (MEDIUM) is gone for
+  files that do not load together: `AGENTS.md` or `CLAUDE.md` files of sibling folders, rules with separate
+  paths, two skills, two subagents, two commands, and the two `global_rules.md` files of Devin and Windsurf.
 - **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
   finding is gone when the words beside the path ask whether it exists (“if exists”, “when
-  present”) or name another repository, when a `.gitignore` file in the repository ignores it, and when the path holds
-  a date placeholder such as `YYYY-MM-DD`. It is LOW when the path is in an installed package, or when a
-  command or a template creates it.
+  present”) or name another repository, when a `.gitignore` file in the repository ignores it, when it is in a submodule, and when it holds
+  a date placeholder such as `YYYY-MM-DD`. A path that is only the text of a link is not checked; the target is.
+  The finding is LOW when the path is in an installed package, when a command or a template creates it, or when
+  the words beside it name another repository without its owner.
 
-We compared this version with 1.0.0 on the current files of 16 public repositories. We used
+We compared this version with 1.0.0 on the current files of 16 public repositories, and in a separate run with
+1.0.1. Both releases gave the same exit codes, so each table holds for both. We used
 discovery and a directory scan, each with `--fail-on fail`, `--fail-on review` and
 `--fail-on review --orchestration`, and we wrote a baseline. Both versions ran on Python 3.14. Everything not listed kept its exit code.
 
-These failed on 1.0.0 and pass now:
+These failed on 1.0.0 and on 1.0.1, and pass now:
 
 | Repository | Check | Reason |
 |---|---|---|
@@ -477,7 +498,7 @@ These failed on 1.0.0 and pass now:
 | cloudflare/workers-sdk | directory, `fail` and `review`, with and without `--orchestration`, and the baseline | `pnpm-lock.yaml` holds two YAML documents |
 | home-assistant/core | the baseline | a `pnpm-lock.yaml` with two YAML documents, and files in `tests/fixtures` that cannot be parsed |
 
-This passed on 1.0.0 and fails now:
+This passed on 1.0.0 and on 1.0.1, and fails now:
 
 | Repository | Check | Reason |
 |---|---|---|

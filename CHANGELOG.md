@@ -19,8 +19,9 @@ Before you upgrade a blocking check, read
   a file in a `fixtures` or `testdata` folder inside a test folder. Such a file no
   longer fails `--fail-on` or blocks `--write-baseline`. It stays an error when a
   `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when its text shows a kagent
-  agent or a YAML document before the error holds a prompt or tools, also in a fixture or under a lockfile name. A lockfile that begins with
-  `lockfileVersion`, `version` or `metadata` is not searched for them. The terminal, Markdown and JSON reports give the
+  agent or a YAML document before the error holds a prompt, tools or messages with a role, also in a fixture or under a lockfile name.
+  LintLang does not look for a prompt, tools or messages in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
+  `lockfileVersion`, `version` or `metadata`, if the text `apiVersion` is nowhere in the file. The terminal, Markdown and JSON reports give the
   reason for a skip, and SARIF names each skipped file. The review and GitLab reports do not name it. With
   them, a warning on stderr gives the number and up to three names. Every other file that cannot be parsed stays an
   error, and so does a file with a value that LintLang rejects.
@@ -34,6 +35,9 @@ Before you upgrade a blocking check, read
   `system.md`, and `.windsurf/global_rules.md` beside `.devin/global_rules.md`. A
   directory scan reads those as before. Settings, hooks and TOML files alone still count
   as no match for `--allow-empty`.
+- `.cursorrules` is read as an instruction file, like `AGENTS.md`, and no longer as a chat prompt. H2 no longer
+  reports "loop until ..." there, H4 no long prompt without a context boundary, and H5 no missing priority order
+  and no number of negatives. A check that names the file can pass now.
 - A directory scan reads `.windsurfrules` and `.cursorrules`. A caller of
   `scan_directory` that passes its own `extensions` still gets only those.
 - A folder named `build` or `dist`, or a file named like a security policy or a
@@ -96,13 +100,14 @@ Before you upgrade a blocking check, read
 - H4.5 checks a link's target and no longer its text. It stays silent when the
   words beside the path ask whether it exists or name another repository by
   a link or as “the `owner/name` repository”, when a `.gitignore` file in the repository ignores it, when it holds a date placeholder
-  such as `YYYY-MM-DD`, and when it is in a submodule.
+  such as `YYYY-MM-DD`, and when it is in a submodule. Letters may follow a date with a full year, as in
+  `YYYY-MM-DDUTC`. A form without a year, such as `MM-DD`, must stand alone.
 - O1 no longer reports two commands that differ only in spaces inside quotes, also after an
   option such as `-m`.
 - H5 no longer asks for a priority order or for fewer negatives in `CLAUDE.local.md`, commands, prompts,
   workflows and the other files an agent loads when they open with "You are". Other checks are unchanged.
-- Standard input named as a TOML agent file is skipped with a reason, as the file is. A scan of
-  only that input used to pass and now exits 1, unless you pass `--allow-uninspected`.
+- A TOML agent file, such as `.codex/config.toml`, is skipped with a reason, also on standard input. A scan of
+  only such files used to pass and now exits 1, unless you pass `--allow-uninspected`.
 - A long line of repeated words no longer slows the scan down.
 
 ## [1.0.1] - 2026-12-31

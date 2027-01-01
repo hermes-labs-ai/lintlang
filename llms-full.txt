@@ -156,7 +156,9 @@ out the JSON and TOML files on this list and `.claude/agents/**/*.md`: pre-commi
 names each file, and naming a settings file that holds no instructions is an error.
 Use `--discover` or `--git-index` for those files. LintLang does not read TOML. Both scans report
 `.codex/config.toml`, `.codex/agents/**/*.toml` and `.gemini/commands/**/*.toml`
-as SKIPPED.
+as SKIPPED. A scan whose only input is such a file, by name or on standard input with
+`--stdin-filename .codex/config.toml`, inspects nothing and exits 1. On 1.0.1 it passed. Pass
+`--allow-uninspected` to accept it.
 
 Not covered, and not reported as unread:
 
@@ -439,8 +441,10 @@ scan that cannot be parsed is `SKIPPED` only in these cases:
 A file that a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` imports with `@path` is never
 skipped this way. These are the ones in a scanned folder or above it in the checkout. Nor is a YAML or
 JSON file in these cases whose text has an `apiVersion` of `kagent.dev` or a subdomain and a `kind` that ends in `Agent` or
-`AgentTemplate`, or a YAML file with a document before the error that holds a prompt or tools that LintLang reads. In a YAML lockfile whose first
-key is `lockfileVersion`, `version` or `metadata`, LintLang does not look for a prompt or tools. The skip fails no gate and blocks no
+`AgentTemplate`, or a YAML file with a document before the error that holds a prompt, tools or messages with a `role` that LintLang reads.
+LintLang does not look for these in a `pnpm-lock.yaml` or `conda-lock.yml` that meets two conditions. Its first key is
+`lockfileVersion`, `version` or `metadata` without quotes; only blank lines, comments and `---` may come before it. And
+the text `apiVersion` is nowhere in the file, not even in a comment. The skip fails no gate and blocks no
 baseline. Its reason names the case and
 the parse error. Terminal output lists these apart from other skips, SARIF has an
 `LL_SKIPPED_UNPARSEABLE` notification for each, and the other formats list them on
@@ -856,7 +860,8 @@ A missing path is not reported when one of these facts explains it:
 - the words beside it name another repository, with a GitHub or GitLab link or as
   "the `owner/name` repository";
 - a `.gitignore` file in the repository ignores it in the folders it can mean, or it is inside a submodule;
-- it holds a date placeholder such as `YYYY-MM-DD`.
+- it holds a date placeholder such as `YYYY-MM-DD`. Letters may follow a date with a full year, as in
+  `YYYY-MM-DDUTC`. A form without a year, such as `MM-DD`, must stand alone: `MM-DDUTC` is reported.
 
 It is LOW, with the reason, when the words beside it name the repository in backticks
 without its owner; when it is in an installed package; when a shell command in the document
@@ -889,12 +894,20 @@ same paragraph or list item states an explicit rule with a quoted or inline-code
 example bound to the reminder's scope. Each exempt reminder needs its own rule.
 Standalone, unscoped, or unrelated-topic "be consistent" instructions still
 report LOW. The instruction-count finding is LOW for a literal extracted from Python. In a
-Markdown document, H2 does not report "loop / repeat / continue until <condition>"
-(a stated termination condition) or text inside a quoted example. For chat prompts only
-(`.txt`, `.prompt`, a config's system prompt, an extracted Python literal) it also
+file that LintLang reads as an instruction document, H2 does not report "loop / repeat / continue until <condition>"
+(a stated termination condition) or text inside a quoted example. These are `AGENTS.md`, `AGENTS.override.md`,
+`CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.cursorrules`, `.windsurfrules`, Claude Code rules, Copilot instructions, and
+other Markdown files that do not look like a chat prompt. Such another file looks like one when it opens with "You are",
+"Act as" or "Your role is", also below one heading, or has a heading that begins with "Prompt" or "System prompt",
+and its front matter holds no metadata that LintLang checks. There H2 still reports "Loop until all tests pass." as
+CRITICAL, for example in `CLAUDE.local.md`, `.cursor/commands/fix.md` and `.github/prompts/fix.prompt.md`.
+For chat prompts only
+(`.txt`, `.prompt`, a config's system prompt, an extracted Python literal, and a Markdown file that looks like a chat
+prompt) H5 also
 checks negative-instruction density and high instruction count without priority
-ordering; those two judge the shape of a single prompt and do not run on Markdown
-instruction documents, where they fired on most real files and named no sentence.
+ordering. Those two judge the shape of a single prompt. They do not run on
+instruction documents or on a Markdown file that discovery selects, except an `.mdc` file outside
+`.cursor/rules`. On real instruction documents they fired on most files and named no sentence.
 Negative-instruction exemptions have three layers:
 
 1. Structural: HTML comments, fenced/inline code, and generated-file markers.
