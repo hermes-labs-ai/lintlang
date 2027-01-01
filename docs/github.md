@@ -762,8 +762,10 @@ on any MEDIUM or higher finding. For an advisory scan, omit `fail-on`.
 | `required-directives` | O4 · a listed rule is absent from all eligible documents | MEDIUM, blocks |
 
 For example, O1 flags “Always ask before sending email” in one file and
-“Never ask before sending email” in another. It does not infer that differently
-worded actions mean the same thing. A minimum severity of `high` or `critical`
+“Never ask before sending email” in another. It ignores an article
+after an everyday word, bold and code marks within one line, and the capitals and plurals of everyday words. It does not infer that differently
+worded actions mean the same thing, and it does not compare rules whose folders
+or declared paths cannot overlap. A minimum severity of `high` or `critical`
 filters out all four checks. `fail-on: fail` reports them without blocking
 on these findings.
 
@@ -917,8 +919,13 @@ over a successful read, and an inspection takes priority over a directory
 skip. For example, naming a Python test file explicitly still scans it when
 its parent directory is also selected.
 
-A file swept in by scanning a directory (or by `--discover`) that cannot be
-parsed is reported as an `ERROR` result on that file only; the rest of the scan
+A lockfile, a YAML file with several Kubernetes-style manifests and no agent content, or a fixture in a
+test folder is `SKIPPED` when a directory scan cannot parse it. It cannot fail the gate or stop a baseline. LintLang 1.0.0 and earlier report these
+files as `ERROR`. See [the exact rule](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt).
+Name the file in `path` or `paths` to require it.
+
+Any other file swept in by scanning a directory (or by `--discover`)
+that cannot be parsed is reported as an `ERROR` result on that file only; the rest of the scan
 proceeds and its verdicts stand. Without a `--fail-on` threshold that file does
 not change the exit status. With one it does — a gate cannot certify a file it
 could not read — and `--write-baseline` likewise refuses to write a baseline
@@ -927,7 +934,7 @@ that would silently omit an unread file.
 A file that was read and holds nothing LintLang inspects (a `package.json`, a
 JSON Schema, Python with no prompt) is `SKIPPED` with its reason, never `PASS`,
 and does not change the exit status on its own. A scan in which every file was
-`SKIPPED`, and a named file whose tool-like objects could not be inspected, are
+`SKIPPED`, for example a lone `.mcp.json` that lists servers, and a named file whose tool-like objects could not be inspected, are
 input errors like the zero-file case below; `--allow-uninspected` is the opt-out.
 
 A scan that inspects zero files — an existing directory with no eligible files,
@@ -971,7 +978,9 @@ and location limits.
 The Action's optional `sarif-file` input generates a report but does not upload
 it. It writes through a temporary file outside the scanned tree, preserves the
 scanner's exit status, and rejects destinations that resolve to any named input or
-baseline, including symlink aliases. Output-write errors remain fatal.
+baseline, including symlink aliases. The path must name a new file or an earlier
+LintLang report. The Action checks this before the scan and replaces no other file,
+not even an empty one. Output-write errors remain fatal.
 
 The [canonical workflow](../examples/github-code-scanning.yml) separates two jobs:
 

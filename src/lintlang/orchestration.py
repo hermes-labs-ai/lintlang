@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ._imports import imported_files
+from ._instruction_scope import InstructionScope, instruction_scope, scopes_overlap
 from .models import Finding, Severity, SourceRegion
 from .parsers import is_instruction_text_path, parse_text, read_file_text
 
@@ -79,6 +81,7 @@ class _Directive:
     positive: bool
     text: str
     alternative: bool = False
+    words: tuple[_Word, ...] = ()
 
 
 def _strip_html_comments(line: str, in_comment: bool, *, markdown: bool = True) -> tuple[str, bool]:
@@ -676,8 +679,14 @@ def _continues_clause(parts: list[str], current: str, following: str) -> bool:
     return False
 
 
-def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str, str, bool]]:
-    """Join soft wraps before deciding polarity. Preserve raw spacing inside each line."""
+def _directive_text(
+    lines: list[str], markdown: bool, source: list[str] | None = None,
+) -> Iterator[tuple[int, str, str, bool]]:
+    """Join soft wraps before deciding polarity. Preserve raw spacing inside each line.
+
+    ``source`` supplies the evidence when ``lines`` were rewritten for comparison.
+    """
+    source = lines if source is None else source
     start = 0
     parts: list[str] = []
     breaks: list[int] = []
@@ -688,7 +697,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         return len(parts) <= 3 and _INCOMPLETE.fullmatch(" ".join(parts)) is not None
 
     def readings() -> Iterator[tuple[int, str, str, bool]]:
-        evidence = [line.strip() for line in lines[start:start + len(parts)]]
+        evidence = [line.strip() for line in source[start:start + len(parts)]]
         yield start, " ".join(parts), " ".join(evidence), False
         if not breaks:
             return
@@ -708,7 +717,7 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
         raw = lines[i].strip()
         if not markdown:
             if body is not None:
-                yield i, body, raw, False
+                yield i, body, source[i].strip(), False
             continue
 
         following = lines[i + 1] if i + 1 < len(lines) else ""
@@ -749,10 +758,11 @@ def _directive_text(lines: list[str], markdown: bool) -> Iterator[tuple[int, str
 def _extract_directives(
     lines: list[str], first_line: int, source_key: str, source_path: str,
     *, alternatives: list[_Directive] | None = None,
+    source: list[str] | None = None, spans: list[str] | None = None,
 ) -> list[_Directive]:
     directives: list[_Directive] = []
     markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
-    for index, stripped, text, alternate in _directive_text(lines, markdown):
+    for index, stripped, text, alternate in _directive_text(lines, markdown, source):
         match = _NEGATIVE_DIRECTIVE.fullmatch(stripped)
         positive = False
         if match is None:
@@ -761,11 +771,161 @@ def _extract_directives(
         if match is None:
             continue
 
-        action = " ".join(match.group("action").split()).rstrip(".!?")
+        action = _one_space(match.group("action")).rstrip(".!?")
         target = alternatives if alternate else directives
         if action and target is not None and not _INCOMPLETE.fullmatch(stripped):
-            target.append(_Directive(source_key, source_path, first_line + index, action, positive, text, alternate))
+            words = _comparable(_action_tokens(action, spans)) if spans is not None else ()
+            target.append(
+                _Directive(source_key, source_path, first_line + index, action, positive, text, alternate, words)
+            )
     return directives
+
+
+_EMPHASIS = re.compile(
+    r"""(?:(?<=[\s("'\[])|^)(\*{1,3}|_{1,3})(?=[\w"'(\[\ue000])(?P<text>[^*]*?[^\s*/\\])\1(?=[\s)"'\].,;:!?]|$)"""
+)
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+_CODE_TOKEN = re.compile("\ue000(\\d+)\ue001")
+_MODAL_WORD = re.compile(r"(?:always|must|should|shall|do|not|never)", re.IGNORECASE)
+
+
+def _strip_markup(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Remove emphasis and replace code spans, keeping one entry per line.
+
+    The spans are returned separately because their text is compared exactly.
+    A line that opens with a whole directive in code is an example, so its
+    backticks stay and the reader skips the line.
+    """
+    spans: list[str] = []
+    if any("\ue000" in line for line in lines):
+        return lines, spans
+
+    def keep_span(match: re.Match[str]) -> str:
+        spans.append(match.group(2).strip())
+        return f"\ue000{len(spans) - 1}\ue001"
+
+    def plain(match: re.Match[str]) -> str:
+        # `__init__` is a name. An underscored word is emphasis only as a modal.
+        text = match["text"]
+        if match.group(1)[0] == "_" and " " not in text and not _MODAL_WORD.fullmatch(text):
+            return match.group()
+        return text
+
+    cleaned = []
+    for line in lines:
+        item = _MARKER.match(line.lstrip())
+        body = line.lstrip()[item.end() if item else 0 :].lstrip("*_")
+        opening = _CODE_SPAN.match(body)
+        if not _FENCE.match(line) and not (opening and _DIRECTIVE_START.match(opening.group(2).strip())):
+            line = _EMPHASIS.sub(plain, _CODE_SPAN.sub(keep_span, line))
+        cleaned.append(line)
+    return cleaned, spans
+
+
+# Spaces inside quotes are part of a command. A single quote inside a word is an
+# apostrophe, as in "don't", unless the word is an option, as in -am'a b'.
+_GAP = re.compile(r"""("[^"]*"|(?<!\w)'[^']*'|(?<!\S)-[^\s'"]*'[^']*')|\s+""")
+
+
+def _one_space(text: str) -> str:
+    """Write each gap as one space, except inside quotes."""
+    return _GAP.sub(lambda match: match.group() if match.group(1) else " ", text).strip()
+
+
+_Token = tuple[str, bool]
+# The text, its everyday form if it has one, and a loose form for grouping.
+_Word = tuple[str, str | None, str]
+_WORD = re.compile(r"""(?P<open>[("'\u201c\u2018\[]*)(?P<word>[A-Za-z]+(?:-[A-Za-z]+)*)(?P<close>[)"'\u201d\u2019\],;:]*)""")
+_ARTICLES = frozenset({"a", "an", "the"})
+def _words(text: str) -> frozenset[str]:
+    return frozenset(text.split())
+
+
+# A plural or a capital can change a command or a name: "npm tests" is not
+# "npm test", and PATH is not a path. Only an action made of these everyday
+# words is compared without them. Leave out words that also name a command, an
+# environment variable or an acronym, such as make, go, node, path, user and it.
+_NOUNS = _words(
+    "answer approval artifact assertion branch bug change changelog check column command comment commit component "
+    "cookie cache credential customer database date dependency deployment directory document emoji endpoint error "
+    "example exception feature file fixture flag folder function header image issue job lockfile message method "
+    "migration mock module note number package page password permission pipeline plan pr question query release "
+    "report repository request response result reviewer screenshot script secret service setting snapshot step stub "
+    "summary table task team template test ticket token tool type value variable warning workflow worktree"
+)
+_OTHER_WORDS = _words(
+    "add amend apply approve ask change check clean clear close commit copy create delete deploy describe disable edit "
+    "enable explain expose fix follow force format generate guess hide ignore include install introduce keep leave lint "
+    "load log mention merge mock modify move open prefer print publish pull push read rebase refactor reject release "
+    "remove rename reply report request respond retry return revert review run save send set share show skip squash "
+    "start stop store summarize take touch trust update use validate verify wait write "
+    "after all and any at automatically before by directly each every existing failing first for from generated in into "
+    "local main manually new of old on or private public remote sensitive slow their these this those to unused with "
+    "without your"
+)
+# Capitals alone often mark a variable or a file name. In these they are emphasis.
+_EMPHASIZED = _words(
+    "approval branch change comment commit dependency file migration pr question test"
+)
+
+
+def _plural(noun: str) -> str:
+    if noun.endswith("y") and noun[-2] not in "aeiou":
+        return noun[:-1] + "ies"
+    return noun + ("es" if noun.endswith(("s", "x", "z", "ch", "sh")) else "s")
+
+
+_EVERYDAY = {**{word: word for word in _OTHER_WORDS | _NOUNS}, **{_plural(noun): noun for noun in _NOUNS}}
+
+
+def _action_tokens(action: str, spans: list[str]) -> list[_Token]:
+    """Split an action into words and mark those that came from a code span."""
+    tokens: list[_Token] = []
+    for word in action.split(" "):
+        if spans and _CODE_TOKEN.search(word):
+            text = _CODE_TOKEN.sub(lambda match: spans[int(match.group(1))], word)
+            tokens.extend((part, True) for part in _one_space(text).split(" "))
+        else:
+            tokens.append((word, False))
+    return tokens
+
+
+def _everyday_form(word: str, shouted: bool) -> str | None:
+    """Fold the capitals and the plural of an everyday word. None for any other."""
+    match = _WORD.fullmatch(word)
+    if match is None:
+        return None
+    core = match["word"]
+    form = _EVERYDAY.get(core.lower())
+    acronym = form == "pr" and core in ("PR", "PRs")
+    if form is None or not (
+        shouted or acronym or core[1:].islower() or len(core) == 1 or (core.isupper() and form in _EMPHASIZED)
+    ):
+        return None
+    return match["open"] + form + match["close"]
+
+
+def _comparable(tokens: list[_Token]) -> tuple[_Word, ...]:
+    """Drop articles and pair each remaining word with its everyday form.
+
+    An article stays after any other word: "make a test" is not ``make test``.
+    """
+    shouted = not any(char.islower() for text, literal in tokens if not literal for char in text)
+    return tuple(
+        (text, None if literal else _everyday_form(text, shouted), _everyday_form(text, True) or text)
+        for index, (text, literal) in enumerate(tokens)
+        # "Plan A" ends in a name, not an article.
+        if literal or text.lower() not in _ARTICLES or (text == "A" and not shouted)
+        or (index and (tokens[index - 1][1] or _everyday_form(tokens[index - 1][0], True) is None))
+    )
+
+
+def _same_action(first: tuple[_Word, ...], second: tuple[_Word, ...]) -> bool:
+    """Compare exactly, unless both actions use everyday words only."""
+    if [word[0] for word in first] == [word[0] for word in second]:
+        return True
+    forms = [word[1] for word in first]
+    return None not in forms and forms == [word[1] for word in second]
 
 
 def is_instruction_document(result: ScanResult) -> bool:
@@ -792,9 +952,14 @@ def detect_cross_file_conflicts(
     claims: list[_Claim] = []
     alternatives: list[_Directive] = []
     directives: list[_Directive] = []
+    tolerant: list[_Directive] = []
+    tolerant_alternatives: list[_Directive] = []
+    scopes: dict[str, list[InstructionScope]] = {}
+    scope_owners: dict[Path, tuple[str, str]] = {}
     errors: list[tuple[str, str]] = []
     seen_sources: set[Path] = set()
 
+    imported = imported_files(Path(result.file) for result in results.values()) if conflicts else {}
     missing = dict.fromkeys(_wording(text) for text in required or ())
     for key, result in sorted(results.items()):
         if not is_instruction_document(result):
@@ -804,6 +969,10 @@ def detect_cross_file_conflicts(
         try:
             resolved = path.resolve(strict=True)
             if resolved in seen_sources:
+                # One text can be linked into several places. It applies in each.
+                if resolved in scope_owners:
+                    owner, owner_text = scope_owners[resolved]
+                    scopes[owner].append(instruction_scope(path, owner_text))
                 continue
             seen_sources.add(resolved)
             text = read_file_text(path)
@@ -824,6 +993,16 @@ def detect_cross_file_conflicts(
             directives.extend(_extract_directives(
                 lines, offset + 1, key, source_path, alternatives=alternatives,
             ))
+        if conflicts:
+            # An imported file also applies wherever the CLAUDE.md that loads it does.
+            loaded = [InstructionScope(folder.parts) for folder in imported.get(resolved, ())]
+            scopes[key] = [instruction_scope(path, text), *loaded]
+            scope_owners[resolved] = (key, text)
+            cleaned, spans = _strip_markup(lines)
+            tolerant.extend(_extract_directives(
+                cleaned, offset + 1, key, source_path,
+                alternatives=tolerant_alternatives, source=lines, spans=spans,
+            ))
         if priorities or missing:
             markdown = Path(source_path).suffix.lower() in {".md", ".markdown", ".mdc"}
             for index, statement in _statements(lines, markdown):
@@ -838,7 +1017,8 @@ def detect_cross_file_conflicts(
     # An ambiguous tail cannot corroborate another ambiguous tail. Require
     # an independently recognized counterpart and prefer it within a file.
     directives.extend(alternatives)
-    findings = _conflicts(directives, results, document_paths) if conflicts else []
+    tolerant.extend(tolerant_alternatives)
+    findings = _conflicts(directives, tolerant, results, document_paths, scopes) if conflicts else []
     if repetitions:
         findings.extend(_repetitions(directives, results, document_paths))
     if priorities:
@@ -1027,9 +1207,8 @@ class _Conflict(Finding):
         return (self.peer,)
 
 
-def _conflicts(
-    directives: list[_Directive], results: Mapping[str, ScanResult], canonical: Mapping[str, str],
-) -> list[tuple[str, Finding]]:
+def _exact_pairs(directives: list[_Directive]) -> Iterator[tuple[_Directive, _Directive]]:
+    """Pair opposite directives whose actions have the same text."""
     grouped: dict[str, dict[bool, list[_Directive]]] = {}
     seen_directives: set[tuple[str, str, bool]] = set()
     for directive in directives:
@@ -1040,47 +1219,93 @@ def _conflicts(
             continue
         seen_directives.add(identity)
         grouped.setdefault(directive.action, {True: [], False: []})[directive.positive].append(directive)
-
-    findings: list[tuple[str, Finding]] = []
     for action in sorted(grouped):
-        positive = grouped[action][True]
-        negative = grouped[action][False]
-        primary_negative = [d for d in negative if not d.alternative]
-        for affirmative in positive:
-            for prohibition in primary_negative if affirmative.alternative else negative:
-                if affirmative.source_path == prohibition.source_path:
-                    continue
-                # Mixed absolute and relative arguments or symlinks must not
-                # swap the primary artifact and change the GitLab fingerprint.
-                first, second = sorted(
-                    (affirmative, prohibition),
-                    key=lambda item: canonical[item.source_key],
-                )
-                findings.append(
-                    (
-                        first.source_key,
-                        _Conflict(
-                            peer=(Path(results[second.source_key].file).as_posix(), second.line),
-                            pattern_id="O1",
-                            pattern_name="Cross-file Instruction Conflict",
-                            severity=Severity.MEDIUM,
-                            location=(
-                                f"{first.source_path}:{first.line} vs "
-                                f"{second.source_path}:{second.line}"
-                            ),
-                            description=(
-                                "Two instruction files give opposite explicit directives "
-                                f"for the same action: {first.text!r} and {second.text!r}."
-                            ),
-                            suggestion=(
-                                "Review both instructions and reconcile them, or state the "
-                                "conditions that make each one apply."
-                            ),
-                            evidence=f"{first.text} | {second.text}",
-                            source_region=SourceRegion(first.line, first.line),
-                        ),
-                    )
-                )
+        yield from _opposites(grouped[action])
+
+
+def _tolerant_pairs(directives: list[_Directive]) -> Iterator[tuple[_Directive, _Directive]]:
+    """Pair opposite directives whose actions differ only in formatting."""
+    grouped: dict[tuple[str, ...], dict[bool, list[_Directive]]] = {}
+    seen_directives: set[tuple[str, tuple[_Word, ...], bool]] = set()
+    for directive in directives:
+        identity = (directive.source_path, directive.words, directive.positive)
+        form = tuple(word[2] for word in directive.words)
+        if not form or identity in seen_directives:
+            continue
+        if directive.alternative and form not in grouped:
+            continue
+        seen_directives.add(identity)
+        grouped.setdefault(form, {True: [], False: []})[directive.positive].append(directive)
+    for form in sorted(grouped):
+        for affirmative, prohibition in _opposites(grouped[form]):
+            if _same_action(affirmative.words, prohibition.words):
+                yield affirmative, prohibition
+
+
+def _opposites(sides: dict[bool, list[_Directive]]) -> Iterator[tuple[_Directive, _Directive]]:
+    primary_negative = [d for d in sides[False] if not d.alternative]
+    for affirmative in sides[True]:
+        for prohibition in primary_negative if affirmative.alternative else sides[False]:
+            if affirmative.source_path != prohibition.source_path:
+                yield affirmative, prohibition
+
+
+def _conflicts(
+    directives: list[_Directive], tolerant: list[_Directive], results: Mapping[str, ScanResult],
+    canonical: Mapping[str, str], scopes: Mapping[str, list[InstructionScope]],
+) -> list[tuple[str, Finding]]:
+    # Exact matches keep their established locations and fingerprints. The
+    # tolerant pass adds only disagreements that the exact pass did not report.
+    words = {(d.source_key, d.line, d.positive, d.alternative): d.words for d in tolerant if d.words}
+
+    def words_of(directive: _Directive) -> tuple[_Word, ...]:
+        identity = (directive.source_key, directive.line, directive.positive, directive.alternative)
+        return directive.words or words.get(identity, ())
+
+    agents = [scope for entries in scopes.values() for scope in entries if scope.preloads]
+    reported: dict[tuple[str, str], list[tuple[tuple[_Word, ...], tuple[_Word, ...]]]] = {}
+    findings: list[tuple[str, Finding]] = []
+    for exact, pairs in ((True, _exact_pairs(directives)), (False, _tolerant_pairs(tolerant))):
+        for affirmative, prohibition in pairs:
+            if not any(
+                scopes_overlap(a, b, agents)
+                for a in scopes[affirmative.source_key] for b in scopes[prohibition.source_key]
+            ):
+                continue
+            # Mixed absolute and relative arguments or symlinks must not
+            # swap the primary artifact and change the GitLab fingerprint.
+            first, second = sorted((affirmative, prohibition), key=lambda item: canonical[item.source_key])
+            known = reported.setdefault((canonical[first.source_key], canonical[second.source_key]), [])
+            wording = (words_of(first), words_of(second))
+            if not exact and any(
+                _same_action(first_words, wording[0]) and _same_action(second_words, wording[1])
+                for first_words, second_words in known
+            ):
+                continue
+            known.append(wording)
+            findings.append((first.source_key, _conflict_finding(first, second, results)))
 
     findings.sort(key=lambda item: (item[1].location, item[0]))
     return findings
+
+
+def _conflict_finding(
+    first: _Directive, second: _Directive, results: Mapping[str, ScanResult],
+) -> _Conflict:
+    return _Conflict(
+        peer=(Path(results[second.source_key].file).as_posix(), second.line),
+        pattern_id="O1",
+        pattern_name="Cross-file Instruction Conflict",
+        severity=Severity.MEDIUM,
+        location=f"{first.source_path}:{first.line} vs {second.source_path}:{second.line}",
+        description=(
+            "Two instruction files give opposite explicit directives "
+            f"for the same action: {first.text!r} and {second.text!r}."
+        ),
+        suggestion=(
+            "Review both instructions and reconcile them, or state the "
+            "conditions that make each one apply."
+        ),
+        evidence=f"{first.text} | {second.text}",
+        source_region=SourceRegion(first.line, first.line),
+    )

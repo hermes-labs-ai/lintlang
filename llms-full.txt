@@ -71,7 +71,35 @@ lintlang init --github --path AGENTS.md
 ```
 
 `lintlang scan --discover . --orchestration` enables O1. It looks for direct
-opposites across files and can miss paraphrases. See the [integration
+opposites across files and can miss paraphrases. "Always run the tests" conflicts
+with "Never run tests". The comparison ignores an article after an everyday word, and
+bold, italic and code marks that open and close on one line. "Always build the docs" is not
+compared with "Never build docs", because build is not in the list below. It ignores capital letters and simple plurals only when every word of
+both actions is in a built-in list of everyday words, such as run, delete, test,
+file and branch. "Always run npm test" is therefore not compared with "Never run npm
+tests", nor `PATH` with `path`, and an everyday word missing from the list hides a
+plural. Text in code marks must match exactly. Every other word
+counts, so "Never run tests before a commit" is a different rule.
+
+O1 reports two rules only when both can apply to the same project files. `AGENTS.md`,
+`CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.cursorrules` and `.windsurfrules`
+govern the folder that holds them. Any other file, such as `docs/testing.md`, counts for the whole
+project, because an import can load it. A file that a `CLAUDE.md` imports also counts for the folder of that `CLAUDE.md`. Files in host directories such as `.claude/` or
+`.github/` govern the project around them. Claude Code `paths`, Cursor and Windsurf
+`globs`, Copilot `applyTo` and Kiro `fileMatchPattern` limit a rule further. Two
+skills, subagents, commands or Copilot agents are not compared with each other,
+because each is loaded for its own task. This holds for the subagents of Claude Code,
+Copilot, Cursor, Gemini and Kiro, and for the memory files of Claude Code subagents.
+There are two exceptions, because these files load together: a Claude Code subagent and its
+own memory, and a subagent whose `skills` field names the folder of a skill. That skill is
+also compared with the other skills in the field, and with the memory in the folder that the
+subagent's `memory` setting loads: `.claude/agent-memory/` for `project`, `.claude/agent-memory-local/`
+for `local`, and `~/.claude/agent-memory/` for `user`. A `user` memory is not compared
+when the project is outside the home folder.
+In path patterns `[ab]`, `[a-f]` and `[!a]` are read as character classes. A pattern
+with an escape, an unclosed bracket or a named class such as `[[:alpha:]]` is
+unclear, so that folder or file name counts as every name. Rules in sibling folders are therefore
+not a conflict, and a nested rule that overrides its parent is. See the [integration
 contracts](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md)
 for report fields, coverage gaps and process status.
 
@@ -88,10 +116,59 @@ The 1.0 scanner and hook also check Copilot project profiles in
 `.github/agents/`. See [Copilot project agents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#github-copilot-project-agents)
 for profile descriptions, named scans, and staged-file checks.
 Discovery selects `.md` subagent definitions recursively under
-`.claude/agents/` when their opening YAML front matter declares a subagent name
-and nonempty description. For nested definitions, LintLang scans the Markdown
-body as in an explicit scan. Selection-description checks apply to discovered
-direct children and explicit paths that include `.claude/agents/`.
+`.claude/agents/` when their opening YAML front matter declares a `name`. For
+nested definitions, LintLang scans the Markdown body as in an explicit scan.
+Selection-description checks apply to discovered direct children and explicit
+paths that include `.claude/agents/`. A subagent that Claude Code would skip is
+reported at any depth: a missing or empty description is H1.1, and a name that
+starts with `-`, contains `:` or exceeds 256 characters, an unclosed header or
+unreadable YAML is an `ERROR`. When strict YAML fails, one-line values are quoted
+the way Claude Code does, so `description: Use when: reviewing` loads. Plain values
+follow YAML 1.2: `on`, `yes` and `2026-01-01` are text, while `true` and `123` are
+not text and cannot be a name. A file
+without a `name` is documentation and stays out of discovery.
+
+Discovery and the directory scan share one list of the other files that agent
+hosts document. A file on it that cannot be read is an `ERROR`:
+
+- Claude Code: `CLAUDE.local.md`, `.claude/commands/**/*.md`,
+  `.claude/settings.json` and `.claude/settings.local.json`.
+- Codex: `.codex/hooks.json`.
+- Cursor: `.cursorrules`, `.cursor/agents/**/*.md`, `.cursor/commands/**/*.md` and
+  `.cursor/hooks.json`.
+- Copilot: `.github/prompts/**/*.prompt.md`, `.github/hooks/*.json` and
+  `.github/copilot/settings.json` with its `.local` variant.
+- Gemini CLI: `.gemini/agents/**/*.md` and `.gemini/settings.json`.
+- Windsurf and Devin: `rules/**/*.md`, `workflows/**/*.md` and `global_rules.md` in
+  `.windsurf/` and `.devin/`, `.windsurf/hooks.json`, `.devin/hooks.v1.json` and
+  `.devin/mcp_config.json` with its `.local` variant.
+- Kiro: `.kiro/prompts/**/*.md`, `.kiro/agents/**/*.md`, `.kiro/agents/**/*.json` and `.kiro/hooks/*.json`.
+
+Some files load only under a setting or without another file. Discovery,
+`--git-index` and the hook leave them out. A directory scan reads them:
+`.claude/output-styles/**/*.md`, `.claude/agent-memory/*/MEMORY.md`,
+`.claude/agent-memory-local/*/MEMORY.md`, `.gemini/system.md`, and
+`.windsurf/global_rules.md`, which discovery and `--git-index` select only when
+there is no `.devin/global_rules.md` beside it.
+
+`--git-index` selects the same files from the Git index. The pre-commit hook leaves
+out the JSON and TOML files on this list and `.claude/agents/**/*.md`: pre-commit
+names each file, and naming a settings file that holds no instructions is an error.
+Use `--discover` or `--git-index` for those files. LintLang does not read TOML. Both scans report
+`.codex/config.toml`, `.codex/agents/**/*.toml` and `.gemini/commands/**/*.toml`
+as SKIPPED. A scan whose only input is such a file, by name or on standard input with
+`--stdin-filename .codex/config.toml`, inspects nothing and exits 1. On 1.0.1 it passed. Pass
+`--allow-uninspected` to accept it.
+
+Not covered, and not reported as unread:
+
+- Files that a setting points to, for example extra instruction paths or hook scripts.
+- Plugin folders outside the layouts above, and plugins installed elsewhere.
+- Claude Code workflow scripts (`.claude/workflows/*.js`).
+- The [files listed as not read yet](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#agent-files-lintlang-does-not-read-yet).
+
+Name a Markdown, YAML, JSON, text or Python file explicitly to inspect it.
+
 Ordinary Markdown under `.github/instructions/` needs the
 `.instructions.md` suffix. You can also name files explicitly. Discovery
 adds to that selection and keeps distinct interpretations of aliases.
@@ -193,7 +270,7 @@ and CLAUDE.md, use `--discover .` with your own rules. For example, add
 second rule. Use only text suitable for command history and scan reports.
 
 O4 searches inspected instruction or prompt text in `.md`, `.markdown`,
-`.mdc`, `.prompt`, `.txt` and `.windsurfrules` files. It excludes skipped
+`.mdc`, `.prompt`, `.txt`, `.cursorrules` and `.windsurfrules` files. It excludes skipped
 files, YAML and JSON configs, and Python source. Name a loose text file
 explicitly if a directory scan skips it.
 
@@ -351,10 +428,34 @@ set, so it is advisory by default too; set `fail-on: fail` or `fail-on: review`
 to enforce.
 
 Input errors on requested inputs remain exit 1 regardless of severity filtering,
-a baseline, or the presence of another valid input. A file swept in by a
-directory scan or `--discover` that cannot be parsed is reported as an `ERROR`
-result on that file and does not by itself change the exit status: the rest of
-the scan stands and produces its verdicts. It still exits 1 when a `--fail-on`
+a baseline, or the presence of another valid input. A file met by a directory
+scan that cannot be parsed is `SKIPPED` only in these cases:
+
+- its name is `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`,
+  `packages.lock.json` or `conda-lock.yml`;
+- it is a `.yaml` or `.yml` file with more than one document, and each document is valid
+  YAML with both `apiVersion` and `kind`;
+- below the scanned folder, its path has a folder named `tests`, `test`, `__tests__` or
+  `spec`, and in that one a folder named `fixtures` or `testdata`.
+
+A file that a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` imports with `@path` is never
+skipped this way. These are the ones in a scanned folder or above it in the checkout. Nor is a YAML or
+JSON file in these cases whose text has an `apiVersion` of `kagent.dev` or a subdomain and a `kind` that ends in `Agent` or
+`AgentTemplate`, or a YAML file with a document before the error that holds a prompt, tools or messages with a `role` that LintLang reads.
+LintLang does not look for these in a `pnpm-lock.yaml` or `conda-lock.yml` that meets two conditions. Its first key is
+`lockfileVersion`, `version` or `metadata`, without quotes and in column one. Only blank lines, comment lines and lines with
+just `---` may come before it; `--- # note` does not count as one. And
+the text `apiVersion` is nowhere in the file, not even in a comment. The skip fails no gate and blocks no
+baseline. Its reason names the case and
+the parse error. Terminal output lists these apart from other skips, SARIF has an
+`LL_SKIPPED_UNPARSEABLE` notification for each, and the other formats list them on
+stderr. Name the file to require it. Files that agent hosts load, and files that parse but
+have a value LintLang rejects, are never skipped this way.
+
+Any other file met by a directory scan or `--discover` that cannot be
+parsed is reported as an `ERROR` result on that file and does not by itself
+change the exit status: the rest of the scan stands and produces its verdicts.
+It still exits 1 when a `--fail-on`
 threshold is set (a gate cannot certify a file it could not read), when
 `--write-baseline` is requested (a baseline never silently omits an unread
 file), or when no file in the scan could be inspected at all. Baseline
@@ -393,6 +494,25 @@ LintLang a `package.json` beside an `AGENTS.md`. Two cases are input errors
 - a named file that holds tool-like objects (a `name` with a `description`) none
   of which could be inspected as tools. The error names them by path.
 
+A file named `.mcp.json` or `mcp.json` with a root `mcpServers` object, or `servers`
+in `mcp.json`, is an MCP server configuration. In `.mcp.json` LintLang names the first
+server that does not pass the checks that Claude Code
+2.1.358 makes: `type` is absent, `stdio`, `http`, `streamable-http`, `sse` or `ws`;
+a stdio server has a nonempty `command` and a remote one a nonempty `url`; `args`
+is a list of strings; `env` and `headers` map names to strings; and `timeout` is a
+number. A `url` without a `type` does not pass there. It also names comments,
+trailing commas, `NaN` and `Infinity`, because Claude Code reads only strict JSON.
+Such a problem is part of the skip reason or, when the file holds other content, of
+`not_inspected`. It never fails a scan. LintLang does not check reserved names,
+variables or whether a server starts. In `mcp.json` each server needs a nonempty
+`command`, `url`, `httpUrl` or `serverUrl`. An empty server list is valid: the host
+loads the file and starts no server, and the skip reason says so. The file lists servers rather
+than tool text, so scanning it alone, as pre-commit does for a commit that
+changes only `.mcp.json`, inspects nothing and exits 1 without `--allow-uninspected`. A
+Codex plugin's `.mcp.json`, next to `.codex-plugin/plugin.json` and without
+`.claude-plugin/plugin.json`, follows the looser rule for `mcp.json`.
+Tool definitions inside the file are inspected as before.
+
 `--allow-uninspected` reports both as SKIPPED instead. It does not cover an
 empty discovery result. A directory scan can skip a Python test file before
 reading it. Name the file directly to inspect it.
@@ -400,8 +520,8 @@ reading it. Name the file directly to inspect it.
 The default terminal report starts with verdict and
 severity counts. It lists up to two examples each of input errors, skipped
 files and coverage notes, then counts any others. It shows up to 12 findings
-in severity order, with up to five per code and severity. LOW findings are
-counted. Explicit cross-file checks can also show INFO findings.
+in severity order, with up to five per code and severity. One line says how many
+LOW and INFO findings it leaves out. Explicit cross-file checks can also show INFO findings.
 Use `--show-all` for the per-file report with
 every finding, evidence and HERM confidence details. JSON and SARIF also
 carry every finding.
@@ -449,7 +569,8 @@ Tools are recognized by shape, not by file name or an allowlist of keys:
 
 A document that is itself one STRONG tool object (a per-tool snapshot file) is
 read as one tool. JSON with `//` or `/* */` comments and trailing commas is
-accepted, and YAML application tags (`!Ref`, `!!python/name:`) are read as plain
+accepted. In `.mcp.json` the report adds that Claude Code reads only strict JSON.
+YAML application tags (`!Ref`, `!!python/name:`) are read as plain
 data; nothing is constructed or executed.
 
 Prompts under nested keys are read too: a string of at least 40 characters under
@@ -505,7 +626,14 @@ then text. Directory discovery uses the listed, case-sensitive extensions only.
 Directories are traversed in sorted order; dependency/cache/build trees,
 issue/pull-request template directories and conventional non-prompt names such
 as README, CHANGELOG, LICENSE (and other licence, NOTICE and third-party notice
-files), CONTRIBUTING, and SECURITY are skipped. Python test code (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) is returned as SKIPPED
+files), CONTRIBUTING, and SECURITY are skipped. None of these names hides a file
+that an agent loads: `.claude/agents/security-review.md` and
+`.claude/skills/build/SKILL.md` are inspected. Inside agent folders only installed
+dependencies and caches are pruned. The terminal report gives the number of files
+left out for their names, and `--show-all` lists them. Other formats do not
+mention them. `--show-all` also names each folder pruned as build output,
+a dependency or a cache, in directory scans and discovery. The files inside are not
+counted. Python test code (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) is returned as SKIPPED
 during a walk: it holds fixtures, not what an agent is given, and its explicit result keeps that exclusion visible. A `.txt` file met during a walk
 is scanned only if it contains prompt language; name it explicitly to scan it
 regardless. Front matter is read as skill metadata only when it has a
@@ -530,7 +658,8 @@ string literals of at least 50 characters with a supported prompt signal.
 F-string literal portions are retained with `{...}` placeholders for expressions;
 runtime interpolation and data flow are not evaluated. Prompt candidates are
 deduplicated by their full extracted text. Shared prefixes do not hide
-distinct endings. Python syntax errors produce ERROR.
+distinct endings. A Python syntax error produces ERROR, except that a directory
+scan reports SKIPPED for a fixture in a test folder.
 
 Only H2, H4, H5, and H6 run on extracted prompts. Literal Python tool
 definitions provide a separate declared surface on which H1 and H3 run; H7
@@ -625,7 +754,12 @@ HIGH) and H1.2 (under 20 characters, MEDIUM) apply to it, located at
 `frontmatter.description` with its line. H1.8 looks for trigger vocabulary ("use
 when", "if the user", "before", a description written as the situation); it is a
 finite vocabulary, which is why a long description is only LOW. H1.9's directory
-comparison runs only for a file named `SKILL.md`.
+comparison runs only for a file named `SKILL.md`. H1.7 is the
+[Agent Skills limit](https://agentskills.io/specification). It applies to
+`SKILL.md` and to `.claude/commands`, which Claude Code treats as skills, and not
+to `.claude/agents` definitions. Claude Code documents no limit for one subagent
+description and warns when all of them together exceed 15,000 tokens. LintLang
+does not check that total.
 
 H1.3's vague verbs are handle, process, manage, do, perform, deal, work, and it
 reports only a description under 60 characters: a vague opener followed by the
@@ -690,7 +824,8 @@ It is not full JSON Schema validation or an oracle for a tool's implementation.
 
 H4 flags selected instructions that require unlimited retention or use of the
 entire conversation, history or context without a scope limit. For chat prompts
-it also checks for long prompts without recognized boundary markers. The check
+it also checks for long prompts without recognized boundary markers, but not in
+the description of a skill, rule or agent. The check
 examines the wording of the prompt. The host's context window is outside its scope.
 
 For phrases such as "loop through" (H2 in a system prompt) and "always keep"
@@ -701,34 +836,84 @@ heuristic recognizes selected lowercase continuations and can miss unfamiliar
 wording or longer wraps. See [one wrap](samples/wrapped-instructions.yaml)
 and [two wraps](samples/two-wraps.yaml).
 
-H4.5 (MEDIUM; only `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, Copilot
-instruction files and files with skill front matter, read from disk) reports a
-referenced project file that does not exist. It needs all of: a literal relative
-path with a directory part and a known file extension, in backticks or a Markdown
-link, outside fenced code; a first segment that exists beside the document or at
-the repository root; a path that resolves from no directory between the document
-and the repository root, both included (nothing above the root is read); and a
-line that does not talk about creating, renaming, removing or exemplifying it. The
-check requires files on disk and skips standard input. It excludes directories,
-globs, placeholders, paths into other projects and paths that resolve outside
-the repository through `..` segments or a symlink.
+H4.5 (MEDIUM, or LOW as listed below; only `AGENTS.md`, `CLAUDE.md`,
+`CLAUDE.local.md`, `GEMINI.md`, `SKILL.md`, Copilot instruction files and files with
+skill front matter, read from disk) reports a referenced project file that does not
+exist. It needs a literal relative path with a directory part and a known file
+extension, outside code blocks and HTML comments, whose first segment exists beside the
+document or at the repository root. It reads paths in backticks, Markdown link targets
+(never the link text), and plain paths that start a list item when their folder exists.
+
+A path may start at the document's folder or at any folder above it, up to the repository
+root. Nothing above the root is read. A link that begins with `../` starts at the document's
+folder only. `@path` imports in `CLAUDE.md` and `CLAUDE.local.md` start at the folder of the
+file that contains them, four hops deep, outside code spans, fenced code and comments.
+Imports from the home folder, absolute paths and names without a file extension are not
+checked.
+
+A line that speaks of creating, moving, removing or exemplifying something, or that
+contains "not" or "if the", is skipped whole. A path is also skipped when the sentence
+names a folder or a sibling skill that has it. These rules are those of 1.0.0.
+
+A missing path is not reported when one of these facts explains it:
+
+- the words beside it ask whether it exists, as in "if exists" or "when present";
+- the words beside it name another repository, with a GitHub or GitLab link or as
+  "the `owner/name` repository";
+- a `.gitignore` file in the repository ignores it in the folders it can mean, or it is inside a submodule;
+- it holds a date placeholder such as `YYYY-MM-DD`. Letters may follow a date with a full year, as in
+  `YYYY-MM-DDUTC`. A form without a year, such as `MM-DD`, must stand alone: `MM-DDUTC` is reported.
+
+It is LOW, with the reason, when the words beside it name the repository in backticks
+without its owner; when it is in an installed package; when a shell command in the document
+writes it with `>`; when a template such as `x.yaml.example` or `x.md.j2` is checked in; and
+when an `@name/file.js` may be a package. LOW findings do not fail `--fail-on review`; the
+terminal shows them with `--show-all`.
+
+The suggestion lists the folders checked and names files with the same name elsewhere in
+the repository. Limits: directories, globs, standard input and web links are not checked,
+and the wording rules know English only.
 
 ### H5: Implicit Instruction Failure
 
 Checks selected vague qualifiers ("be concise", "be helpful", "use common sense"),
 ambiguous conditionals ("as needed", "when appropriate"), figurative verbs
-("lean into", "err on the side of", "keep it simple"). A trailing "be consistent"
+("lean into", "err on the side of", "keep it simple"). Ambiguous conditionals are
+reported in prompts and in tool, skill and agent descriptions. They are not
+reported in the body of a Markdown instruction document (`AGENTS.md`, `CLAUDE.md`,
+rules and skill bodies), where "create the crate if needed" is ordinary prose, or in
+parameter descriptions. There the phrase is reported only when the same clause has one of the words
+approval, approve, permission, consent, confirmation, confirm, authorization, authorize, sign-off, delete, erase,
+wipe, purge, destroy, pay, charge, refund, purchase, buy, send, email, publish or post, or when it
+drops or truncates a database, schema, table or collection, grants or revokes access, privileges,
+permissions, rights, roles, credentials, tokens or keys, or makes, issues, submits or releases a payment. LintLang
+does not judge how the clause uses the word, so “The dialog can send a message if needed” is
+reported too. "Remove" does not count, because it nearly always means an edit. A decision in
+other words, such as "force push if needed", is missed. A trailing "be consistent"
 reminder sentence is omitted when the immediately preceding live sentence in the
 same paragraph or list item states an explicit rule with a quoted or inline-code
 example bound to the reminder's scope. Each exempt reminder needs its own rule.
 Standalone, unscoped, or unrelated-topic "be consistent" instructions still
 report LOW. The instruction-count finding is LOW for a literal extracted from Python. In a
-Markdown document, H2 does not report "loop / repeat / continue until <condition>"
-(a stated termination condition) or text inside a quoted example. For chat prompts only
-(`.txt`, `.prompt`, a config's system prompt, an extracted Python literal) it also
+file that LintLang reads as an instruction document, H2 does not report "loop / repeat / continue until <condition>"
+(a stated termination condition), "repeat as many times ...", or a phrase after an unpaired double quote on its line, as inside
+a quoted example. In `.cursorrules` such a quote does not hide "loop over ... forever". These files are `AGENTS.md`, `AGENTS.override.md`,
+`CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.cursorrules`, `.windsurfrules`, Claude Code rules, Copilot instructions, and
+other Markdown files that do not look like a chat prompt. Such another file looks like one when it opens with "You are",
+"Act as" or "Your role is", also below one heading, or has a heading that begins with "Prompt" or "System prompt",
+and its front matter holds no metadata that LintLang checks. There H2 still reports "Loop until all tests pass." as
+CRITICAL, for example in `CLAUDE.local.md`, `.cursor/commands/fix.md` and `.github/prompts/fix.prompt.md`.
+In `.cursorrules` and in chat prompts, H2 reports "loop over" or "loop through" something "indefinitely", "forever",
+"endlessly", "perpetually", "continuously", "non-stop", "without end" or "without limit", as in "Loop over the queue
+indefinitely." It can also report a sentence that only describes or warns about such a loop. Other instruction documents
+do not get this finding.
+For chat prompts only
+(`.txt`, `.prompt`, a config's system prompt, an extracted Python literal, and a Markdown file that looks like a chat
+prompt) H5 also
 checks negative-instruction density and high instruction count without priority
-ordering; those two judge the shape of a single prompt and do not run on Markdown
-instruction documents, where they fired on most real files and named no sentence.
+ordering. Those two judge the shape of a single prompt. They do not run on
+instruction documents or on a Markdown file that discovery selects, except an `.mdc` file outside
+`.cursor/rules`. On real instruction documents they fired on most files and named no sentence.
 Negative-instruction exemptions have three layers:
 
 1. Structural: HTML comments, fenced/inline code, and generated-file markers.
@@ -776,7 +961,9 @@ for path, scanned in results.items():
 
 `scan_file(path, patterns=None)` returns a `ScanResult` with `file`, `score`,
 `herm`, `structural_findings`, `input_error`, `inspected`, `notes`, and
-`skipped`. Load/parse failures use the `input_error` channel; inputs with no
+`skipped`. Load/parse failures use the `input_error` channel. `scan_directory`
+returns `skipped` for a file that cannot be parsed in the cases listed above. With the default `extensions` it also reads agent files with other
+names, such as `.cursorrules`. Your own `extensions` decide alone. Inputs with no
 recognized agent-facing content return `SKIPPED`, never `PASS`.
 `scan_directory(directory, patterns=None,
 extensions=(".yaml", ".yml", ".json", ".txt", ".md", ".mdc", ".prompt", ".py"),
@@ -860,7 +1047,7 @@ mapping.
 
 Use a report path different from every input and baseline. Shell redirection can
 truncate an input before the CLI starts; the CLI cannot undo that. The Action's
-`sarif-file` route guards input/baseline aliases and writes via a temporary file.
+`sarif-file` route writes via a temporary file and replaces only an earlier LintLang report.
 Report generation does not perform an upload. See
 [GitHub Code Scanning](docs/github.md#code-scanning) for the sole maintained full
 workflow, artifact handoff, least-privilege permissions, and fork restrictions.

@@ -203,6 +203,13 @@ including matches in nested projects.
 - Markdown files under `.kiro/steering/` and `.claude/rules/`, plus
   Markdown files under `.github/agents/` outside hidden paths
 
+After 1.0.0, the hook in this checkout also selects `CLAUDE.local.md`,
+`.cursorrules`, commands, prompts, workflows, and
+the rule or subagent files of Cursor, Gemini, Windsurf and Kiro. It leaves out
+settings, hook files, other JSON and TOML agent files, and Claude Code subagents.
+Use `--discover` or `--git-index` for those. It also leaves out files that load only
+under a setting or without another file, such as output styles and agent memories.
+
 If no path matches, pre-commit skips the hook. For projects pinned to
 0.10.0, use the [explicit-path check for Codex overrides](codex-instruction-overrides.md).
 The [Claude Code](#claude-code-project-rules) and [Copilot](#github-copilot-project-agents)
@@ -228,7 +235,9 @@ hooks:
 Findings are advisory by default: **a FAIL verdict does not block the
 commit.** Without `--fail-on`, the scan prints the verdict and its findings
 and exits 0 whatever it found, so pre-commit records the hook as passed and
-the commit proceeds. Only an input error — a missing, unreadable, or
+the commit proceeds. A commit that changes only a `.mcp.json` fails, because the
+file lists servers and holds no text to inspect. Add `args: [--allow-uninspected]` to
+let it through. Otherwise only an input error — a missing, unreadable, or
 unparseable file — is nonzero without that flag. A hook that prints `FAIL`
 and lets the commit through is configured, not broken.
 
@@ -458,9 +467,12 @@ none of these plugins.
 With CLI 0.10.0, `lintlang scan --discover` also selects
 [project Claude Code subagents](https://code.claude.com/docs/en/sub-agents)
 in `.claude/agents/`, including nested `.md` definitions. Discovery requires
-YAML front matter at the start of the file with a subagent name and a nonempty
-description. Helper prose and incomplete templates stay out of this selection.
-Discovery reports an input error when it cannot read a candidate file.
+YAML front matter at the start of the file with a subagent name. Helper prose
+without a name stays out of this selection.
+A subagent that Claude Code would skip is reported: a missing description is
+H1.1, and front matter that cannot be read is an input error with its line.
+CLI 1.0.0 and earlier omit both kinds of file from discovery without a message. Exclude a
+template that declares a name but no description with `--exclude`.
 For nested definitions, LintLang checks the body with the existing Markdown
 parser. Selection-description checks apply to discovered direct children of
 `.claude/agents/`, and to explicit paths that include that directory.

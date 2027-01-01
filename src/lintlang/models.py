@@ -67,6 +67,10 @@ class Finding:
     """Character offset of the evidence inside ``AgentConfig.system_prompt``.
     The scanner turns it into a file line for text inputs."""
 
+    # Not a field. An earlier wording of the same finding, which a baseline
+    # recorded with it still matches.
+    recorded_description = ""
+
     @property
     def related_locations(self) -> tuple[tuple[str, int], ...]:
         """Other input paths and one-based lines for a grouped finding."""
@@ -145,11 +149,20 @@ class AgentConfig:
         # rule, so the scanner screens it like a skill description.
         self.rule_description: SkillMeta | None = None
         self.project_cursor_rule = False
+        # An agent loads this file as instructions, whatever its text looks like.
+        self.loaded_as_instructions = False
         self.copilot_agent = False
+        self.claude_agent = False
         self.manual_skill_invocation = False
         # This rule's body always loads. Its description is outside selection.
         self.rule_always_applies = False
         self.prompt_segments: list[tuple[int, int, str]] = []
+        # A well-formed list of MCP servers. Their tools live elsewhere.
+        self.mcp_server_config = False
+        self.mcp_servers_empty = False
+        self.mcp_servers_declared = False
+        # Why Claude Code would not start a server listed in .mcp.json.
+        self.mcp_server_problem = ""
         self.message_paths: list[str] = []
         self.message_collection_path: str = ""
         self.schema_paths: list[str] = []

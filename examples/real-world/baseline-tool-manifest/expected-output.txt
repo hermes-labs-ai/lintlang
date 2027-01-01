@@ -13,6 +13,7 @@ $ lintlang scan input.json --fail-on review
   ~ [MEDIUM] H3: input.json:60  tool:semantic_search_session.parameters.query  Parameter 'query' in tool 'semantic_search_session' has no description.
     → Add a description explaining what this parameter means semantically, not just its type.
   + 13 more H3 [MEDIUM]
+  1 LOW finding not shown. Use --show-all to see it.
   Use --show-all for all findings, evidence and confidence details.
 
 Verdict: issues found — --fail-on review blocks MEDIUM or higher
@@ -33,6 +34,7 @@ $ lintlang scan input.json --write-baseline .lintlang-baseline.json
   ~ [MEDIUM] H3: input.json:60  tool:semantic_search_session.parameters.query  Parameter 'query' in tool 'semantic_search_session' has no description.
     → Add a description explaining what this parameter means semantically, not just its type.
   + 13 more H3 [MEDIUM]
+  1 LOW finding not shown. Use --show-all to see it.
   Use --show-all for all findings, evidence and confidence details.
 Baseline written to .lintlang-baseline.json: 19 finding(s). Review before committing.
 [exit 0]

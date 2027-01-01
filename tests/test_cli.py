@@ -778,13 +778,13 @@ class TestRepositoryDiscovery:
     ):
         from lintlang import instructions
 
-        selected = [".claude/agents/reviewer.md", "packages/app/.claude/agents/team/auditor.md"]
+        subagents = [".claude/agents/reviewer.md", "packages/app/.claude/agents/team/auditor.md"]
+        selected = [subagents[0], ".claude/commands/setup.md", subagents[1]]
         ignored = [
             ".claude/agents/ignored.md",
             ".claude/agents/excluded.md",
             ".claude/agents/node_modules/vendored.md",
             ".claude/agents/uppercase.MD",
-            ".claude/commands/setup.md",
         ]
         for filename in selected + ignored:
             path = tmp_path / filename
@@ -798,7 +798,7 @@ class TestRepositoryDiscovery:
         team = tmp_path / ".claude" / "agents"
         (team / "symlink.md").symlink_to(tmp_path / selected[0])
         (team / "excluded-link.md").symlink_to(tmp_path / selected[0])
-        (team / "linked-team").symlink_to((tmp_path / selected[1]).parent, target_is_directory=True)
+        (team / "linked-team").symlink_to((tmp_path / subagents[1]).parent, target_is_directory=True)
         (tmp_path / ".lintlangignore").write_text(".claude/agents/ignored.md\n", encoding="utf-8")
         monkeypatch.chdir(tmp_path)
 
@@ -816,7 +816,7 @@ class TestRepositoryDiscovery:
         captured = capsys.readouterr()
         discovered = json.loads(captured.out)
         assert [row["file"] for row in discovered] == [str(Path(name)) for name in selected]
-        assert read_paths == selected
+        assert read_paths == subagents
         assert "symlink.md: it is a symlink" in captured.err
         assert "excluded-link.md" not in captured.err
         assert "linked-team" not in captured.err

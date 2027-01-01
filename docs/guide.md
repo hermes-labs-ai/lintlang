@@ -17,7 +17,8 @@ uvx --isolated lintlang scan --orchestration AGENTS.md CLAUDE.md
 ```
 
 `O1` (MEDIUM) flags direct opposites with the same action and names both lines.
-Check whether they apply in the same context. A clean result can miss conflicts
+“Always run the tests” and “Never run `tests`” also match. An article after an everyday word does not matter, nor do bold and code marks within one line, or capitals and plurals of everyday words. Commands and names must match exactly.
+Rules in the `AGENTS.md` or `CLAUDE.md` files of sibling folders, or limited to different paths, are not compared. A clean result can miss conflicts
 phrased differently. To compare discovered files,
 use `uvx --isolated lintlang scan --discover . --orchestration`.
 
@@ -102,7 +103,7 @@ maintaining the rule there. LintLang leaves the files unchanged.
 
 When a directive appears in at least three files, `O2` lists its first
 occurrence in each file under the first path in sorted order. Paths that
-resolve to the same file count once. List markers and outer whitespace can
+resolve to the same file count once. Unlike `O1`, `O2` compares exact text. List markers and outer whitespace can
 differ. Wording, case, punctuation and internal whitespace must match.
 The same exclusions as `O1` apply, including fenced code and block quotes.
 Add `--orchestration` to check for conflicts in the same run.
@@ -220,14 +221,19 @@ LintLang catches problems like:
 - **Ambiguous tools** — sibling tools that overlap without a clear reason for the model to choose one over another.
 - **Missing bounds** — retries, loops, or tool use without explicit stopping or progress conditions.
 - **Schema mismatches** — missing required fields, unclear parameters, and schemas that do not communicate enough intent.
-- **Mixed output formats and missing priorities** — a prompt that names more than one output format (H6 flags any two recognized formats, even when each is scoped to a case), and long instruction lists with no stated priority order (H5). Cross-file semantic analysis is not enabled by default; opt-in `--orchestration` reports only exact opposite directives for the same action, and does not infer semantic equivalence.
+- **Mixed output formats and missing priorities** — a prompt that names more than one output format (H6 flags any two recognized formats, even when each is scoped to a case), and long instruction lists with no stated priority order (H5). Cross-file semantic analysis is not enabled by default; opt-in `--orchestration` reports only direct opposite directives for the same action, and does not infer semantic equivalence.
 - **SKILL.md defects** — missing or invalid metadata, unclear usage criteria, and skill names that do not match their directory.
 - **Context and message errors** — stale project references, unbounded persistence, malformed roles, and broken tool-message sequences.
 - **Embedded agent logic** — supported Python prompts, literal tool definitions, and selected pipeline thresholds.
 
 Each result says what LintLang inspected. For a `SKIPPED` file, read the reason in the report.
-For example, a directory scan skips Python test files. Name one directly to inspect it.
-If all matched files are skipped, the scan returns `ERROR` by default.
+For example, a directory scan skips Python test files. It skips a file that it cannot parse only
+when that file is a lockfile, YAML with several Kubernetes-style manifests and no agent content, or a fixture in a test folder. It also leaves out project documentation such as a README and
+prints how many files that was. Name one directly to inspect it or to require that it parses.
+Use `--show-all` to list those files and every build, dependency or cache folder it did not open.
+LintLang does not read agent files written in TOML, plugins in other folders, or files that a
+setting points to.
+If all matched files are skipped, the scan returns `ERROR` by default, also for a lone `.mcp.json` that only lists servers.
 Use `--allow-uninspected` only when you can accept `SKIPPED` for every match.
 
 Tool comparisons stay within one parsed input. A directory scan compares tools in each file separately.
@@ -381,11 +387,143 @@ See the [GitLab CI guide](https://github.com/hermes-labs-ai/lintlang/blob/main/d
 
 `lintlang scan --discover` also selects
 [Claude Code project subagents](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/integrations.md#native-host-integrations)
-that have a name and description in YAML front matter, including nested
+that have a name in YAML front matter, including nested
 files in `.claude/agents/`. It also selects legacy `.windsurfrules` files at any
-depth. Discovery uses exact, case-sensitive names. Explicit file and directory
+depth, local instructions, commands, prompts, settings and hooks.
+Discovery uses exact, case-sensitive names. Explicit file and directory
 scans match supported extensions case-insensitively, so malformed `.JSON` and
 `.YAML` files report parsing errors.
+
+### Agent files LintLang does not read yet
+
+Discovery, `--git-index` and the pre-commit hook do not select these files and do not
+list them as skipped:
+
+- Codex command rules
+- Cursor permission and sandbox settings
+- Kiro workflows
+- Pi system prompts
+- OpenCode agents
+- Qwen Code's `QWEN.md`
+- plugins in other folders, and files that a setting points to
+
+A directory scan (`lintlang scan .`) still reads those with a Markdown, YAML, JSON or
+text extension. You can also name a file:
+`lintlang scan path/to/file.md`. Agent files written in TOML are reported as skipped.
+
+### Upgrade a check that already blocks
+
+These builds can fail after an upgrade although no instruction file changed.
+They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
+
+- **Discovery, `--git-index` or pre-commit reads more files.** All three now select
+  more [files that agent hosts load](https://github.com/hermes-labs-ai/lintlang/blob/main/llms-full.txt), such as `CLAUDE.local.md`,
+  Claude Code commands, Copilot prompts and Windsurf rules. A finding in one of
+  them counts toward the threshold. The pre-commit hook leaves out settings, hook
+  files, other JSON and TOML agent files, and Claude Code subagents in
+  `.claude/agents/`. Use `--discover` or `--git-index` for those.
+- **A directory scan reads more files.** It no longer leaves out agent files in
+  folders named `build` or `dist`, or agent files with names such as
+  `security-review.md`. It also reads `.cursorrules` and `.windsurfrules`.
+- **Discovery or `--git-index` meets broken settings.** A `.claude/settings.json` or another listed
+  settings or hook file that is not valid JSON is an input error. A directory
+  scan already reported it.
+- **Discovery meets a subagent that Claude Code would not load.** Front matter that
+  cannot be read, or an invalid name, is an input error. A missing description is
+  H1.1 (HIGH).
+- **`--orchestration` finds more opposites.** Under `--fail-on review` only, a pair such as
+  “Always run the tests” and “Never run tests” now blocks as O1 (MEDIUM).
+- **The path check reads more.** Under `--fail-on review` only, H4.5 (MEDIUM) can newly
+  report `@path` imports in `CLAUDE.md` and `CLAUDE.local.md`, plain paths at the start of
+  a list item, and broken `../` links.
+- **`sarif-file` in the GitHub Action names an existing file.** The Action now stops unless
+  that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
+- **The only input is a TOML agent file.** LintLang does not read those, such as `.codex/config.toml`.
+  A scan that names only such files, or reads one from standard input, passed on 1.0.1 and now exits 1,
+  also without `--fail-on`. Beside another file that LintLang reads, it still exits 0. To keep the old
+  result, pass `--allow-uninspected`.
+- **A baseline reopens H4.5.** Under `--fail-on review` only, a recorded finding can come back in an unchanged file,
+  because the quoted line and the severity are part of its identity. Review it, then
+  write the baseline again.
+
+An input error also stops `--write-baseline`.
+
+A check that failed on 1.0.0 or 1.0.1 can also pass now. If you count on one of these
+failures, review the report:
+
+- **A directory scan cannot parse a file of one of three kinds.** This applies to a
+  lockfile, to YAML in which each of several documents has `apiVersion` and `kind`, and to a
+  file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
+  it to keep requiring it. Any other broken file still fails, and so does a file with a kagent agent, YAML with a
+  prompt, tools or messages with a role in a document before the error, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
+  LintLang does not look for a prompt, tools or messages with a role in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
+  `lockfileVersion`, `version` or `metadata` in column one, if the text `apiVersion` is nowhere in the file. Only blank lines,
+  comment lines and lines with just `---` may come before that key.
+- **A scan found no file to read before.** `--discover` and `--git-index` select more files, and a
+  directory scan reads `.cursorrules` and `.windsurfrules`. A folder with only such files used to exit 1.
+- **A Claude Code subagent has a description over 1,024 characters.** That limit is
+  for skills. It no longer applies to files in `.claude/agents/`.
+- **An agent file opens like a chat prompt, for example with “You are”.** Under `--fail-on review` only. Two
+  H5 findings (MEDIUM) are gone for the files that discovery selects, except an `.mdc` file outside `.cursor/rules`. Examples are
+  `.cursor/commands/fix.md` and `CLAUDE.local.md`. The findings are too many negative instructions, as in six lines that
+  each say “Do not use …”, and many instructions without a priority order, as in 15 lines that each say
+  “Use module N to review request N”. H2, H4 and the other checks still run on these files.
+- **You name `.cursorrules`.** LintLang now reads it as an instruction file, like `AGENTS.md`, and no longer as a chat prompt.
+  A long prompt without a context boundary (H4, MEDIUM) and the two H5 findings above are gone. These H2 findings are
+  gone too. They are CRITICAL, so this also counts under `--fail-on fail`:
+  - “loop until …”, “repeat until …”, “continue until …” and “repeat as many times …”. A step such as
+    “Loop until all tests pass. There is no retry limit.” stays H2.
+  - after an unpaired double quote on the same line, as in `On a 27" screen, keep trying until it works`:
+    “keep trying until”, “keep on trying until”, “retry until”, “retrying until”,
+    “try again until”, “retry”, “retrying” or “try again” with “as many times”,
+    “do not stop until”, “don’t stop until” and “continue indefinitely”.
+
+  “Loop over the queue indefinitely” stays H2 (CRITICAL) in this file.
+- **You name a `.cursorrules` that is also valid JSON or YAML.** 1.0.1 read it as data. A file with only a heading and a
+  list, or with lines such as `Language: Python`, was an input error and exited 1. It is now read as text and can
+  pass. If it holds a `system_prompt` or `tools` key, LintLang no longer checks that as a prompt or as tools.
+- **The description of a skill, rule, command or agent is long and speaks of earlier conversations.** Under
+  `--fail-on review` only. H4 (MEDIUM) no longer calls it a long system prompt without context
+  boundary markers. A description that demands unlimited retention is still reported.
+- **`--orchestration` compares fewer files.** Under `--fail-on review` only. O1 (MEDIUM) is gone for
+  files that do not load together: `AGENTS.md` or `CLAUDE.md` files of sibling folders, rules with separate
+  paths, two skills, two subagents, two commands, and the two `global_rules.md` files of Devin and Windsurf.
+  It is also gone, even in one folder, for two commands without code marks that differ only in the spaces inside
+  quotes, such as printf "a&nbsp;&nbsp;b" and printf "a&nbsp;b".
+- **`--require-directive` finds its line in more files.** Under `--fail-on review` only. The required line (O4, MEDIUM) can now
+  stand in a file that the scan did not read before: `.cursorrules` or `.windsurfrules` in a directory scan, or a file that
+  discovery newly selects, such as `.cursorrules` or `CLAUDE.local.md`.
+- **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
+  finding is gone when the words beside the path ask whether it exists (“if exists”, “when
+  present”) or name another repository, when a `.gitignore` file in the repository ignores it, when it is in a submodule, and when it holds
+  a date placeholder such as `YYYY-MM-DD`. A path that is only the text of a link is not checked; the target is.
+  The finding is LOW when the path is in an installed package, when a command or a template creates it, or when
+  the words beside it name another repository without its owner.
+
+We compared this version with 1.0.0 on the current files of 16 public repositories, and in a separate run with
+1.0.1. Both releases gave the same exit codes, so each table holds for both. We used
+discovery and a directory scan, each with `--fail-on fail`, `--fail-on review` and
+`--fail-on review --orchestration`, and we wrote a baseline. Both versions ran on Python 3.14. Everything not listed kept its exit code.
+
+These failed on 1.0.0 and on 1.0.1, and pass now:
+
+| Repository | Check | Reason |
+|---|---|---|
+| PostHog/posthog | discovery, `fail` | four subagents have descriptions over 1,024 characters |
+| apache/airflow | discovery, `review`, with and without `--orchestration` | one path is `vYYYY_MM_DD.py` beside files with real dates, and one is used only “when” it “is present” |
+| vercel/next.js | discovery, `review`, with and without `--orchestration` | paths marked “if exists”, paths that `.gitignore` covers, and a path inside an installed package, now LOW |
+| cloudflare/workers-sdk | directory, `fail` and `review`, with and without `--orchestration`, and the baseline | `pnpm-lock.yaml` holds two YAML documents |
+| home-assistant/core | the baseline | a `pnpm-lock.yaml` with two YAML documents, and files in `tests/fixtures` that cannot be parsed |
+
+This passed on 1.0.0 and on 1.0.1, and fails now:
+
+| Repository | Check | Reason |
+|---|---|---|
+| reef-pi/reef-pi | discovery, `review`, with and without `--orchestration` | `AGENTS.md` starts a list item with a plain path to a file that is not there |
+
+Run the new version without `--fail-on` first and compare the reports. Then fix
+the findings, exclude a file on purpose with `--exclude`, or record a
+[baseline](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/baselines.md).
 
 ### Install the Pi skill
 

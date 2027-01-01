@@ -554,6 +554,11 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 source_region=SourceRegion(max(line, 1), max(line, 1)),
             )
         )
+        if config.claude_agent:
+            # These findings used to call a subagent a skill.
+            findings[-1].recorded_description = description.replace("Subagent", "Skill", 1).replace(
+                "what the subagent is", "what the skill is"
+            ).replace("load this subagent", "load this skill").replace("selects a subagent", "selects a skill")
 
     source = Path(config.source_file)
     # An unnamed command or sub-agent is called after its file by the host.
@@ -566,6 +571,10 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
         subject = f"Copilot agent '{skill.name or source.name}'"
         target = "agent"
         selection = "Copilot uses the description when considering which custom agent to use."
+    elif config.claude_agent:
+        subject = f"Subagent '{label}'"
+        target = "subagent"
+        selection = "The description is the only text a model sees when deciding whether to load this subagent."
     else:
         subject = f"Skill '{label}'"
         target = "skill"
@@ -587,7 +596,11 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
             ),
         )
     else:
-        if not cursor_rule and not config.copilot_agent and len(description) > _SKILL_DESCRIPTION_LIMIT:
+        agent = config.copilot_agent or config.claude_agent
+        if not cursor_rule and not agent and len(description) > _SKILL_DESCRIPTION_LIMIT:
+            # Claude Code sets no limit for one subagent description. It warns
+            # when all of them together exceed 15,000 tokens
+            # (https://code.claude.com/docs/en/sub-agents).
             # The 1024-character maximum is a field requirement of the Agent
             # Skills specification
             # (https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview,
@@ -624,7 +637,7 @@ def _detect_skill_metadata(config: AgentConfig) -> list[Finding]:
                 "H1.8", Severity.MEDIUM if len(description) < 120 else Severity.LOW, "description",
                 skill.description_line,
                 f"{subject} description says what the {target} is but not when to use it. "
-                + (selection if cursor_rule or config.copilot_agent else "A model selects a skill from its description alone."),
+                + (selection if cursor_rule or config.copilot_agent else f"A model selects a {target} from its description alone."),
                 "Add the trigger: 'Use when the user asks to ...', 'Use before ...', or the phrases that "
                 "should select it.",
                 evidence=description[:120],

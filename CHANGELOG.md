@@ -1,5 +1,125 @@
 # Changelog
 
+## [Unreleased]
+
+Before you upgrade a blocking check, read
+[what can newly fail](docs/guide.md#upgrade-a-check-that-already-blocks).
+
+### Added
+
+- H4.5 reports `@path` imports in `CLAUDE.md` and `CLAUDE.local.md` that load
+  nothing, plain paths that start a list item, and broken `../` links.
+- H4.5 suggestions list the folders checked and name a file with the same
+  name elsewhere in the repository.
+
+### Changed
+
+- A directory scan skips a file that cannot be parsed in three cases: a known
+  lockfile name, YAML in which each of several documents has `apiVersion` and `kind`, and
+  a file in a `fixtures` or `testdata` folder inside a test folder. Such a file no
+  longer fails `--fail-on` or blocks `--write-baseline`. It stays an error when a
+  `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when its text shows a kagent
+  agent or a YAML document before the error holds a prompt, tools or messages with a role, also in a fixture or under a lockfile name.
+  LintLang does not look for a prompt, tools or messages in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
+  `lockfileVersion`, `version` or `metadata` in column one, if the text `apiVersion` is nowhere in the file. Only blank lines,
+  comment lines and lines with just `---` may come before that key. The terminal, Markdown and JSON reports give the
+  reason for a skip, and SARIF names each skipped file. The review and GitLab reports do not name it. With
+  them, a warning on stderr gives the number and up to three names. Every other file that cannot be parsed stays an
+  error, and so does a file with a value that LintLang rejects.
+- One list, taken from each host's documentation, now decides which files an agent
+  loads. The directory scan and discovery both use it, and an unreadable file on it
+  is an error. Discovery, `--git-index` and the pre-commit hook newly select `CLAUDE.local.md`,
+  commands, prompts, workflows, and the rules and subagents of
+  Cursor, Gemini, Windsurf and Kiro. Discovery and
+  `--git-index` also select settings and hooks. They leave out files that load only
+  under a setting or without another file: output styles, agent memories, Gemini's
+  `system.md`, and `.windsurf/global_rules.md` beside `.devin/global_rules.md`. A
+  directory scan reads those as before. Settings, hooks and TOML files alone still count
+  as no match for `--allow-empty`.
+- `.cursorrules` is read as an instruction file, like `AGENTS.md`, and no longer as a chat prompt. H2 no longer
+  reports "loop until ...", "repeat until ...", "continue until ..." and "repeat as many times ..." there. After an
+  unpaired double quote on the same line, as in `On a 27" screen, keep trying until it works`, it also no longer
+  reports "keep trying until", "keep on trying until", "retry until", "retrying until", "try again until",
+  "retry", "retrying" or "try again" with "as many times", "do not stop until", "don't stop until" and "continue indefinitely". H4 no longer reports a long prompt without a
+  context boundary there, and H5 no missing priority order and no number of negatives. A check that names the file
+  can pass now. As in 1.0.1, H2 still reports
+  "loop over" or "loop through" something "forever", "indefinitely" or with a similar word there, also where the
+  text only describes or warns about such a loop. Other instruction files do not report it, as before.
+- `.cursorrules` is always read as text. 1.0.1 read it as data when it was valid JSON or YAML, such as a heading
+  with a list. That was an input error, and now it can pass. A `system_prompt` or `tools` key in it has no meaning any more.
+- A directory scan reads `.windsurfrules` and `.cursorrules`. A line there can now satisfy
+  `--require-directive`. A caller of
+  `scan_directory` that passes its own `extensions` still gets only those.
+- A folder named `build` or `dist`, or a file named like a security policy or a
+  license, is no longer left out where an agent loads it, for example
+  `.claude/agents/security-review.md`. The terminal report counts the project
+  documentation a directory scan leaves out for its name. `--show-all` lists every
+  skipped file and every build, dependency or cache folder that was not opened, also
+  when nothing was inspected.
+- The report on a `.mcp.json` says what the file holds: a list of servers, an empty
+  list, or a problem that stops Claude Code from using it, such as a `url` without a
+  `type`, a comment, a trailing comma or `NaN`. The problem is a note and fails no
+  scan. Exit codes are as in 1.0.0: a scan in which nothing was inspected exits 1, also for a
+  `.mcp.json` alone, unless you pass `--allow-uninspected`.
+- The GitHub Action refuses a `sarif-file` that exists, unless the whole file is an
+  earlier LintLang report. It checks this before the scan, so no input can be
+  overwritten, also when the scan stops early. It refuses a symbolic link too.
+- Discovery reports a Claude Code subagent with unreadable front matter or an
+  invalid name as an error, and one without a description as H1.1. It used to
+  omit them without a message. Front matter that is not strict YAML but that
+  Claude Code loads, such as a description containing `: `, is now scanned. Plain
+  values follow YAML 1.2, as in Claude Code, so `name: on` is text.
+- Findings about a subagent call it a subagent. Baselines recorded with the earlier
+  wording still apply.
+- H1.7 no longer applies the 1,024-character Agent Skills limit to Claude Code
+  subagents, which have no documented limit for one description.
+- H4 no longer reports the description of a skill, rule or agent as a "long
+  system prompt with no context boundary markers". Descriptions that demand
+  unlimited retention are still reported.
+- H5 no longer reports ambiguous conditionals ("if needed", "when possible") in
+  the body of a Markdown instruction document. The findings were LOW, so verdicts
+  and `--fail-on` exit codes do not change. The phrase is still reported beside a word on a
+  short list for approvals, deletions, payments and messages, as in "Approve the payment
+  if needed", and where a step drops or truncates a database or table, or grants or
+  revokes access. Risky steps in other words, such as "force push if needed", are no longer reported.
+  Prompts and descriptions are checked as before.
+- `--orchestration` (O1) finds "Always run the tests" against "Never run tests".
+  It ignores an article after an everyday word, and bold and code marks within one line. It ignores capital letters and simple
+  plurals only when both actions use everyday words, so `npm test` is not `npm tests`
+  and `PATH` is not `path`. New
+  O1 findings can appear on upgrade and are MEDIUM, so `--fail-on review` blocks on
+  them. Exact matches keep their locations and baseline fingerprints.
+- O1 no longer compares files that cannot apply to the same project files: the `AGENTS.md`
+  or `CLAUDE.md` files of sibling folders, path-scoped rules with separate paths (a
+  name with a backslash counts as every name), and two separately loaded
+  skills, subagents or commands. A Claude Code subagent is compared with the skills
+  in `.claude/skills` that it preloads, except a skill that only a person can start,
+  and both with the memory that its `memory` setting loads. A memory in the home folder is not
+  compared when the project is outside that folder. An `@path` joins two files only where Claude Code
+  loads it, not in code or a comment. Of Devin's two
+  `global_rules.md` files only the one Devin loads counts, so the two are not compared.
+- H4.5 reports a missing path at LOW instead of MEDIUM when it is in an installed
+  package, when the words beside it name another repository without its owner, and
+  when a command in the document or a checked-in template creates it. LOW does not
+  fail `--fail-on review`.
+- The compact terminal report says how many LOW and INFO findings it leaves out and
+  how to see them.
+
+### Fixed
+
+- H4.5 checks a link's target and no longer its text. It stays silent when the
+  words beside the path ask whether it exists or name another repository by
+  a link or as “the `owner/name` repository”, when a `.gitignore` file in the repository ignores it, when it holds a date placeholder
+  such as `YYYY-MM-DD`, and when it is in a submodule. Letters may follow a date with a full year, as in
+  `YYYY-MM-DDUTC`. A form without a year, such as `MM-DD`, must stand alone.
+- O1 no longer reports two commands that differ only in spaces inside quotes, also after an
+  option such as `-m`.
+- H5 no longer asks for a priority order or for fewer negatives in `CLAUDE.local.md`, commands, prompts,
+  workflows and the other files an agent loads when they open with "You are". Other checks are unchanged.
+- A TOML agent file, such as `.codex/config.toml`, is skipped with a reason, also on standard input. A scan of
+  only such files used to pass and now exits 1, unless you pass `--allow-uninspected`.
+- A long line of repeated words no longer slows the scan down.
+
 ## [1.0.1] - 2026-12-31
 
 No detector changed. Scan findings match 1.0.0.

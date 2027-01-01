@@ -257,14 +257,10 @@ class TestDiscoverInstructionFiles:
         [
             "A helper document without front matter.\n",
             "Example first.\n---\nname: reviewer\ndescription: Reviews changes.\n---\n",
-            "---\nname: reviewer\ndescription: Reviews changes.\n",
-            "---\nname: reviewer\ndescription: [unclosed\n---\n",
+            "---\n\nname: reviewer\n\nProse below a divider.\n",
+            "---\nowner: [unclosed\n---\n",
+            "---\ndescription: How we write agents.\n---\n",
             "---\n- name: reviewer\n- description: Reviews changes.\n---\n",
-            "---\nname: reviewer\ndescription: 10\n---\n",
-            "---\nname: reviewer\ndescription: '   '\n---\n",
-            "---\nname: '-reviewer'\ndescription: Reviews changes.\n---\n",
-            "---\nname: 'team:reviewer'\ndescription: Reviews changes.\n---\n",
-            f"---\nname: {'a' * 257}\ndescription: Reviews changes.\n---\n",
         ],
     )
     def test_claude_agent_discovery_skips_non_definitions(self, tmp_path, contents):

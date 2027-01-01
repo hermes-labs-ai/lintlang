@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 
+import yaml
+
+from ._agent_paths import is_authored_folder, is_listed, is_unsupported
+from ._imports import ROOT_FILES, imported_files
 from .herm import HermResult, score_text
-from .parsers import is_claude_rule_path, is_copilot_agent_path, parse_source, read_file_text
+from .parsers import is_claude_agent_path, is_claude_rule_path, is_copilot_agent_path, parse_source, read_file_text
 from .patterns import PATTERNS, AgentConfig, Finding, SourceRegion, _reference_batch, is_localization_reference
 
 # The VS Code bridge calls scan_file and consumes SARIF from this package.
@@ -100,12 +106,13 @@ def _is_non_prompt_file(filepath: Path) -> bool:
         return True
 
     # Check filename patterns
-    for pattern in NON_PROMPT_PATTERNS:
-        if pattern.match(name_lower):
-            return True
+    return any(pattern.match(name_lower) for pattern in NON_PROMPT_PATTERNS)
 
-    # Check if in a non-prompt directory
-    return any(part.lower() in NON_PROMPT_DIRS or part.lower().endswith(".egg-info") for part in filepath.parts)
+
+def _is_pruned_directory(folder: Path) -> bool:
+    """Build output, dependencies and caches, except inside an agent's folders."""
+    name = folder.name.lower()
+    return (name in NON_PROMPT_DIRS or name.endswith(".egg-info")) and not is_authored_folder(folder)
 
 
 def _glob_to_regex(pattern: str) -> re.Pattern | None:
@@ -249,6 +256,14 @@ class ScanResult:
     skipped: str | None = None
     """Why nothing was inspected, when nothing was (never a PASS)."""
 
+    def __post_init__(self) -> None:
+        # Internal provenance, kept outside the public dataclass fields.
+        # Decoding or parsing failed, as opposed to reading or checking.
+        self.unparseable = False
+        # A problem with a server that a host starts from this file. It is
+        # listed in ``notes`` but does not mean that content was missed.
+        self.server_note = ""
+
 
 def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}" + ("" if count == 1 else "s")
@@ -327,6 +342,12 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     if not inspected:
         if config.not_agent_content:
             skipped = f"this is {config.not_agent_content}, not agent-facing content"
+        elif config.mcp_servers_empty:
+            skipped = "this is a valid MCP server configuration, and its server list is empty"
+        elif config.mcp_server_config:
+            skipped = "this is a valid MCP server configuration, and it contains no tool descriptions"
+        elif config.mcp_server_problem:
+            skipped = _server_note(config.mcp_server_problem)
         elif config.kind == "dify":
             skipped = "no nonempty system or completion prompt was found in a Dify LLM node"
         elif config.kind in ("instructions", "prompt"):
@@ -336,6 +357,10 @@ def _coverage(config: AgentConfig) -> tuple[dict[str, int], list[str], str | Non
     return inspected, notes, skipped
 
 
+def _server_note(problem: str) -> str:
+    return f"Claude Code cannot use this MCP server configuration as written: {problem}"
+
+
 NOTHING_INSPECTED_HINT = (
     "LintLang reads a tool when it has a string 'name' plus a parameter schema (inputSchema, "
     "input_schema, parameters), or sits under a 'tools' / 'functions' key. Pass "
@@ -343,11 +368,13 @@ NOTHING_INSPECTED_HINT = (
 )
 
 
-def input_error_result(path: str | Path, message: str) -> ScanResult:
+def input_error_result(path: str | Path, message: str, *, unparseable: bool = False) -> ScanResult:
     """Build a result for an input that could not be loaded or parsed."""
     source = str(path)
     herm = score_text("", source_path=source)
-    return ScanResult(file=source, score=herm.score, herm=herm, input_error=message)
+    result = ScanResult(file=source, score=herm.score, herm=herm, input_error=message)
+    result.unparseable = unparseable
+    return result
 
 
 def _build_scoring_text(config: AgentConfig) -> str:
@@ -600,7 +627,7 @@ def scan_config(
     _locate_config_findings(config, structural)
 
     inspected, notes, skipped = _coverage(config)
-    return ScanResult(
+    result = ScanResult(
         file=config.source_file,
         score=herm.score,
         herm=herm,
@@ -609,6 +636,12 @@ def scan_config(
         notes=notes,
         skipped=skipped,
     )
+    if config.mcp_server_problem and config.mcp_servers_declared:
+        # Other content in the file, or other files, must not hide this. The
+        # file was read, so it is a note and never fails a scan.
+        result.server_note = _server_note(config.mcp_server_problem)
+        result.notes.append(result.server_note)
+    return result
 
 
 def _locate_config_findings(config: AgentConfig, findings: list[Finding]) -> None:
@@ -656,9 +689,10 @@ def _enforce_explicit(result: ScanResult, explicit: bool) -> ScanResult:
     that does hold tool-like objects, none of which could be inspected, is the
     dangerous case — the author believes it is covered — so it is an input error.
     """
-    if explicit and result.skipped and result.notes and result.input_error is None:
+    unread = [note for note in result.notes if note != result.server_note]
+    if explicit and result.skipped and unread and result.input_error is None:
         result.input_error = (
-            f"Tool-like content was found but none of it could be inspected: {'; '.join(result.notes)}. "
+            f"Tool-like content was found but none of it could be inspected: {'; '.join(unread)}. "
             f"{NOTHING_INSPECTED_HINT}"
         )
     return result
@@ -683,8 +717,12 @@ def scan_file(
     if not path.is_file():
         return input_error_result(path, f"File scan requires a file: {path}")
 
+    parsed = False
     try:
+        if is_unsupported(os.path.abspath(path)):
+            return _enforce_explicit(_skipped_result(path, "LintLang does not read TOML agent files"), explicit)
         if path.suffix.lower() == ".py":
+            parsed = True  # Extraction reports its own syntax errors.
             return _enforce_explicit(scan_python_file(path, patterns=patterns), explicit)
         if selection_path is None and path.name.endswith(".md"):
             layout = Path(os.path.abspath(path))
@@ -692,12 +730,16 @@ def scan_file(
                 selection_path = layout
         text = read_file_text(path)
         config = parse_source(text, path, selection_path=selection_path)
+        parsed = True
         result = scan_config(config, patterns=patterns)
         return _enforce_explicit(result, explicit)
     except UnicodeDecodeError as error:
-        return input_error_result(path, str(error))
+        return input_error_result(path, str(error), unparseable=True)
     except Exception as error:
-        return input_error_result(path, f"Failed to parse: {error}")
+        # Only broken syntax describes the file. A read failure, a value the
+        # scanner rejects or a fault in a check stays an error for every file.
+        broken = not parsed and isinstance(error, (yaml.YAMLError, json.JSONDecodeError))
+        return input_error_result(path, f"Failed to parse: {error}", unparseable=broken)
 
 
 def scan_source(
@@ -713,6 +755,8 @@ def scan_source(
     """
     path = Path(path)
     try:
+        if is_unsupported(os.path.abspath(path)):
+            return _enforce_explicit(_skipped_result(path, "LintLang does not read TOML agent files"), explicit)
         if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_source(text, path, patterns=patterns), explicit)
         config = parse_source(text, path)
@@ -734,12 +778,18 @@ def _is_test_code(filepath: Path, base_dir: Path) -> bool:
     )
 
 
+_DEFAULT_EXTENSIONS = (".yaml", ".yml", ".json", ".txt", ".md", ".mdc", ".prompt", ".py")
+
+
 @_reference_batch()
 def scan_directory(
     directory: str | Path,
     patterns: list[str] | None = None,
-    extensions: tuple[str, ...] = (".yaml", ".yml", ".json", ".txt", ".md", ".mdc", ".prompt", ".py"),
+    extensions: tuple[str, ...] = _DEFAULT_EXTENSIONS,
     exclude: list[str] | None = None,
+    *,
+    left_out: list[Path] | None = None,
+    pruned: list[Path] | None = None,
 ) -> dict[str, ScanResult]:
     """Scan all matching files in a directory.
 
@@ -747,11 +797,21 @@ def scan_directory(
         directory: Path to scan recursively.
         patterns: Optional list of structural pattern IDs (H1-H7).
         extensions: File extensions to include, compared case-insensitively.
+            By default, agent files with other names, such as .cursorrules,
+            are included too.
         exclude: Glob patterns to exclude (e.g., ["CHANGELOG.md", "docs/**"]).
+        left_out: Pass a list to receive the documentation files that were
+            left out for their names.
+        pruned: Pass a list to receive the build output, dependency and cache
+            folders that were not opened.
 
     Automatically skips:
-        - Non-prompt files (README, CHANGELOG, LICENSE, etc.)
+        - Build output, dependencies and caches, outside the folders an agent reads
+        - Project documentation (README, CHANGELOG, LICENSE, etc.), unless an
+          agent loads the file, such as a command named security-review.md
         - Python test code, returned as an explicit SKIPPED result
+        - Files that cannot be parsed and that evidence shows are not for an
+          agent (see ``_unrelated``), returned as an explicit SKIPPED result
         - .lintlangignore patterns (gitignore-style, from directory root)
         - Files matching --exclude patterns
 
@@ -775,6 +835,8 @@ def scan_directory(
         return {str(directory): input_error_result(directory, f"Failed to read .lintlangignore: {error}")}
 
     extension_set = {suffix.lower() for suffix in extensions}
+    # A caller's own filter decides alone.
+    include_listed = extensions is _DEFAULT_EXTENSIONS
     candidates: list[Path] = []
     traversal_errors: list[OSError] = []
 
@@ -784,38 +846,39 @@ def scan_directory(
     for root, dirnames, filenames in os.walk(directory, followlinks=False, onerror=record_traversal_error):
         # Prune dependency/cache trees before traversal. File-level rejection
         # alone would still enumerate every file in a local virtualenv.
+        if pruned is not None:
+            pruned.extend(
+                folder for folder in map(Path(root).joinpath, dirnames)
+                if _is_pruned_directory(folder) and not is_filtered.excludes_directory(folder)
+            )
         dirnames[:] = sorted(
             name
             for name in dirnames
-            if name.lower() not in NON_PROMPT_DIRS
-            and not name.lower().endswith(".egg-info")
+            if not _is_pruned_directory(Path(root) / name)
             and not is_filtered.excludes_directory(Path(root) / name)
             and _walk_symlink(Path(root) / name, record_traversal_error) is False
         )
         for filename in sorted(filenames):
             filepath = Path(root) / filename
             if (
-                filepath.suffix.lower() in extension_set
+                (filepath.suffix.lower() in extension_set or (include_listed and is_listed(os.path.abspath(filepath))))
                 and not is_filtered(filepath)
                 and _walk_symlink(filepath, record_traversal_error) is False
             ):
                 candidates.append(filepath)
 
+    imported = cache(lambda: imported_files(candidates, ROOT_FILES, in_code=True))
     for filepath in sorted(candidates, key=str):
-        # A checkout may itself live under build/ or dist/ in CI. Only
-        # exclude paths within the scan root, just as the walk above does.
-        if _is_non_prompt_file(filepath.relative_to(directory)):
+        if _is_non_prompt_file(filepath) and not _is_loaded_by_an_agent(filepath):
+            if left_out is not None:
+                left_out.append(filepath)
             continue
         # Test code holds fixtures ("tool1", no description), not what an agent
         # is given. Keep the exclusion visible: a directory result that silently
         # omits the file would overstate coverage. Name it explicitly to scan it.
         if filepath.suffix.lower() == ".py" and _is_test_code(filepath, directory):
-            herm = score_text("", source_path=str(filepath))
-            results[str(filepath)] = ScanResult(
-                file=str(filepath),
-                score=herm.score,
-                herm=herm,
-                skipped="Python test code is excluded from directory scans; name this file explicitly to inspect it",
+            results[str(filepath)] = _skipped_result(
+                filepath, "Python test code is excluded from directory scans; name this file explicitly to inspect it",
             )
             continue
 
@@ -825,14 +888,55 @@ def scan_directory(
             else:
                 result = _scan_walked_file(filepath, patterns)
         except Exception as e:
+            # A fault in a check says nothing about the file.
             result = input_error_result(filepath, f"Failed to parse: {e}")
-        results[str(filepath)] = result
+        results[str(filepath)] = _skip_unrelated(result, filepath, directory, imported)
 
     for error in sorted(traversal_errors, key=lambda item: str(item.filename or directory)):
         failed_path = Path(error.filename) if error.filename else directory
         results[str(failed_path)] = input_error_result(failed_path, f"Failed to traverse: {error}")
 
     return {path: results[path] for path in sorted(results)}
+
+
+def _skipped_result(filepath: Path, reason: str) -> ScanResult:
+    herm = score_text("", source_path=str(filepath))
+    return ScanResult(file=str(filepath), score=herm.score, herm=herm, skipped=reason)
+
+
+def _is_loaded_by_an_agent(filepath: Path) -> bool:
+    """A command or rule named security-review.md is not a security policy."""
+    from .instructions import _should_scan_claude_agent_candidate, is_agent_file_path
+
+    if not is_agent_file_path(filepath):
+        return False
+    # Claude Code ignores a README beside its subagents, but not one that
+    # declares a name.
+    return not is_claude_agent_path(filepath) or _should_scan_claude_agent_candidate(filepath)
+
+
+def _skip_unrelated(
+    result: ScanResult, filepath: Path, directory: Path, imported: Callable[[], Container[Path]],
+) -> ScanResult:
+    """Skip a file that cannot be parsed only if a fact about it allows that."""
+    if result.input_error is None or not result.unparseable:
+        return result
+    from .instructions import is_agent_file_path
+
+    if is_agent_file_path(filepath):
+        return result
+    from ._unrelated import evidence
+
+    try:
+        reason = evidence(filepath, directory, imported)
+    except Exception:
+        # The file is broken in a way that this check does not expect. Its error stays.
+        reason = ""
+    if not reason:
+        return result
+    result.skipped = f"it could not be parsed, but {reason} ({result.input_error}). Name it explicitly to require it"
+    result.input_error = None
+    return result
 
 
 def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
@@ -845,10 +949,8 @@ def _scan_walked_file(filepath: Path, patterns: list[str] | None) -> ScanResult:
         except (OSError, UnicodeError):
             return scan_file(filepath, patterns=patterns)
         if not any(pattern.search(text) for pattern, _ in PROMPT_SIGNALS):
-            herm = score_text("", source_path=str(filepath))
-            return ScanResult(
-                file=str(filepath), score=herm.score, herm=herm,
-                skipped="no prompt language was recognised in this text file (name it explicitly to scan it anyway)",
+            return _skipped_result(
+                filepath, "no prompt language was recognised in this text file (name it explicitly to scan it anyway)",
             )
     return scan_file(filepath, patterns=patterns)
 
@@ -994,7 +1096,7 @@ def _scan_python_extraction(
         if not t.has_schema
     ]
 
-    return ScanResult(
+    result = ScanResult(
         file=str(path),
         score=herm.score,
         herm=herm,
@@ -1012,3 +1114,5 @@ def _scan_python_extraction(
             else None
         ),
     )
+    result.unparseable = bool(extraction.parse_errors) and not inspected
+    return result

@@ -45,7 +45,9 @@ PROMPT_SIGNALS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(answer|reply|respond)\s+(only|exclusively|strictly)\b", re.I), "strict instruction"),
     (
         re.compile(
-            r"\b(do not|don't|never|always)\b.*\b(respond|answer|output|generate|hallucinate|fabricate)\b", re.I
+            # Only the first of these words in a line is tried: trying each takes quadratic time.
+            r"^(?=(.*?\b(?:do not|don't|never|always)\b))\1.*"
+            r"\b(?:respond|answer|output|generate|hallucinate|fabricate)\b", re.I | re.M
         ),
         "behavioral constraint",
     ),

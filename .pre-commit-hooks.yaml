@@ -3,6 +3,6 @@
   description: Statically lint selected AI agent configs, tool definitions, and prompts.
   entry: lintlang scan
   language: python
-  files: '(^|/)\.windsurfrules\Z|(^|/)AGENTS\.override\.md\Z|(^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)agent\.(yaml|yml|json)$|(^|/)(\.mcp\.json|mcp\.json)$|(^|/)\.github/copilot-instructions\.md$|(^|/)\.github/instructions/.*[^/]\.instructions\.md$|(^|/)[^/]+\.mdc$|^(?:[^/]+/)*\.kiro/steering/(?:[^/]+/)*[^/]+\.md\Z|^(?:[^/]+/)*\.claude/rules/(?:[^/]+/)*[^/]*\.md\Z|^(?:[^/]+/)*\.github/agents/(?:[^/.][^/]*/)*[^/.][^/]*\.md\Z'
+  files: '(^|/)\.windsurfrules\Z|(^|/)AGENTS\.override\.md\Z|(^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)agent\.(yaml|yml|json)$|(^|/)(\.mcp\.json|mcp\.json)$|(^|/)\.github/copilot-instructions\.md$|(^|/)\.github/instructions/.*[^/]\.instructions\.md$|(^|/)[^/]+\.mdc$|^(?:[^/]+/)*\.kiro/steering/(?:[^/]+/)*[^/]+\.md\Z|^(?:[^/]+/)*\.claude/rules/(?:[^/]+/)*[^/]*\.md\Z|^(?:[^/]+/)*\.github/agents/(?:[^/.][^/]*/)*[^/.][^/]*\.md\Z|^(?:[^/]+/)*(?:CLAUDE\.local\.md|\.cursorrules|\.devin/global_rules\.md|\.github/prompts/(?:[^/]+/)*[^/]+\.prompt\.md|\.(?:claude/commands|cursor/(?:agents|commands)|(?:gemini|kiro)/agents|kiro/prompts|(?:windsurf|devin)/(?:rules|workflows))/(?:[^/]+/)*[^/]+\.md)\Z'
 
   verbose: true

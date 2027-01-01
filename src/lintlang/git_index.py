@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ._agent_paths import is_configuration, is_older_global_rules, is_unsupported
 from .instructions import is_recognized_instruction_path
 from .patterns import indexed_references
 
@@ -56,7 +57,10 @@ def _entries(additional: list[str], tracked: set[str]) -> Iterator[tuple[Path, b
             continue
         if not (
             name == b".lintlangignore" or is_recognized_instruction_path(path)
+            or is_configuration(path) or is_unsupported(path) or is_older_global_rules(path)
             or path.name in additional
+            # These tell which host reads the .mcp.json beside them.
+            or name.endswith((b".codex-plugin/plugin.json", b".claude-plugin/plugin.json"))
             or (name.endswith(b".md") and b"/.claude/agents/" in b"/" + name)
         ):
             continue
@@ -117,7 +121,7 @@ def index_workspace(additional: list[str]) -> Iterator[None]:
                 "Cannot read the Git index. Check Git, the repository root and local file availability."
             ) from error
         try:
-            with indexed_references(Path.cwd(), frozenset(tracked)):
+            with indexed_references(Path.cwd(), frozenset(tracked), original):
                 yield
         finally:
             os.chdir(original)

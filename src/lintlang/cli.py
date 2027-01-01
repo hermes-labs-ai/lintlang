@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import math
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from pathlib import Path
 from . import __version__
 from ._scan_inputs import PATH_ERROR, AliasError, IdentityError, ScanBatch
 from ._scan_output import ReportStatus, baseline_failure, emit_report, scan_failure
+from ._unrelated import SKIPPED_KINDS
 from .coverage_cli import configure_coverage_parser, run_coverage
 from .github_init import configure_init_parser, run_init
 from .models import Severity
@@ -110,7 +112,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
             "Underlined Markdown headings and preambles are skipped. Malformed scope is an error. H1/H2 "
             "inference, security negatives, and priority rules remain manual. "
             "Cross-file conflicts remain manual unless --orchestration is selected; "
-            "that opt-in check only flags exact opposite directives for the same action. "
+            "that opt-in check only flags direct opposite directives for the same action. "
             "--fix accepts one explicit .md, .txt, "
             "or .prompt file and terminal output only."
         ),
@@ -139,8 +141,9 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
             "*.instructions.md under .github/instructions/, *.md under "
             ".kiro/steering/, .claude/rules/, and .github/agents/ (including nested files), "
             "Claude Code subagent definitions "
-            "under .claude/agents/, and *.mdc "
-            "(Cursor rules) anywhere. Symlinks are not "
+            "under .claude/agents/, *.mdc "
+            "(Cursor rules) anywhere, and the local instructions, commands, prompts, "
+            "settings and hooks each host documents. Symlinks are not "
             "followed; a skipped one is named on stderr. Explicit inputs still "
             "win and are unioned with the discovered set."
         ),
@@ -244,7 +247,7 @@ def _main(argv: list[str] | None, review_sink: Callable[[str], None] | None) -> 
         "--orchestration",
         action="store_true",
         help=(
-            "Opt in to cross-file checks for exact opposite directives in scanned "
+            "Opt in to cross-file checks for direct opposite directives in scanned "
             "instruction documents, including Markdown soft wraps. Does not infer semantic equivalence"
         ),
     )
@@ -464,7 +467,10 @@ def _scan_paths(args: argparse.Namespace, batch: ScanBatch, levels: frozenset[Se
         elif not path.exists():
             batch.results[str(path)] = input_error_result(path, "File not found")
         elif path.is_dir():
-            for key, result in scan_directory(path, patterns=args.patterns, exclude=args.exclude).items():
+            swept = scan_directory(
+                path, patterns=args.patterns, exclude=args.exclude, left_out=batch.left_out, pruned=batch.pruned,
+            )
+            for key, result in swept.items():
                 batch.record(key, result, from_directory=True)
         else:
             try:
@@ -487,6 +493,15 @@ def _all_skipped(results: dict[str, ScanResult]) -> bool:
     return bool(results) and all(r.skipped is not None and r.input_error is None for r in results.values())
 
 
+def _uninspected(results: dict[str, ScanResult], args: argparse.Namespace, batch: ScanBatch) -> bool:
+    """A scan that read nothing is an error unless the caller allows it."""
+    if not _all_skipped(results):
+        return False
+    if args.write_baseline:
+        return True
+    return not args.allow_uninspected and not (args.allow_empty and all(map(batch.is_settings_only, results)))
+
+
 def _check_groups(
     args: argparse.Namespace, batch: ScanBatch, baseline_root: Path | None, levels: frozenset[Severity], cross_file: str | None,
 ) -> int | None:
@@ -496,7 +511,7 @@ def _check_groups(
             if not group and (not args.allow_empty or args.write_baseline or args.require_directive):
                 results[root] = input_error_result(root, "No files were inspected in this discovery root.")
                 continue
-            if (not args.allow_uninspected or args.write_baseline) and _all_skipped(group):
+            if _uninspected(group, args, batch):
                 results[root] = input_error_result(root, "Nothing was inspected in this discovery root.")
                 continue
         if not cross_file:
@@ -531,6 +546,19 @@ def _check_groups(
     return None
 
 
+def _relative(source: str) -> str:
+    """Name a file from the working directory or its repository, never by an absolute path."""
+    from .sarif import find_repository_root
+
+    path = Path(os.path.realpath(source))
+    for base in (Path.cwd(), find_repository_root(Path.cwd())):
+        try:
+            return path.relative_to(os.path.realpath(base)).as_posix()
+        except ValueError:
+            continue
+    return path.name
+
+
 def _coverage_failure(args: argparse.Namespace, batch: ScanBatch, input_errors: dict[str, ScanResult]) -> int | None:
     results = batch.results
     if args.format != "sarif":
@@ -539,6 +567,15 @@ def _coverage_failure(args: argparse.Namespace, batch: ScanBatch, input_errors: 
                 print(f"Error: Input error: {result.file}: {result.input_error}", file=sys.stderr)
             else:
                 print(f"Error: {result.input_error}", file=sys.stderr)
+
+    unparsed = [_relative(r.file) for r in results.values() if r.unparseable and r.input_error is None]
+    if unparsed and args.format != "terminal":
+        shown = ", ".join(unparsed[:3]) + (", ..." if len(unparsed) > 3 else "")
+        print(
+            f"Warning: skipped {len(unparsed)} file(s) that could not be parsed: {shown}. "
+            f"Each is {SKIPPED_KINDS}. The content was not checked",
+            file=sys.stderr,
+        )
 
     # H1 and H3 apply to extracted tool literals, but not to Python
     # prompt text. H7 requires a message sequence.
@@ -557,10 +594,14 @@ def _coverage_failure(args: argparse.Namespace, batch: ScanBatch, input_errors: 
                 file=sys.stderr,
             )
 
+    pruned = f" {batch.pruned_note()}." if args.show_all and batch.pruned else ""
     # A baseline recorded from zero inspected files would silently suppress
     # the evidence that the scan never read an agent-facing document.
-    if _all_skipped(results) and (args.write_baseline or not args.allow_uninspected):
-        reasons = "; ".join(f"{r.file}: {r.skipped}" for r in list(results.values())[:5])
+    if _uninspected(results, args, batch):
+        listed = list(results.values()) if args.show_all else list(results.values())[:5]
+        reasons = "; ".join(f"{r.file}: {r.skipped}" for r in listed)
+        if len(listed) < len(results):
+            reasons += f"; and {len(results) - len(listed)} more skipped file(s), listed with --show-all"
         requested = batch.description(args)
         if args.write_baseline:
             detail = (
@@ -572,12 +613,12 @@ def _coverage_failure(args: argparse.Namespace, batch: ScanBatch, input_errors: 
                 "A scan that read no agent-facing content is not a "
                 "pass. Use --allow-uninspected if these inputs may legitimately hold none."
             )
-        return scan_failure(args, requested, f"Nothing was inspected: {reasons}. {detail}", skipped=reasons)
+        return scan_failure(args, requested, f"Nothing was inspected: {reasons}. {detail}{pruned}", skipped=reasons)
     if not results and not args.write_baseline and not args.allow_empty:
         requested = batch.description(args)
         return scan_failure(
             args, requested, f"No files were inspected: {requested} matched no eligible input. "
-            "Pass an explicit file, widen --discover, or use --allow-empty.",
+            f"Pass an explicit file, widen --discover, or use --allow-empty.{pruned}",
         )
     return None
 
@@ -730,7 +771,8 @@ def _cmd_scan(args: argparse.Namespace, review_sink: Callable[[str], None] | Non
         return failed
     report = emit_report(
         args, results, baseline_counts=baseline_counts, skipped_links=batch.skipped_links,
-        started=started, review_sink=review_sink,
+        started=started, review_sink=review_sink, left_out=batch.left_out_names(),
+        pruned=batch.pruned_note(),
     )
     early_exit = _integrity_exit(args, batch, input_errors, report)
     if early_exit is not None:

@@ -110,9 +110,12 @@ while the acknowledged `Be concise` finding in that file stays suppressed:
 ~ [MEDIUM] H4.5 AGENTS.md:7  reference:docs/release/checklist.md
 ```
 
-Pointing `AGENTS.md` at `docs/releasing.md` returns the gate to exit 0. H4.5
-checks paths written as inline code or Markdown links; the same path in plain
-prose is not checked. `tests/test_baseline_worked_example.py` runs these steps.
+Pointing `AGENTS.md` at `docs/releasing.md` returns the gate to exit 0. Versions
+after 1.0.1 also check a plain path that starts a list item. No version checks a
+plain path elsewhere in a sentence.
+A new version can [reopen a recorded finding](guide.md#upgrade-a-check-that-already-blocks)
+in an unchanged file.
+`tests/test_baseline_worked_example.py` runs these steps.
 
 ## Apply it in GitHub CI
 

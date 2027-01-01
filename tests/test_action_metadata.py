@@ -315,6 +315,105 @@ def test_sarif_step_does_not_add_its_output_to_a_directory_scan(tmp_path):
     assert document["runs"][0]["invocations"][0]["executionSuccessful"] is True
 
 
+@pytest.mark.parametrize(("name", "content"), [
+    (".claude/settings.json", "{}\n"), ("tools.yaml", "tools: []\n"), (".cursor/hooks.json", "{}\n"),
+    (".cursorrules", "Run make.\n"), (".lintlangignore", "docs/\n"),
+])
+@pytest.mark.parametrize("setting", ["LINTLANG_PATH", "LINTLANG_PATHS", "LINTLANG_WORKSPACE_ROOTS"])
+def test_sarif_step_never_overwrites_a_file_it_scans(tmp_path, name, content, setting):
+    root = tmp_path / "app"
+    target = root / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    (root / "AGENTS.md").write_text("Run make.\n", encoding="utf-8")
+    target.write_text(content, encoding="utf-8")
+    env = _action_env(tmp_path, root, LINTLANG_SARIF_FILE=str(target))
+    env["LINTLANG_PATH"] = ""
+    env[setting] = str(root)
+
+    completed = _run_action("sarif", tmp_path, env)
+
+    assert completed.returncode != 0
+    assert "sarif-file must" in completed.stderr
+    assert target.read_text(encoding="utf-8") == content
+
+
+def test_sarif_step_checks_the_report_path_before_the_scan_can_fail(tmp_path):
+    root = tmp_path / "app"
+    root.mkdir()
+    guide = root / "AGENTS.md"
+    guide.write_text("Run make.\n", encoding="utf-8")
+    env = _action_env(tmp_path, root, LINTLANG_SARIF_FILE=str(guide), LINTLANG_BASELINE=str(tmp_path / "missing.json"))
+    completed = _run_action("sarif", tmp_path, env)
+    assert completed.returncode != 0
+    assert guide.read_text(encoding="utf-8") == "Run make.\n"
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_sarif_step_refuses_a_link_as_its_report(tmp_path, exists):
+    source = tmp_path / "AGENTS.md"
+    source.write_text("Retry forever until it passes.\n", encoding="utf-8")
+    target, link = tmp_path / "clean.sarif", tmp_path / "report.sarif"
+    clean = _nearly_a_report(lambda document: None)
+    if exists:
+        target.write_text(clean, encoding="utf-8")
+    link.symlink_to(target)
+    completed = _run_action("sarif", tmp_path, _action_env(tmp_path, source, LINTLANG_SARIF_FILE=str(link)))
+    assert completed.returncode != 0
+    assert "sarif-file must not be a symbolic link" in completed.stderr
+    assert link.is_symlink()
+    assert (target.read_text(encoding="utf-8") if exists else target.exists()) == (clean if exists else False)
+
+
+def _nearly_a_report(change):
+    from lintlang.sarif import format_sarif
+
+    document = json.loads(format_sarif({}, repository_root=REPO_ROOT, allow_empty=True))
+    change(document)
+    return json.dumps(document)
+
+
+@pytest.mark.parametrize("content", [
+    "", "previous report", "[]", "{}", '{"version": "2.1.0", "runs": []}',
+    '{"system_prompt": "Be kind.", "runs": [{"tool": {"driver": {"name": "LintLang"}}}]}',
+    _nearly_a_report(lambda d: d.update(system_prompt="Be kind.")),
+    _nearly_a_report(lambda d: d["runs"][0].update(system_prompt="Be kind.")),
+    _nearly_a_report(lambda d: d["runs"][0]["tool"]["driver"].update(instructions="Be kind.")),
+    _nearly_a_report(lambda d: d["runs"][0]["invocations"][0].update(prompt="Be kind.")),
+    _nearly_a_report(lambda d: d["runs"][0]["results"].append({"prompt": "Be kind."})),
+    _nearly_a_report(lambda d: d["runs"][0]["results"].append("You are a kind assistant.")),
+    _nearly_a_report(lambda d: d["runs"].append(d["runs"][0])),
+    _nearly_a_report(lambda d: d["runs"][0]["tool"]["driver"].update(name="Other")),
+])
+def test_sarif_step_replaces_only_a_complete_lintlang_report(tmp_path, content):
+    source = tmp_path / "AGENTS.md"
+    source.write_text("Run make.\n", encoding="utf-8")
+    target = tmp_path / "agent.json"
+    target.write_text(content, encoding="utf-8")
+    completed = _run_action("sarif", tmp_path, _action_env(tmp_path, source, LINTLANG_SARIF_FILE=str(target)))
+    assert completed.returncode != 0
+    assert "sarif-file must name a new file or an earlier LintLang report" in completed.stderr
+    assert target.read_text(encoding="utf-8") == content
+
+
+def test_sarif_step_can_replace_its_own_report_in_a_scanned_directory(tmp_path):
+    (tmp_path / "app").mkdir()
+    # One report with findings, related locations and every notification.
+    (tmp_path / "app/AGENTS.md").write_text("Always run the tests.\n\nRetry forever until it passes.\n", encoding="utf-8")
+    (tmp_path / "app/CLAUDE.md").write_text("Never run the tests.\n", encoding="utf-8")
+    (tmp_path / "app/pnpm-lock.yaml").write_text("a: 1\n---\nb: 1\n", encoding="utf-8")
+    (tmp_path / "app/a.json").write_text("{", encoding="utf-8")
+    report = tmp_path / "app/report.json"
+    env = _action_env(
+        tmp_path, tmp_path / "app", LINTLANG_SARIF_FILE=str(report), LINTLANG_ORCHESTRATION="true", LINTLANG_FAIL_ON="",
+    )
+    for _ in range(2):
+        completed = _run_action("sarif", tmp_path, env)
+        assert "sarif-file" not in completed.stderr
+        run = json.loads(report.read_text(encoding="utf-8"))["runs"][0]
+        assert any("relatedLocations" in result for result in run["results"])
+        assert len(run["invocations"][0]["toolExecutionNotifications"]) == 2
+
+
 @pytest.mark.parametrize("output_format", ["terminal", "sarif"])
 @pytest.mark.parametrize("fail_on", ["fail", "review"])
 def test_action_baseline_passes_known_findings_and_fails_new_findings(tmp_path, output_format, fail_on):
@@ -593,8 +692,8 @@ def test_workspace_report_rejects_an_input_alias_but_can_refresh_a_report(tmp_pa
     assert rejected.returncode != 0 and "must differ" in rejected.stderr
     assert report.samefile(source)
     report.unlink()
-    report.write_text("previous report", encoding="utf-8")
     assert _run_action("sarif", tmp_path, env).returncode == 0
+    assert _run_action("sarif", tmp_path, env).returncode == 0  # It replaces its own report.
     assert json.loads(report.read_text(encoding="utf-8"))["runs"][0]["invocations"][0]["executionSuccessful"]
 
 
@@ -623,7 +722,6 @@ def test_action_missing_workspace_publishes_a_failed_scan_in_advisory_mode(tmp_p
     _write_pair(tmp_path / "agents")
     env = _action_env(tmp_path, "", LINTLANG_WORKSPACE_ROOTS="agents\nmissing", LINTLANG_FAIL_ON="")
     report = tmp_path / "report.sarif"
-    report.write_bytes(b"prior report")
     completed = _run_action("sarif", tmp_path, env)
     assert completed.returncode == 1
     [run] = json.loads(report.read_text(encoding="utf-8"))["runs"]
