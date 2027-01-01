@@ -33,7 +33,13 @@ def _run(step, cwd, **env):
 def _report(cwd, sarif):
     report, summary = cwd.parent / "report.sarif", cwd.parent / "summary.md"
     report.write_text(sarif if isinstance(sarif, str) else json.dumps(sarif), encoding="utf-8")
-    result = _run(REPORT, cwd, SCAN_REPORT=str(report), GITHUB_STEP_SUMMARY=str(summary))
+    outputs = cwd.parent / "outputs"
+    result = _run(REPORT, cwd, SCAN_REPORT=str(report), GITHUB_STEP_SUMMARY=str(summary), GITHUB_OUTPUT=str(outputs))
+    if result.returncode:
+        assert not outputs.exists()
+    else:
+        total = len(json.loads(report.read_text(encoding="utf-8"))["runs"][0]["results"])
+        assert outputs.read_text(encoding="utf-8") == f"findings={total}\n"
     return result, summary.read_text(encoding="utf-8") if summary.is_file() else ""
 
 
@@ -60,6 +66,10 @@ def test_workflow_is_read_only_and_advisory():
     path = WORKFLOW[True]["workflow_call"]["inputs"]["path"]
     assert path["required"] is True and path["type"] == "string"
     assert WORKFLOW["permissions"] == SMOKE["permissions"] == {"contents": "read"}
+    assert REPORT["id"] == "report"
+    assert WORKFLOW["jobs"]["skill-advisory"]["outputs"] == {"findings": "${{ steps.report.outputs.findings }}"}
+    output = WORKFLOW[True]["workflow_call"]["outputs"]["findings"]
+    assert output["value"] == "${{ jobs.skill-advisory.outputs.findings }}"
     assert CHECKOUT["with"] == {"persist-credentials": False}
     # No fail-on input, so verdicts cannot fail the job.
     assert SCAN["with"] == {"path": "${{ inputs.path }}", "sarif-file": REPORT["env"]["SCAN_REPORT"]}

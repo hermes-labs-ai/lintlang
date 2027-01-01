@@ -28,3 +28,18 @@ jobs:
     uses: ./.github/workflows/skill-advisory.yml
     with:
       path: examples/real-world/retry-bounds/fixtures/bounded/retry-example/SKILL.md
+  check-outputs:
+    needs: [broken, fixed, retry-unbounded, retry-bounded]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify findings before and after each fix
+        env:
+          BROKEN: ${{ needs.broken.outputs.findings }}
+          FIXED: ${{ needs.fixed.outputs.findings }}
+          UNBOUNDED: ${{ needs.retry-unbounded.outputs.findings }}
+          BOUNDED: ${{ needs.retry-bounded.outputs.findings }}
+        run: |
+          test "$BROKEN" = 1
+          test "$FIXED" = 0
+          test "$UNBOUNDED" = 1
+          test "$BOUNDED" = 0

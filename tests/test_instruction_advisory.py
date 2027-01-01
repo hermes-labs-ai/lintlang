@@ -15,7 +15,7 @@ from lintlang.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/instruction-advisory.yml"
-ACTION = "hermes-labs-ai/lintlang@10561e8f45db1058776a17f800025090bf342476"
+ACTION = "hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151"
 REPEATED = "Always verify the private ledger."
 
 
