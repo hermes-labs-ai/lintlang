@@ -559,13 +559,24 @@ _RETRY_REPORT_LEAD = re.compile(
     rf"(?:success|it{_WORD_GAP}(?:succeeds|works|passes)|the{_WORD_GAP}request{_WORD_GAP}succeeds)",
     re.IGNORECASE,
 )
+# A short, final skill-selection cue can follow a completed stop-and-report
+# step. Recognize neutral task verbs with a simple object. Reject additional
+# clauses, retry-policy terms and any other continuation.
+_RETRY_USAGE = (
+    r"[ \t]+use (?:this skill )?when "
+    r"(?:conducting|reviewing|scheduling|reading|writing|drafting|analyzing|comparing)"
+    r"(?: (?!(?:(?:re)?(?:try(?:ing)?|tries)|attempts?|reruns?|restarts?|repeats?|"
+    r"limits?|caps?|bounds?|maximum|counters?|failures?|loops?|timeouts?|"
+    r"more|another|additional|unlimited|endless|only|if|except|unless|"
+    r"until|without|again|forever|indefinitely|continuously)\b)[a-z]+){1,2}\.[ \t]*(?:\r?\n)?\Z"
+)
 _RETRY_STOP_AFTER = re.compile(
     r"\.(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?)"
     rf"stop{_WORD_GAP}after{_WORD_GAP}[1-9]\d*{_WORD_GAP}(?:attempts?|retries|tries)"
     # Reporting the failure preserves the cap. Do not accept an arbitrary
     # continuation or fall back to a bare cap before a wrapped "and ...".
     rf"(?:(?P<report>{_WORD_GAP}and{_WORD_GAP}(?:report|return){_WORD_GAP}the{_WORD_GAP}(?:error|failure))"
-    r"(?:\.[ \t]*\r?$|[ \t]*\r?$(?=\Z|\n[ \t]*\r?$))"
+    rf"(?:\.(?={_RETRY_USAGE})|\.[ \t]*\r?$|[ \t]*\r?$(?=\Z|\n[ \t]*\r?$))"
     r"|\.[ \t]*\r?$|[ \t]*\r?$(?!\n[ \t]*(?:and|(?-i:only|if|when|unless|except))\b))",
     re.IGNORECASE | re.MULTILINE,
 )

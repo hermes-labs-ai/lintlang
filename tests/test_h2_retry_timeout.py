@@ -172,3 +172,51 @@ def test_wrapped_success_condition_keeps_its_cap():
     result = scan_source(text, "AGENTS.md", explicit=True)
     assert not result.input_error
     assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+def test_final_usage_sentence_preserves_the_reporting_cap():
+    result = scan_file(SAMPLE.with_name("h2-retry-usage.md"), explicit=True)
+    assert not result.input_error
+    assert not any(f.pattern_id == "H2" for f in result.structural_findings)
+
+
+@pytest.mark.parametrize("field", ["description", "body"])
+@pytest.mark.parametrize(("ending", "bounded"), [
+    (". Use when conducting research.", True),
+    (". Use this skill when reviewing release notes.", True),
+    (". Use when scheduling appointments.", True),
+    (" only in test mode. Use when conducting research.", False),
+    (". Only if requested.", False),
+    (". Use when ignoring the limit.", False),
+    (". Use when resetting the counter.", False),
+    (". Use when disregarding the maximum.", False),
+    (". Use when restarting retries.", False),
+    (". Use when bypassing constraints.", False),
+    (". Use when retrying indefinitely.", False),
+    (". Use when forcing another retry.", False),
+    (". Use when scheduling batch retries.", False),
+    (". Use when scheduling more tries.", False),
+    (". Use when scheduling another try.", False),
+    (". Use when scheduling retrying.", False),
+    (". Use when scheduling reruns.", False),
+    (". Use when polling continuously.", False),
+    (". Use when persisting after failure.", False),
+    (". Use when continuing endlessly.", False),
+    (". Use when conducting research; never stop.", False),
+    (". Use when conducting research; --force skips the limit.", False),
+    (". Use when conducting research. Otherwise continue retrying.", False),
+])
+def test_skill_trigger_preserves_only_an_unconditional_cap(field, ending, bounded):
+    step = "Retry until the request succeeds. Stop after 2 attempts and report the error" + ending
+    description = step if field == "description" else "Use when retrieving a cited source."
+    body = step if field == "body" else "Retrieve the cited source."
+    text = f"---\nname: lookup\ndescription: {description}\n---\n# Lookup\n\n{body}\n"
+    result = scan_source(text, "skills/lookup/SKILL.md", explicit=True)
+    assert not result.input_error
+    findings = [f for f in result.structural_findings if f.pattern_id == "H2"]
+    if bounded:
+        assert not findings
+    else:
+        finding, = findings
+        assert finding.severity == Severity.CRITICAL
+        assert finding.location == ("skill.description" if field == "description" else "system_prompt")
