@@ -15,7 +15,9 @@ From your repository root, run the plugin's scan with
 uvx --isolated --with PyYAML==6.0.3 lintlang@0.10.0 scan --discover . --fail-on review
 ```
 
-This uses the scanner and YAML parser versions from the pinned CI image.
+This previews the published 0.10.0 catalog image. Building the
+[Dockerfile](Dockerfile) from this checkout instead installs LintLang
+1.0.1 with the same YAML parser. Both use the same scan arguments.
 `--isolated` keeps the check separate from any LintLang already installed through
 uv. The first run may download packages.
 

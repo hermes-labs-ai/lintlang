@@ -42,6 +42,7 @@ dependencies = [
 ]
 
 [project.urls]
+Demo = "https://lintlang.ai/playground/instruction-conflicts"
 Homepage = "https://lintlang.ai/"
 Documentation = "https://lintlang.ai/docs"
 Support = "https://github.com/hermes-labs-ai/lintlang/blob/main/SUPPORT.md"

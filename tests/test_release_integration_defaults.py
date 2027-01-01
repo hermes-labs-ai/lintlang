@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
 # The initializer, its guide and the hosted consumers use the first release
@@ -14,6 +16,9 @@ ACTION_SHA = "cdc8a88c1fb212a5384728ab0a2f5e4ca74107c9"
 INIT_PIN = "uses: hermes-labs-ai/lintlang@ae37a92399350e66dcc2110d6d97373264a1a151 # v1.0.0"
 FEATURE_PACKAGE_VERSION = "0.9.0"
 FEATURE = ROOT / "integrations/devcontainer"
+WOODPECKER_BUILD = "1.0.1"
+WOODPECKER_CATALOG = "0.10.0"
+WOODPECKER_DIGEST = "3123878470ed73c42d2aed41421a4986edce10c0fd82391e149ea680c9d47153"
 
 
 def test_release_integration_defaults_do_not_regress():
@@ -73,12 +78,39 @@ def test_codespaces_configuration_uses_the_published_feature_example():
         assert codespaces[key] == example[key]
 
 
+def test_woodpecker_build_uses_the_verified_wheel_and_manual_publication():
+    plugin = ROOT / "integrations/woodpecker"
+    requirements = (plugin / "requirements.txt").read_text(encoding="utf-8")
+    assert shlex.split(requirements.replace("\\\n", "")) == [
+        f"lintlang=={WOODPECKER_BUILD}",
+        "--hash=sha256:35a44cd0969e55acc4c6e696bdc69e27eadadfea9fe9aeb26098be0b96ea31f9",
+        "PyYAML==6.0.3",
+        "--hash=sha256:9149cad251584d5fb4981be1ecde53a1ca46c891a79788c0df828d2f166bda28",
+        "--hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc",
+    ]
+    workflow = yaml.safe_load((ROOT / ".github/workflows/woodpecker.yml").read_text(encoding="utf-8"))
+    publish = workflow["jobs"]["publish"]
+    smoke = workflow["jobs"]["smoke"]
+    assert workflow[True]["workflow_dispatch"]["inputs"]["publish"]["default"] is False
+    assert workflow["permissions"] == {"contents": "read"}
+    assert publish["needs"] == "smoke"
+    assert publish["if"] == (
+        "github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' "
+        "&& github.repository == 'hermes-labs-ai/lintlang'"
+    )
+    assert publish["steps"][-1]["env"]["VERSION"] == WOODPECKER_BUILD
+    assert publish["concurrency"]["group"] == f"woodpecker-image-{WOODPECKER_BUILD}"
+    assert {item["arch"] for item in smoke["strategy"]["matrix"]["include"]} == {"amd64", "arm64"}
+    assert f"'lintlang {WOODPECKER_BUILD}'" in smoke["steps"][1]["run"]
+
+
 def test_woodpecker_instructions_match_the_verified_catalog_image():
     import re
 
     image = re.compile(r"ghcr\.io/hermes-labs-ai/lintlang-woodpecker:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}\b")
     catalog = (ROOT / "integrations/woodpecker/docs.md").read_text(encoding="utf-8")
     published, = image.findall(catalog)
+    assert published == f"ghcr.io/hermes-labs-ai/lintlang-woodpecker:{WOODPECKER_CATALOG}@sha256:{WOODPECKER_DIGEST}"
     # The publishing workflow tests this exact example by substituting the
     # newly built image. The catalog can lag a newer core or image build.
     for path in (".github/workflows/woodpecker.yml", "llms.txt", "llms-full.txt"):
@@ -89,15 +121,13 @@ def test_woodpecker_instructions_match_the_verified_catalog_image():
 def test_woodpecker_readme_first_run_matches_the_image_and_scanner():
     plugin = ROOT / "integrations/woodpecker"
     readme = (plugin / "README.md").read_text(encoding="utf-8")
-    requirements = (plugin / "requirements.txt").read_text(encoding="utf-8")
-    lintlang_pin, pyyaml_pin = (line.split()[0] for line in requirements.splitlines() if "==" in line)
-    package, version = lintlang_pin.split("==")
-    runner = ["uvx", "--isolated", "--with", pyyaml_pin, f"{package}@{version}"]
+    # Until the new image is published, both preview commands reproduce the catalog.
+    runner = ["uvx", "--isolated", "--with", "PyYAML==6.0.3", f"lintlang@{WOODPECKER_CATALOG}"]
     entrypoint = (plugin / "Dockerfile").read_text(encoding="utf-8").split("ENTRYPOINT ", 1)[1]
     directory_scan = readme.split("```bash\n", 1)[1].split("```", 1)[0]
     command = shlex.split(directory_scan)
     assert command[:len(runner)] == runner
-    assert [package, *command[len(runner):]] == json.loads(entrypoint)
+    assert ["lintlang", *command[len(runner):]] == json.loads(entrypoint)
     # The setup guide owns the image pin, so this page cannot fall behind it.
     assert "https://lintlang.ai/integrations/woodpecker" in readme
     assert "ghcr.io/" not in readme
