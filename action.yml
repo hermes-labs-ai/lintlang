@@ -1,5 +1,5 @@
 name: LintLang Agent Config Linter
-description: Statically lint AI agent configs, tool definitions, and prompts with LintLang.
+description: Lint AI agent instructions in AGENTS.md, CLAUDE.md and SKILL.md, plus prompts and tool definitions.
 author: Hermes Labs
 
 branding:
