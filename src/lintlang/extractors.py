@@ -90,6 +90,7 @@ class ExtractedPrompt:
     variable_name: str = ""  # e.g., "SYSTEM_PROMPT", or "" if inline
     context: str = ""  # e.g., "argument to client.chat()", "module-level constant"
     signal_matches: list[str] = field(default_factory=list)
+    is_dynamic: bool = False
 
 
 @dataclass
@@ -396,6 +397,10 @@ def extract_from_python(source: str, source_file: str = "") -> ExtractionResult:
                     line_start=getattr(node, "lineno", 0),
                     line_end=getattr(node, "end_lineno", 0),
                     signal_matches=signals,
+                    is_dynamic=(
+                        isinstance(node, ast.JoinedStr)
+                        and any(isinstance(v, ast.FormattedValue) for v in node.values)
+                    ),
                 )
                 result.prompts.append(prompt)
 
