@@ -20,6 +20,8 @@ From the project root, run this with [uv](https://docs.astral.sh/uv/) and Python
 uvx --isolated lintlang scan --discover . --orchestration
 ```
 
+No uv? On macOS or Linux, [install LintLang with pip in a virtual environment](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#quickstart): `python3 -m venv .venv`, `./.venv/bin/python -m pip install lintlang==1.0.1`, `./.venv/bin/lintlang --version`, then use `./.venv/bin/lintlang` in place of `uvx --isolated lintlang`. The linked guide has Windows PowerShell steps. No files yet? [Try one instruction](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#try-one-instruction) in an empty folder.
+
 This checks each agent file it finds and also compares instructions across those files. For example, put `Always run tests` in `AGENTS.md` and `Never run tests` in `CLAUDE.md`. LintLang 1.0.1 prints:
 
 ```text
@@ -43,9 +45,6 @@ uvx --isolated lintlang scan --discover .
 ```
 
 For `REVIEW` or `FAIL`, start with the reported file and line. Check the suggested fix, edit the file and scan again. Use `--show-all` to see every finding.
-
-<a name="try-one-instruction"></a>
-No files found? [Try one instruction](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/guide.md#try-one-instruction) in an empty folder.
 
 ## What LintLang catches
 
