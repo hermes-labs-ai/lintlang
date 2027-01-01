@@ -385,19 +385,16 @@ def repositories(before: str, after: str) -> Iterator[str]:
             yield match.group(match.lastgroup).rstrip(".").removesuffix(".git")
 
 
-# The MM of SUMMARY is no month: without a year beside them, the letters stand alone.
-# A time can follow, as in YYYY-MM-DDT00 and YYYY-MM-DDZ.
-_DATE = re.compile(r"(?:MM|DD)*YYYY(?:MM|DD)*|(?<![A-Z])(?:MM|DD)+(?![A-SU-Y]|[TZ][A-Z])")
+# A full year is enough, whatever surrounds it, as in YYYY-MM-DDUTC. Shorter forms
+# also occur in names such as COMM_DDL and DIMM_DDR4, so they must stand alone.
+_DATE_PLACEHOLDER = re.compile(
+    r"YYYY|yyyy|(?<![A-Za-z0-9])(?:YY[-_.]?MM|(?:MM[-_.]?DD|DD[-_.]?MM)(?![A-Za-z0-9]))"
+)
 
 
-def dated_name(name: str) -> re.Pattern[str] | None:
-    """`vYYYY_MM_DD.py` as a pattern for the same name with a real date."""
-    if "YYYY" not in name:
-        return None
-    def digits(date: re.Match[str]) -> str:
-        return date.group().replace("YYYY", r"\d{4}").replace("MM", r"\d{2}").replace("DD", r"\d{2}")
-
-    return re.compile(_DATE.sub(digits, re.escape(name)))
+def holds_a_date(path: str) -> bool:
+    """`logs/YYYY-MM-DD.md` stands for files with a real date, not for one file."""
+    return _DATE_PLACEHOLDER.search(path) is not None
 
 
 # Only the shell's own redirection: what `-o` means depends on the program.

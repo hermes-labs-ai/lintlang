@@ -2404,23 +2404,6 @@ def _has_template(relatives: list[str], repo: Path | None, tracked: _TrackedTree
     )
 
 
-def _has_dated_sibling(paths: list[Path], repo: Path | None, tracked: _TrackedTree | None) -> bool:
-    """`vYYYY_MM_DD.py` stands for the files beside it that have a real date."""
-    dated = wording.dated_name(paths[0].name)
-    if dated is None:
-        return False
-    for folder in (path.parent for path in paths):
-        with suppress(OSError):
-            if any(dated.fullmatch(child.name) for child in folder.iterdir()):
-                return True
-        relative = _repo_relative(folder, repo)
-        if tracked is not None and relative is not None and any(
-            file.rpartition("/")[0] == relative and dated.fullmatch(file.rpartition("/")[2]) for file in tracked[0]
-        ):
-            return True
-    return False
-
-
 _CONTEXT = 600
 
 
@@ -2490,7 +2473,7 @@ def _detect_missing_imports(source: Path, base: Path, repo: Path | None, lines: 
                     continue
                 # The name of an import, such as output-format.md, says nothing about the line.
                 prose = re.sub(r"(?<!\S)@\S+", " ", text[index])
-                if _GENERIC_SEGMENT.search(token) or _HYPOTHETICAL_LINE.search(prose):
+                if _GENERIC_SEGMENT.search(token) or wording.holds_a_date(token) or _HYPOTHETICAL_LINE.search(prose):
                     continue
                 if repo is not None and tracked is not None and _in_submodule(relative, repo, tracked):
                     continue
@@ -2566,7 +2549,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
     - the words beside the path ask whether it exists;
     - Git ignores it, or a command shown in the document or a checked-in
       template creates it;
-    - it holds a date placeholder and a file with a real date is beside it;
+    - it holds a date placeholder, such as `YYYY-MM-DD`;
     - it is inside a submodule or an installed package;
     - the words beside the path name another repository for it.
 
@@ -2744,7 +2727,7 @@ def _detect_dangling_references(config: AgentConfig) -> list[Finding]:
                 span_start, span_end = shift + match.outer_start, shift + match.outer_end
                 left, right = _sentence_span(segment, span_start, span_end)
                 before, after = segment[left:span_start], segment[span_end:right]
-                if wording.asks_if_it_exists(before, after) or _has_dated_sibling(paths, repo, tracked):
+                if wording.asks_if_it_exists(before, after) or wording.holds_a_date(token):
                     continue
                 if own_names is None:
                     own_names = _repository_names(repo) if repo is not None else frozenset()
@@ -3377,7 +3360,9 @@ def detect_h5(config: AgentConfig) -> list[Finding]:
     # corpus, "N instructions with no priority ordering" fired broadly and
     # named no sentence to repair. A finding that cannot point at its evidence,
     # on a surface it was not designed for, is noise.
-    is_chat_prompt = _is_chat_prompt(config)
+    # The same holds for every file that an agent loads as instructions, also one
+    # that opens with "You are" and that the other checks read as a prompt.
+    is_chat_prompt = _is_chat_prompt(config) and not config.loaded_as_instructions
 
     # Flag problematic negatives (those NOT near safety keywords)
     scope = analyze_scope(prompt) if is_chat_prompt else None

@@ -149,6 +149,8 @@ class AgentConfig:
         # rule, so the scanner screens it like a skill description.
         self.rule_description: SkillMeta | None = None
         self.project_cursor_rule = False
+        # An agent loads this file as instructions, whatever its text looks like.
+        self.loaded_as_instructions = False
         self.copilot_agent = False
         self.claude_agent = False
         self.manual_skill_invocation = False

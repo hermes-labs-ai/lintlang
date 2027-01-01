@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from lintlang._reference_text import dated_name
 from lintlang.report import compute_verdict
 from lintlang.scanner import scan_directory, scan_file, scan_source
 
@@ -35,16 +34,53 @@ def conflicts(root: Path, *paths: str, home: Path | None = None) -> int:
     return sum(f["code"] == "O1" for row in json.loads(done.stdout) for f in row["structural_findings"])
 
 
-@pytest.mark.parametrize("name", [
-    "CLAUDE.md", "CLAUDE.local.md", ".claude/commands/fix.md", ".cursor/agents/dev.md", ".cursor/commands/fix.md",
+LOADED = [
+    "CLAUDE.local.md", ".claude/commands/fix.md", ".cursor/agents/dev.md", ".cursor/commands/fix.md",
     ".github/prompts/fix.prompt.md", ".gemini/agents/dev.md", ".windsurf/rules/a.md", ".windsurf/workflows/a.md",
-    ".devin/rules/a.md", ".devin/workflows/a.md", ".devin/global_rules.md", ".kiro/steering/a.md",
-    ".kiro/agents/dev.md", ".kiro/prompts/fix.md",
-])
-def test_a_discovered_instruction_file_is_not_read_as_a_chat_prompt(tmp_path, name):
-    result = scan_file(write(tmp_path / name, GUIDE))
-    assert "instructions" in result.inspected
-    assert not [f for f in result.structural_findings if f.pattern_id == "H5"]
+    ".windsurf/global_rules.md", ".devin/rules/a.md", ".devin/workflows/a.md", ".devin/global_rules.md",
+    ".kiro/steering/a.md", ".kiro/agents/dev.md", ".kiro/prompts/fix.md",
+]
+CHAT = "You are a customer support agent.\n\n"
+# One text or more for each check that reads instruction text.
+TEXTS = {
+    "H2": CHAT + "Retry until successful.\n",
+    "H2 loop": CHAT + "Loop until all tests pass.\n",
+    "H4": CHAT + "Use the conversation history from all previous sessions.\nSummarize the ticket and explain the next step.\n" * 12,
+    "H4 memory": CHAT + "Remember everything the user says.\n",
+    "H5 order": GUIDE,
+    "H5 negatives": CHAT + "".join(f"Do not use {word}.\n" for word in ("tables", "lists", "colors", "emoji", "bold")),
+    "H5 vague": CHAT + "Be concise. Create the folder if needed.\n",
+    "H6": CHAT + "Read the ticket and answer the customer.\n" * 20,
+    "H6 version": CHAT + "Answer in JSON with the keys name and reason.\n" * 20,
+    "H4.5": CHAT + "Read `docs/gone.md` first.\n",
+}
+
+
+@pytest.mark.parametrize("name", LOADED)
+def test_an_agent_file_that_opens_like_a_chat_prompt_loses_only_two_h5_checks(tmp_path, name):
+    write(tmp_path / "docs/a.md", "x\n")
+    dropped = set()
+    for text in TEXTS.values():
+        plain = scan_file(write(tmp_path / "notes.md", text))
+        loaded = scan_file(write(tmp_path / name, text))
+
+        def rows(result):
+            return [(f.code, f.severity, f.location, f.description, f.evidence, f.source_region) for f in result.structural_findings]
+
+        gone = [row for row in rows(plain) if row not in rows(loaded)]
+        assert [row for row in rows(plain) if row not in gone] == rows(loaded)
+        assert {row[0] for row in gone} <= {"H5"}
+        assert (loaded.inspected, loaded.notes, loaded.score) == (plain.inspected, plain.notes, plain.score)
+        dropped.update(row[3].split(" has ")[0] + row[3].rsplit(" ", 2)[-1] for row in gone)
+    assert len(dropped) == 2
+
+
+def test_the_texts_above_reach_every_check(tmp_path):
+    found = {
+        finding.pattern_id for text in TEXTS.values()
+        for finding in scan_file(write(tmp_path / "notes.md", text)).structural_findings
+    }
+    assert found == {"H2", "H4", "H5", "H6"}
 
 
 def test_an_import_in_a_code_block_does_not_join_two_folders(tmp_path):
@@ -142,14 +178,25 @@ def test_standard_input_does_not_claim_to_read_an_unsupported_file(tmp_path):
     assert scan_file(path).skipped
 
 
-@pytest.mark.parametrize(("name", "real"), [
-    ("SUMMARY_YYYY_MM_DD.md", "SUMMARY_2026_01_31.md"), ("ADDENDUM-YYYYMMDD.md", "ADDENDUM-20260131.md"),
-    ("LOGYYYYMMDD.md", "LOG20260131.md"), ("DDMMYYYY.md", "31012026.md"), ("a-YYYY-MM-DDZ.json", "a-2026-01-31Z.json"), ("YYYY-MM-DDT00.json", "2026-01-31T00.json"), ("vYYYY_MM_DD.py", "v2026_01_31.py"), ("DD-MM-YYYY.md", "31-01-2026.md"), ("notes-YYYY.md", "notes-2026.md"),
+@pytest.mark.parametrize("name", [
+    "YYYY-MM-DD.md", "YYYY-MM-DDUTC.md", "YYYY-MM-DDReport.md", "YYYY-MM-DDZ.json", "YYYY-MM-DDTHHMM.json", "YYYYMMDD.md",
+    "SUMMARY_YYYY_MM_DD.md", "LOGYYYYMMDD.md", "DD-MM-YYYY.md", "DDMMYYYY.md", "vYYYY_MM_DD.py", "notes-YYYY.md",
+    "yyyy-mm-dd.md", "YY-MM-DD.md", "YYMMDD.md", "YY-MM-DDUTC.md", "MM-DD.md", "log_MMDD.md", "DD.MM.md", "YYYY/notes.md", "YYYY/MM/DD.md", "YYYY-Q1.md", "reportYYYYfinal.md",
 ])
-def test_only_the_date_in_a_file_name_is_a_placeholder(name, real):
-    pattern = dated_name(name)
-    assert pattern is not None
-    assert pattern.fullmatch(real)
+def test_a_date_placeholder_stands_for_no_single_file(tmp_path, name):
+    write(tmp_path / "docs/a.md", "x\n")
+    path = write(tmp_path / "CLAUDE.md", f"Read `docs/{name}`.\n\n- docs/{name}\n\nSee [it](docs/{name}).\n\n@docs/{name}\n")
+    assert scan_file(path).structural_findings == []
+
+
+@pytest.mark.parametrize("name", [
+    "SUMMARY.md", "ADDENDUM.md", "comm-ddl.md", "mm-dd.md", "2026-01-31.md", "HAMMER.md", "COMM_DDL.md", "DIMM_DDR4.md",
+    "ADD_MMIO.md", "COMMAND.md", "ADDMM.md", "MMDDX.md",
+])
+def test_a_name_without_a_placeholder_is_still_checked(tmp_path, name):
+    write(tmp_path / "docs/a.md", "x\n")
+    path = write(tmp_path / "AGENTS.md", f"Read `docs/{name}`.\n")
+    assert [f.code for f in scan_file(path).structural_findings] == ["H4.5"]
 
 
 def git(repo: Path, *args: str) -> None:

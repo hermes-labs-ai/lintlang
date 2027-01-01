@@ -438,6 +438,8 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
   a list item, and broken `../` links.
 - **`sarif-file` in the GitHub Action names an existing file.** The Action now stops unless
   that file is an earlier LintLang report and not a symbolic link. Give it a new path or delete the file first.
+- **Standard input is named as a TOML agent file.** LintLang does not read those, such as
+  `.codex/config.toml`. The scan passed before and now exits 1, as it does when you name the file.
 - **A baseline reopens H4.5.** Under `--fail-on review` only, a recorded finding can come back in an unchanged file,
   because the quoted line and the severity are part of its identity. Review it, then
   write the baseline again.
@@ -451,13 +453,14 @@ failures, name the file in the command or review the report:
   lockfile, to YAML in which each of several documents has `apiVersion` and `kind`, and to a
   file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
   it to keep requiring it. Any other broken file still fails, and so does YAML with a kagent agent, a
-  prompt or tools, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
+  prompt or tools in a document before the error, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`. A lockfile that begins with
+  `lockfileVersion`, `version` or `metadata` is not searched for them.
 - **A Claude Code subagent has a description over 1,024 characters.** That limit is
   for skills. It no longer applies to files in `.claude/agents/`.
 - **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
   finding is gone when the words beside the path ask whether it exists (“if exists”, “when
-  present”) or name another repository, when a `.gitignore` file in the repository ignores it, and when `vYYYY_MM_DD.py` has a
-  neighbour with a real date. It is LOW when the path is in an installed package, or when a
+  present”) or name another repository, when a `.gitignore` file in the repository ignores it, and when the path holds
+  a date placeholder such as `YYYY-MM-DD`. It is LOW when the path is in an installed package, or when a
   command or a template creates it.
 
 We compared this version with 1.0.0 on the current files of 16 public repositories. We used

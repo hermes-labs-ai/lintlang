@@ -439,7 +439,8 @@ scan that cannot be parsed is `SKIPPED` only in these cases:
 A file that a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` imports with `@path` is never
 skipped this way. These are the ones in a scanned folder or above it in the checkout. Nor is a YAML or
 JSON file in these cases whose text has an `apiVersion` of `kagent.dev` or a subdomain and a `kind` that ends in `Agent` or
-`AgentTemplate`, or a YAML file with a document that holds a prompt or tools that LintLang reads. The skip fails no gate and blocks no
+`AgentTemplate`, or a YAML file with a document before the error that holds a prompt or tools that LintLang reads. In a YAML lockfile whose first
+key is `lockfileVersion`, `version` or `metadata`, LintLang does not look for a prompt or tools. The skip fails no gate and blocks no
 baseline. Its reason names the case and
 the parse error. Terminal output lists these apart from other skips, SARIF has an
 `LL_SKIPPED_UNPARSEABLE` notification for each, and the other formats list them on
@@ -855,8 +856,7 @@ A missing path is not reported when one of these facts explains it:
 - the words beside it name another repository, with a GitHub or GitLab link or as
   "the `owner/name` repository";
 - a `.gitignore` file in the repository ignores it in the folders it can mean, or it is inside a submodule;
-- it holds a date placeholder such as `vYYYY_MM_DD.py`, and a file with a real date is
-  beside it.
+- it holds a date placeholder such as `YYYY-MM-DD`.
 
 It is LOW, with the reason, when the words beside it name the repository in backticks
 without its owner; when it is in an installed package; when a shell command in the document

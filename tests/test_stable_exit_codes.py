@@ -255,7 +255,6 @@ MISSING = [
     "In `acme/docs`, tests run nightly, so keep `docs/gone.md` open.",
     "Read `docs/gone.md` when available memory is low.",
     "Read `docs/gone.md` if deadlines exist.",
-    "Follow `docs/YYYY-MM-DD.md`.",
     "Open `docs/path/to/gone.md`.",
     "Read `docs/gone.md` in the billing repo.",
     "Read these when present:\n\n- `docs/gone.md`",
@@ -280,6 +279,8 @@ NOT_MISSING = [
     "Read `docs/gone.md` where that file exists.",
     "Read `docs/gone.md` if present in the repository.",
     "When `docs/gone.md` is present, read it.",
+    # A date placeholder stands for many files.
+    "Follow `docs/YYYY-MM-DD.md`.",
     # It is shown, not said.
     "Example:\n\n    see [guide](docs/gone.md)\n    and `docs/gone.md`\n\nDone.",
     "Example:\n\n\tRead `docs/gone.md`.\n",
@@ -298,14 +299,6 @@ def test_a_missing_path_is_reported(workspace, capsys, text):
 def test_an_explained_path_is_not_reported(workspace, capsys, text):
     write(workspace, "docs/a.md")
     write(workspace, "AGENTS.md", text + "\n")
-    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == []
-
-
-def test_a_date_in_a_name_needs_a_file_with_a_real_date(workspace, capsys):
-    write(workspace, "docs/vYYYY.md")
-    write(workspace, "AGENTS.md", "Add one like `docs/v2.md`.\n\nFollow `docs/vYYYY_MM_DD.md`.\n")
-    assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == [("H4.5", "medium", 3)]
-    write(workspace, "docs/v2026_01_31.md")
     assert codes(scan(capsys, "AGENTS.md")[1]["AGENTS.md"]) == []
 
 

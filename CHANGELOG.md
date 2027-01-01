@@ -18,9 +18,9 @@ Before you upgrade a blocking check, read
   lockfile name, YAML in which each of several documents has `apiVersion` and `kind`, and
   a file in a `fixtures` or `testdata` folder inside a test folder. Such a file no
   longer fails `--fail-on` or blocks `--write-baseline`. It stays an error when a
-  `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when one of the YAML documents is a kagent
-  agent or holds a prompt or tools, also in a fixture or under a lockfile name unless the text begins
-  as a lockfile does. The terminal, Markdown and JSON reports give the
+  `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when its text shows a kagent
+  agent or a YAML document before the error holds a prompt or tools, also in a fixture or under a lockfile name. A lockfile that begins with
+  `lockfileVersion`, `version` or `metadata` is not searched for them. The terminal, Markdown and JSON reports give the
   reason for a skip, and SARIF names each skipped file. The review and GitLab reports do not name it. With
   them, a warning on stderr gives the number and up to three names. Every other file that cannot be parsed stays an
   error, and so does a file with a value that LintLang rejects.
@@ -95,13 +95,14 @@ Before you upgrade a blocking check, read
 
 - H4.5 checks a link's target and no longer its text. It stays silent when the
   words beside the path ask whether it exists or name another repository by
-  a link or as “the `owner/name` repository”, when a `.gitignore` file in the repository ignores it, when a date placeholder has a neighbour
-  with a real date, and when it is in a submodule.
+  a link or as “the `owner/name` repository”, when a `.gitignore` file in the repository ignores it, when it holds a date placeholder
+  such as `YYYY-MM-DD`, and when it is in a submodule.
 - O1 no longer reports two commands that differ only in spaces inside quotes, also after an
   option such as `-m`.
-- H5 no longer reads `CLAUDE.local.md`, commands, prompts, workflows and the other files an agent loads
-  as chat prompts when they open with "You are".
-- Standard input named as a TOML agent file is skipped with a reason, as the file is. It used to pass.
+- H5 no longer asks for a priority order or for fewer negatives in `CLAUDE.local.md`, commands, prompts,
+  workflows and the other files an agent loads when they open with "You are". Other checks are unchanged.
+- Standard input named as a TOML agent file is skipped with a reason, as the file is. A scan of
+  only that input used to pass and now exits 1, unless you pass `--allow-uninspected`.
 - A long line of repeated words no longer slows the scan down.
 
 ## [1.0.1] - 2026-12-31

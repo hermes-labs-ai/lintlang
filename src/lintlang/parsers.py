@@ -515,7 +515,7 @@ _CHAT_ROLE_OPENING = re.compile(
 def _is_documented_instruction_path(source_file: str) -> bool:
     """Return whether a Markdown path names a documented instruction surface."""
     path = Path(source_file)
-    if path.name in _INSTRUCTION_BASENAMES or is_instruction_text(path) or is_older_global_rules(path):
+    if path.name in _INSTRUCTION_BASENAMES:
         return True
     parts = path.parts
     if parts[-2:] == (".github", "copilot-instructions.md"):
@@ -825,6 +825,7 @@ def parse_text(text: str, source_file: str = "", *, selection_path: Path | None 
     if kind == "instructions" and suffix in _MARKDOWN_SUFFIXES:
         indent = body[:leading].rsplit("\n", 1)[-1]
         config.initial_code_indent = len(indent.expandtabs(4)) >= 4
+    config.loaded_as_instructions = is_instruction_text(path) or is_older_global_rules(path)
     config.rule_description = rule
     config.rule_always_applies = rule_always_applies
     config.manual_skill_invocation = manual_skill_invocation
