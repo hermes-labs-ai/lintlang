@@ -34,18 +34,38 @@ def recipe():
 
 @pytest.mark.parametrize(("verdicts", "expected", "exit_code"), [
     ([], "No matching files", 0),
+    (["PASS"], "PASS 1", 0),
+    (["REVIEW"], "REVIEW 1", 0),
+    (["FAIL"], "FAIL 1", 0),
     (["PASS", "SKIPPED"], "PASS 1, SKIPPED 1", 0),
     (["FAIL", "REVIEW", "FAIL"], "FAIL 2, REVIEW 1", 0),
     (["PASS", "ERROR"], "ERROR 1, PASS 1", 1),
 ])
-def test_only_counts_are_shown(recipe, verdicts, expected, exit_code):
+def test_summary_keeps_evidence_local(recipe, verdicts, expected, exit_code):
     records = [{"verdict": v, "file": "private", "evidence": "local-only"} for v in verdicts]
     result = subprocess.run(
         [sys.executable, "-I", "-c", recipe], input=json.dumps(records), text=True,
         capture_output=True, timeout=10, check=False,
     )
     assert result.returncode == exit_code
-    assert result.stdout.strip() == f"LintLang — {expected}"
+    first, _, guidance = result.stdout.partition("\n")
+    assert first == f"LintLang — {expected}"
+    assert "private" not in result.stdout
+    assert "local-only" not in result.stdout
+    if not verdicts:
+        assert "Nothing was inspected" in guidance
+        assert "#review-several-instruction-files-on-pull-requests" in guidance
+        assert "pipx" not in guidance
+    elif set(verdicts) == {"PASS"}:
+        assert not guidance
+    else:
+        assert guidance.splitlines()[-1].startswith("    pipx ")
+        command = guidance.splitlines()[-1].strip()
+        assert command in (ROOT / "docs/github.md").read_text(encoding="utf-8")
+        assert shlex.split(command) == [
+            "pipx", "run", "--spec", "lintlang==1.0.1", "lintlang", "scan", "--discover", ".",
+            "--allow-empty", "--min-severity", "medium", "--show-all",
+        ]
     assert not result.stderr
 
 
