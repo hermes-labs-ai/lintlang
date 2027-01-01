@@ -99,7 +99,7 @@ Key success condition:
 
 ## GitLab CI/CD Catalog
 
-- [LintLang CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci). Include `gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0` for the GitLab Code Quality report. The component defaults to LintLang scanner 0.9.0. See the [GitLab setup guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md).
+- [LintLang CI/CD Catalog component](https://gitlab.com/explore/catalog/rbosch1/lintlang-ci). Include `gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.1` for the GitLab Code Quality report. The default scanner is 0.10.0. On component 1.0.0, set `lintlang-version: "0.10.0"` explicitly. See the [GitLab setup guide](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/gitlab.md).
 
 ## Woodpecker CI plugin catalog
 

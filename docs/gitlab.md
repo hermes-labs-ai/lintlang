@@ -12,17 +12,18 @@ and name the file or directory to check:
 
 ```yaml
 include:
-  - component: gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0
+  - component: gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.1
     inputs:
       path: AGENTS.md
       fail-on: fail
       lintlang-version: "0.10.0"
 ```
 
-Keep the explicit scanner pin. Catalog component `1.0.0` defaults to LintLang
-`0.9.0`, which can exit successfully in advisory mode when a directory contains
-both valid instructions and malformed Python. With `0.10.0`, a job using
-`fail-on: none` still fails on that incomplete scan and preserves both reports.
+Component `1.0.1` defaults to LintLang `0.10.0`. Keep the explicit scanner
+pin if you are still using component `1.0.0`. Its default scanner `0.9.0`
+can exit successfully in advisory mode when a directory contains both valid
+instructions and malformed Python. With `0.10.0`, a job using `fail-on: none`
+still fails on that incomplete scan and preserves both reports.
 Open `lintlang-full.json` in the job artifacts to find the input error.
 
 The default stage is `test`. Include that stage in your pipeline or set the

@@ -393,8 +393,16 @@ def test_catalog_quickstart_pins_scanner_with_mixed_input_error_fix():
     example = guide.split("```yaml\n", 1)[1].split("```", 1)[0]
     include, = yaml.safe_load(example)["include"]
 
-    assert include["component"] == "gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.0"
+    component = "gitlab.com/rbosch1/lintlang-ci/code-quality@1.0.1"
+    assert include["component"] == component
     assert include["inputs"]["lintlang-version"] == "0.10.0"
+
+    for name in ("llms.txt", "llms-full.txt"):
+        reference = (ROOT / name).read_text(encoding="utf-8")
+        paragraph = next((p for p in reference.split("\n\n") if f"`{component}`" in p), "")
+        text = " ".join(paragraph.split())
+        assert "default scanner is 0.10.0." in text, name
+        assert 'component 1.0.0, set `lintlang-version: "0.10.0"`' in text, name
 
 
 def test_guide_documents_every_input_and_a_fixed_revision():
