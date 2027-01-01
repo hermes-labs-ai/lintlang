@@ -17,6 +17,51 @@ later. Install the release:
 python -m pip install lintlang==1.0.1
 ```
 
+## Compare two checkouts
+
+Did a pull request introduce another conflict? The [comparison script](../examples/review_change.py)
+scans both trees, so a change to one file can conflict with an untouched rule
+in another. It keeps the reference findings in a temporary directory and removes
+that directory after the comparison.
+
+Run this from a trusted LintLang checkout with Python 3.10+ and uv.
+Use two non-overlapping local project roots, with the reviewed revision first.
+For a pull request, use its merge base and the proposed revision.
+
+```bash
+uv run --no-project --isolated --with lintlang==1.0.1 python examples/review_change.py ../before ../after
+```
+
+For example, imagine these files in both trees.
+
+| File | First line | Second line |
+| --- | --- | --- |
+| AGENTS.md | Always run tests. | Always publish reports. |
+| CLAUDE.md | Never run tests. | |
+
+With identical copies, the report shows one suppressed finding and exits 0.
+Add `Never publish reports.` as the second line of **after/CLAUDE.md**.
+The existing disagreement about tests stays suppressed. The new one appears
+in the Markdown report and the command exits 1.
+
+```text
+Baseline applied. Findings suppressed: 1.
+
+| Rule | Severity | Findings |
+| --- | --- | ---: |
+| O1 · Opposite directives | medium | 1 |
+```
+
+Share the counts from stdout. Keep stderr local since diagnostics can include
+paths. To locate the conflict, run `lintlang scan --discover . --orchestration`
+in the proposed tree with the same version.
+
+Exit 0 means no remaining MEDIUM or higher findings in the inspected inputs.
+Exit 1 can also mean a scan error. Check diagnostics on any nonzero exit.
+A moved finding can resurface, and a deleted instruction may disappear from
+discovery. Review the file list separately and check which rules load together.
+Use this for local triage. A permanent gate needs a reviewed baseline.
+
 ## Create and review the starting set
 
 Run from your project's Git root. Replace `AGENTS.md` with the actual file or
