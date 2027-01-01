@@ -17,10 +17,8 @@ def compare(before: Path, after: Path) -> int:
         # Keep the comparison report on stdout and local diagnostics on stderr.
         reference = subprocess.run(
             [*scan, "--write-baseline", baseline], cwd=before, stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE, text=True, errors="replace",
         )
         if reference.returncode:
-            print(reference.stderr, file=sys.stderr, end="")
             print("Could not scan the reference tree. No comparison made.", file=sys.stderr)
             return 2
         result = subprocess.run(
@@ -40,7 +38,12 @@ def main() -> int:
     if (before.samefile(after) or any(before.samefile(p) for p in after.parents)
             or any(after.samefile(p) for p in before.parents)):
         parser.error("Choose non-overlapping directories for the reference and proposed change.")
-    return compare(args.before, args.after)
+    # Baseline paths are relative to the nearest Git root. Sibling exports
+    # inside one checkout would give identical files different prefixes.
+    for root in (before, after):
+        if not (root / ".git").exists() and any((p / ".git").exists() for p in root.parents):
+            parser.error("Use Git roots or export the trees outside any Git worktree.")
+    return compare(before, after)
 
 
 if __name__ == "__main__":

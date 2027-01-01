@@ -27,6 +27,8 @@ that directory after the comparison.
 Run this from a trusted LintLang checkout with Python 3.10+ and uv.
 Use two non-overlapping local project roots, with the reviewed revision first.
 For a pull request, use its merge base and the proposed revision.
+Use the root of each Git worktree. Keep exported copies outside any Git
+worktree so the same file has the same baseline path in both scans.
 
 ```bash
 uv run --no-project --isolated --with lintlang==1.0.1 python examples/review_change.py ../before ../after
@@ -53,7 +55,7 @@ Baseline applied. Findings suppressed: 1.
 ```
 
 Share the counts from stdout. Keep stderr local since diagnostics can include
-paths. To locate the conflict, run `lintlang scan --discover . --orchestration`
+paths. Check both scans for skipped inputs. To locate the conflict, run `lintlang scan --discover . --orchestration`
 in the proposed tree with the same version.
 
 Exit 0 means no remaining MEDIUM or higher findings in the inspected inputs.
