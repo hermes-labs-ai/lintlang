@@ -39,6 +39,8 @@ _UNIT_DIRS = frozenset({
 _FOLDER_FILES = frozenset({
     "AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", ".cursorrules", ".windsurfrules",
 })
+# Codex reads the override when a folder has both.
+_CODEX_FILES = ("AGENTS.md", "AGENTS.override.md")
 _MAX_PATTERNS = 256
 _MAX_BRACES = 16
 _MAX_SEGMENTS = 64
@@ -118,6 +120,9 @@ def instruction_scope(path: Path, text: str) -> InstructionScope:
         # Devin reads .windsurf/global_rules.md only when .devin has none.
         # https://docs.devin.ai/desktop/devin-local/customizations
         return InstructionScope(project, alternative="global_rules.md")
+    if layout == (".codex",) and path.name in _CODEX_FILES:
+        # Codex reads the override in its home instead of the file beside it.
+        return InstructionScope(project, alternative=".codex/AGENTS.md")
     # .github also holds ordinary files that an AGENTS.md inside it can govern.
     if layout[0] == ".github" and path.name != "copilot-instructions.md":
         return _ordinary_scope(path, checkout)
@@ -127,8 +132,7 @@ def instruction_scope(path: Path, text: str) -> InstructionScope:
 def _ordinary_scope(path: Path, checkout: int) -> InstructionScope:
     """A file outside the host directories. Only some names tie it to its folder."""
     if path.name in _FOLDER_FILES:
-        codex = path.name in ("AGENTS.md", "AGENTS.override.md")
-        return InstructionScope(path.parent.parts, alternative="AGENTS.md" if codex else "")
+        return InstructionScope(path.parent.parts, alternative="AGENTS.md" if path.name in _CODEX_FILES else "")
     # An import can load any other file for the whole project. The files of a
     # skill load with that skill.
     parents = path.parents[: len(path.parents) - max(checkout, 1) + 1]
@@ -165,7 +169,15 @@ def _is_started_by_hand(text: str) -> bool:
 
 def _is_preloaded(skill: InstructionScope, agent: InstructionScope) -> bool:
     folder, _, name = skill.unit.rpartition("/")
-    return skill.preloadable and folder.endswith("/.claude/skills") and name in agent.preloads
+    return (
+        skill.preloadable and folder.endswith("/.claude/skills") and name in agent.preloads
+        and (_contains(skill.folder, agent.folder) or _contains(agent.folder, skill.folder))
+    )
+
+
+def _contains(outer: tuple[str, ...], inner: tuple[str, ...]) -> bool:
+    """Whether a session in ``inner`` also sees what ``outer`` holds. It always sees the home folder."""
+    return inner[: len(outer)] == outer or outer == _home()
 
 
 def _declared_patterns(text: str, field: str) -> tuple[tuple[str, ...], ...] | None:
@@ -250,7 +262,7 @@ def _starts_with(scope: InstructionScope, agent: InstructionScope) -> bool:
         return True
     if scope.agent != agent.agent or scope.memory != _MEMORY_FOLDERS.get(agent.memory):
         return False
-    return scope.folder == (_home() if agent.memory == "user" else agent.folder)
+    return scope.folder == _home() if agent.memory == "user" else _contains(agent.folder, scope.folder)
 
 
 def _home() -> tuple[str, ...]:
@@ -262,8 +274,7 @@ def _load_together(
 ) -> bool:
     """Whether one task can load two separate units."""
     return (
-        (bool(first.agent) and first.agent == second.agent)
-        or _is_preloaded(first, second) or _is_preloaded(second, first)
+        _starts_with(first, second) or _starts_with(second, first)
         or any(_starts_with(first, agent) and _starts_with(second, agent) for agent in agents)
     )
 

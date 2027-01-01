@@ -20,6 +20,7 @@ from pathlib import Path
 
 import yaml
 
+from ._agent_paths import is_instruction_text, is_older_global_rules
 from .ingestion import DESCRIPTION_KEYS, discover_tools
 from .patterns import AgentConfig, SkillMeta, ToolDef, is_localization_reference
 from .source_map import SourceMap
@@ -514,7 +515,7 @@ _CHAT_ROLE_OPENING = re.compile(
 def _is_documented_instruction_path(source_file: str) -> bool:
     """Return whether a Markdown path names a documented instruction surface."""
     path = Path(source_file)
-    if path.name in _INSTRUCTION_BASENAMES:
+    if path.name in _INSTRUCTION_BASENAMES or is_instruction_text(path) or is_older_global_rules(path):
         return True
     parts = path.parts
     if parts[-2:] == (".github", "copilot-instructions.md"):

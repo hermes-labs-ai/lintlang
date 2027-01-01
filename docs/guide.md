@@ -17,7 +17,7 @@ uvx --isolated lintlang scan --orchestration AGENTS.md CLAUDE.md
 ```
 
 `O1` (MEDIUM) flags direct opposites with the same action and names both lines.
-“Always run the tests” and “Never run `tests`” also match: articles, bold and code marks do not matter, nor do capitals and plurals of everyday words. Commands and names must match exactly.
+“Always run the tests” and “Never run `tests`” also match. An article after an everyday word does not matter, nor do bold and code marks within one line, or capitals and plurals of everyday words. Commands and names must match exactly.
 Rules in the `AGENTS.md` or `CLAUDE.md` files of sibling folders, or limited to different paths, are not compared. A clean result can miss conflicts
 phrased differently. To compare discovered files,
 use `uvx --isolated lintlang scan --discover . --orchestration`.
@@ -456,7 +456,7 @@ failures, name the file in the command or review the report:
   for skills. It no longer applies to files in `.claude/agents/`.
 - **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
   finding is gone when the words beside the path ask whether it exists (“if exists”, “when
-  present”) or name another repository, when Git ignores it, and when `vYYYY_MM_DD.py` has a
+  present”) or name another repository, when a `.gitignore` file in the repository ignores it, and when `vYYYY_MM_DD.py` has a
   neighbour with a real date. It is LOW when the path is in an installed package, or when a
   command or a template creates it.
 
@@ -470,7 +470,7 @@ These failed on 1.0.0 and pass now:
 |---|---|---|
 | PostHog/posthog | discovery, `fail` | four subagents have descriptions over 1,024 characters |
 | apache/airflow | discovery, `review`, with and without `--orchestration` | one path is `vYYYY_MM_DD.py` beside files with real dates, and one is used only “when” it “is present” |
-| vercel/next.js | discovery, `review`, with and without `--orchestration` | paths marked “if exists”, paths Git ignores, and a path inside an installed package, now LOW |
+| vercel/next.js | discovery, `review`, with and without `--orchestration` | paths marked “if exists”, paths that `.gitignore` covers, and a path inside an installed package, now LOW |
 | cloudflare/workers-sdk | directory, `fail` and `review`, with and without `--orchestration`, and the baseline | `pnpm-lock.yaml` holds two YAML documents |
 | home-assistant/core | the baseline | a `pnpm-lock.yaml` with two YAML documents, and files in `tests/fixtures` that cannot be parsed |
 

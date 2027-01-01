@@ -72,8 +72,9 @@ lintlang init --github --path AGENTS.md
 
 `lintlang scan --discover . --orchestration` enables O1. It looks for direct
 opposites across files and can miss paraphrases. "Always run the tests" conflicts
-with "Never run tests". The comparison ignores articles, bold and italic marks and
-code marks. It ignores capital letters and simple plurals only when every word of
+with "Never run tests". The comparison ignores an article after an everyday word, and
+bold, italic and code marks that open and close on one line. "Always build the docs" is not
+compared with "Never build docs", because build is not in the list below. It ignores capital letters and simple plurals only when every word of
 both actions is in a built-in list of everyday words, such as run, delete, test,
 file and branch. "Always run npm test" is therefore not compared with "Never run npm
 tests", nor `PATH` with `path`, and an everyday word missing from the list hides a
@@ -93,7 +94,8 @@ There are two exceptions, because these files load together: a Claude Code subag
 own memory, and a subagent whose `skills` field names the folder of a skill. That skill is
 also compared with the other skills in the field, and with the memory in the folder that the
 subagent's `memory` setting loads: `.claude/agent-memory/` for `project`, `.claude/agent-memory-local/`
-for `local`, and `~/.claude/agent-memory/` for `user`.
+for `local`, and `~/.claude/agent-memory/` for `user`. A `user` memory is not compared
+when the project is outside the home folder.
 In path patterns `[ab]`, `[a-f]` and `[!a]` are read as character classes. A pattern
 with an escape, an unclosed bracket or a named class such as `[[:alpha:]]` is
 unclear, so that folder or file name counts as every name. Rules in sibling folders are therefore
@@ -650,8 +652,8 @@ string literals of at least 50 characters with a supported prompt signal.
 F-string literal portions are retained with `{...}` placeholders for expressions;
 runtime interpolation and data flow are not evaluated. Prompt candidates are
 deduplicated by their full extracted text. Shared prefixes do not hide
-distinct endings. Python syntax errors produce ERROR for a named file and
-SKIPPED for one met by a directory scan.
+distinct endings. A Python syntax error produces ERROR, except that a directory
+scan reports SKIPPED for a fixture in a test folder.
 
 Only H2, H4, H5, and H6 run on extracted prompts. Literal Python tool
 definitions provide a separate declared surface on which H1 and H3 run; H7
@@ -852,7 +854,7 @@ A missing path is not reported when one of these facts explains it:
 - the words beside it ask whether it exists, as in "if exists" or "when present";
 - the words beside it name another repository, with a GitHub or GitLab link or as
   "the `owner/name` repository";
-- Git ignores it in the folders it can mean, or it is inside a submodule;
+- a `.gitignore` file in the repository ignores it in the folders it can mean, or it is inside a submodule;
 - it holds a date placeholder such as `vYYYY_MM_DD.py`, and a file with a real date is
   beside it.
 

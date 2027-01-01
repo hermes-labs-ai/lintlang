@@ -7,6 +7,7 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from . import _reference_text as wording
 from .parsers import read_file_text
 
 _IMPORT = re.compile(r"(?<!\S)@((?:\\ |\S)+)")
@@ -16,11 +17,14 @@ _HOPS = 4
 _SIZE_LIMIT = 1_000_000
 
 
-def imported_files(paths: Iterable[Path], names: tuple[str, ...] = _CLAUDE_FILES) -> dict[Path, set[Path]]:
+def imported_files(
+    paths: Iterable[Path], names: tuple[str, ...] = _CLAUDE_FILES, *, in_code: bool = False,
+) -> dict[Path, set[Path]]:
     """Map each imported file to the folders whose instruction file loads it.
 
     Reads the files called ``names`` beside ``paths`` and above them in the checkout.
-    An ``@path`` in a code block counts too, so a doubtful case is never excused.
+    An agent does not load an ``@path`` in code or in a comment. ``in_code`` counts it too,
+    for a caller that must not excuse a doubtful case.
     """
     folders: set[Path] = set()
     for start in {Path(os.path.abspath(path)).parent for path in paths}:
@@ -31,17 +35,19 @@ def imported_files(paths: Iterable[Path], names: tuple[str, ...] = _CLAUDE_FILES
     for folder in folders:
         level = {folder / name for name in names}
         for _ in range(_HOPS):
-            level = {target for source in level for target in _targets(source)}
+            level = {target for source in level for target in _targets(source, in_code)}
             for target in level:
                 found.setdefault(target, set()).add(folder.parent if folder.name == ".claude" else folder)
     return found
 
 
-def _targets(source: Path) -> Iterator[Path]:
+def _targets(source: Path, in_code: bool) -> Iterator[Path]:
     try:
         text = read_file_text(source) if source.is_file() and source.stat().st_size <= _SIZE_LIMIT else ""
     except (OSError, ValueError):
         return
+    if not in_code and "@" in text:
+        text = _without_code(text)
     for match in _IMPORT.finditer(text):
         name = match.group(1).rstrip(".,;:!?)]}*_\"'").replace("\\ ", " ").split("#", 1)[0]
         try:
@@ -50,3 +56,16 @@ def _targets(source: Path) -> Iterator[Path]:
                 yield target
         except (OSError, RuntimeError, ValueError):
             continue
+
+
+def _without_code(text: str) -> str:
+    """Leave out comments and code blocks, and put a mark that no path has over code spans."""
+    lines = text.split("\n")
+    fenced = wording.code_map(lines)
+    lines = wording.without_comments(lines, fenced, wording.code_spans(lines, fenced))
+    kept = []
+    for line, code, spans in zip(lines, fenced, wording.code_spans(lines, fenced), strict=True):
+        for span in spans:
+            line = line[: span.start] + "`" * (span.end - span.start) + line[span.end :]
+        kept.append("" if code else line)
+    return "\n".join(kept)

@@ -385,11 +385,19 @@ def repositories(before: str, after: str) -> Iterator[str]:
             yield match.group(match.lastgroup).rstrip(".").removesuffix(".git")
 
 
+# The MM of SUMMARY is no month: without a year beside them, the letters stand alone.
+# A time can follow, as in YYYY-MM-DDT00 and YYYY-MM-DDZ.
+_DATE = re.compile(r"(?:MM|DD)*YYYY(?:MM|DD)*|(?<![A-Z])(?:MM|DD)+(?![A-SU-Y]|[TZ][A-Z])")
+
+
 def dated_name(name: str) -> re.Pattern[str] | None:
     """`vYYYY_MM_DD.py` as a pattern for the same name with a real date."""
     if "YYYY" not in name:
         return None
-    return re.compile(re.escape(name).replace("YYYY", r"\d{4}").replace("MM", r"\d{2}").replace("DD", r"\d{2}"))
+    def digits(date: re.Match[str]) -> str:
+        return date.group().replace("YYYY", r"\d{4}").replace("MM", r"\d{2}").replace("DD", r"\d{2}")
+
+    return re.compile(_DATE.sub(digits, re.escape(name)))
 
 
 # Only the shell's own redirection: what `-o` means depends on the program.

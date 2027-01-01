@@ -10,7 +10,7 @@
 
 [LintLang](https://lintlang.ai/) is a static linter for AI agents. It checks `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, prompts and tool definitions locally, without a model or API key.
 
-The path check reports files that `AGENTS.md`, `CLAUDE.md` or `SKILL.md` names and that are not there. It reads backticked paths, Markdown link targets, plain paths at the start of a list item, and `@path` imports in `CLAUDE.md`. It does not check directories, code blocks, lines about creating, moving or removing a file, or paths Git ignores, and it understands English wording only, so a clean result does not prove that every path exists.
+The path check reports files that `AGENTS.md`, `CLAUDE.md` or `SKILL.md` names and that are not there. It reads backticked paths and Markdown link targets. Versions after 1.0.1 also read plain paths at the start of a list item and `@path` imports in `CLAUDE.md`, and leave out paths that a `.gitignore` file in the repository ignores. It does not check directories, code blocks, or lines about creating, moving or removing a file, and it understands English wording only, so a clean result does not prove that every path exists.
 
 **Upgrading to 1.0?** Read the [1.x compatibility commitments](https://github.com/hermes-labs-ai/lintlang/blob/main/docs/compatibility.md#stability-in-1x) and compare reports on the same inputs before switching a blocking check.
 
@@ -32,7 +32,7 @@ This checks each agent file it finds and also compares instructions across those
   Use --show-all for all findings, evidence and confidence details.
 ```
 
-`--orchestration` compares direct opposites, such as “always” and “never”, when the rest of the wording matches. It misses reworded conflicts. LintLang 1.0.1 also misses matching rules that contain inline code, such as a command in backticks, or that start in bold. It can report a false conflict when no agent reads both files, or when two commands differ only in spaces inside quotes.
+`--orchestration` compares direct opposites, such as “always” and “never”, when the rest of the wording matches. It misses reworded conflicts. LintLang 1.0.1 also misses matching rules that contain inline code, such as a command in backticks, or that start in bold. It can report a false conflict when no agent reads both files. LintLang 1.0.1 also reports one when two commands differ only in spaces inside quotes.
 
 Findings are advisory by default. Add `--fail-on review` to make this example exit 1.
 

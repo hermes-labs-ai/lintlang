@@ -755,6 +755,8 @@ def scan_source(
     """
     path = Path(path)
     try:
+        if is_unsupported(os.path.abspath(path)):
+            return _enforce_explicit(_skipped_result(path, "LintLang does not read TOML agent files"), explicit)
         if path.suffix.lower() == ".py":
             return _enforce_explicit(scan_python_source(text, path, patterns=patterns), explicit)
         config = parse_source(text, path)
@@ -865,7 +867,7 @@ def scan_directory(
             ):
                 candidates.append(filepath)
 
-    imported = cache(lambda: imported_files(candidates, ROOT_FILES))
+    imported = cache(lambda: imported_files(candidates, ROOT_FILES, in_code=True))
     for filepath in sorted(candidates, key=str):
         if _is_non_prompt_file(filepath) and not _is_loaded_by_an_agent(filepath):
             if left_out is not None:

@@ -19,6 +19,8 @@ SKIPPED_KINDS = "a lockfile, a test fixture or a set of Kubernetes-style manifes
 _LOCKFILES = frozenset({
     "conda-lock.yml", "npm-shrinkwrap.json", "package-lock.json", "packages.lock.json", "pnpm-lock.yaml",
 })
+# The first key of pnpm-lock.yaml and conda-lock.yml.
+_LOCKFILE_TEXT = re.compile(r"(?:[ \t]*(?:#[^\n]*)?\n|---[ \t]*\n)*(?:lockfileVersion|version|metadata)[ \t]*:")
 _TEST_FOLDERS = frozenset({"__tests__", "spec", "test", "tests"})
 _FIXTURE_FOLDERS = frozenset({"fixtures", "testdata"})
 _MAX_REPEATS = 100
@@ -44,8 +46,9 @@ def evidence(path: Path, root: Path, imported: Callable[[], Container[Path]]) ->
         text = ""
     if _KAGENT_GROUP.search(text) and _AGENT_KIND.search(text):
         return ""
-    # A real lockfile can be large and never has this key.
-    skip_content = not is_yaml or (path.name in _LOCKFILES and "apiVersion" not in text)
+    # A real lockfile can be large and holds nothing for an agent.
+    lockfile = path.name in _LOCKFILES and _LOCKFILE_TEXT.match(text) is not None and "apiVersion" not in text
+    skip_content = not is_yaml or lockfile
     documents, complete = ([], False) if skip_content else _documents(text)
     if any(map(_is_read_by_agents, documents)):
         return ""
@@ -89,7 +92,9 @@ def _is_read_by_agents(document: object) -> bool:
         config = _normalize(document, "") if isinstance(document, dict) else _normalize({}, "", document=document)
     except (TypeError, ValueError, RecursionError):
         return True  # It has tools or prompts of a wrong shape, or cannot be searched.
-    return bool(config.system_prompt or config.tools)
+    return bool(config.system_prompt or config.tools) or any(
+        isinstance(message, dict) and "role" in message for message in config.messages
+    )
 
 
 def _without_repeats(document: object) -> object:

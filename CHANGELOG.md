@@ -19,7 +19,8 @@ Before you upgrade a blocking check, read
   a file in a `fixtures` or `testdata` folder inside a test folder. Such a file no
   longer fails `--fail-on` or blocks `--write-baseline`. It stays an error when a
   `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when one of the YAML documents is a kagent
-  agent or holds a prompt or tools, also in a fixture or under a lockfile name. The terminal, Markdown and JSON reports give the
+  agent or holds a prompt or tools, also in a fixture or under a lockfile name unless the text begins
+  as a lockfile does. The terminal, Markdown and JSON reports give the
   reason for a skip, and SARIF names each skipped file. The review and GitLab reports do not name it. With
   them, a warning on stderr gives the number and up to three names. Every other file that cannot be parsed stays an
   error, and so does a file with a value that LintLang rejects.
@@ -69,7 +70,7 @@ Before you upgrade a blocking check, read
   revokes access. Risky steps in other words, such as "force push if needed", are no longer reported.
   Prompts and descriptions are checked as before.
 - `--orchestration` (O1) finds "Always run the tests" against "Never run tests".
-  It ignores articles, bold and code marks. It ignores capital letters and simple
+  It ignores an article after an everyday word, and bold and code marks within one line. It ignores capital letters and simple
   plurals only when both actions use everyday words, so `npm test` is not `npm tests`
   and `PATH` is not `path`. New
   O1 findings can appear on upgrade and are MEDIUM, so `--fail-on review` blocks on
@@ -79,7 +80,9 @@ Before you upgrade a blocking check, read
   name with a backslash counts as every name), and two separately loaded
   skills, subagents or commands. A Claude Code subagent is compared with the skills
   in `.claude/skills` that it preloads, except a skill that only a person can start,
-  and those skills with the memory that its `memory` setting loads. Of Devin's two
+  and both with the memory that its `memory` setting loads. A memory in the home folder is not
+  compared when the project is outside that folder. An `@path` joins two files only where Claude Code
+  loads it, not in code or a comment. Of Devin's two
   `global_rules.md` files only the one Devin loads counts, so the two are not compared.
 - H4.5 reports a missing path at LOW instead of MEDIUM when it is in an installed
   package, when the words beside it name another repository without its owner, and
@@ -92,8 +95,13 @@ Before you upgrade a blocking check, read
 
 - H4.5 checks a link's target and no longer its text. It stays silent when the
   words beside the path ask whether it exists or name another repository by
-  a link or as “the `owner/name` repository”, when Git ignores it, when a date placeholder has a neighbour
+  a link or as “the `owner/name` repository”, when a `.gitignore` file in the repository ignores it, when a date placeholder has a neighbour
   with a real date, and when it is in a submodule.
+- O1 no longer reports two commands that differ only in spaces inside quotes, also after an
+  option such as `-m`.
+- H5 no longer reads `CLAUDE.local.md`, commands, prompts, workflows and the other files an agent loads
+  as chat prompts when they open with "You are".
+- Standard input named as a TOML agent file is skipped with a reason, as the file is. It used to pass.
 - A long line of repeated words no longer slows the scan down.
 
 ## [1.0.1] - 2026-12-31

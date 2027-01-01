@@ -771,7 +771,7 @@ def _extract_directives(
         if match is None:
             continue
 
-        action = " ".join(match.group("action").split()).rstrip(".!?")
+        action = _one_space(match.group("action")).rstrip(".!?")
         target = alternatives if alternate else directives
         if action and target is not None and not _INCOMPLETE.fullmatch(stripped):
             words = _comparable(_action_tokens(action, spans)) if spans is not None else ()
@@ -820,6 +820,16 @@ def _strip_markup(lines: list[str]) -> tuple[list[str], list[str]]:
             line = _EMPHASIS.sub(plain, _CODE_SPAN.sub(keep_span, line))
         cleaned.append(line)
     return cleaned, spans
+
+
+# Spaces inside quotes are part of a command. A single quote inside a word is an
+# apostrophe, as in "don't", unless the word is an option, as in -am'a b'.
+_GAP = re.compile(r"""("[^"]*"|(?<!\w)'[^']*'|(?<!\S)-[^\s'"]*'[^']*')|\s+""")
+
+
+def _one_space(text: str) -> str:
+    """Write each gap as one space, except inside quotes."""
+    return _GAP.sub(lambda match: match.group() if match.group(1) else " ", text).strip()
 
 
 _Token = tuple[str, bool]
@@ -871,10 +881,10 @@ _EVERYDAY = {**{word: word for word in _OTHER_WORDS | _NOUNS}, **{_plural(noun):
 def _action_tokens(action: str, spans: list[str]) -> list[_Token]:
     """Split an action into words and mark those that came from a code span."""
     tokens: list[_Token] = []
-    for word in action.split():
+    for word in action.split(" "):
         if spans and _CODE_TOKEN.search(word):
             text = _CODE_TOKEN.sub(lambda match: spans[int(match.group(1))], word)
-            tokens.extend((part, True) for part in text.split())
+            tokens.extend((part, True) for part in _one_space(text).split(" "))
         else:
             tokens.append((word, False))
     return tokens

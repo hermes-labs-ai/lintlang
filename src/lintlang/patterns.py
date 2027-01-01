@@ -2281,10 +2281,13 @@ _CLAUDE_DOCUMENT_NAMES = frozenset({"CLAUDE.md", "CLAUDE.local.md"})
 _IMPORT_HOPS = 4
 _IMPORT_SIZE_LIMIT = 1_000_000
 def _in_submodule(relative: str, repo: Path, tracked: _TrackedTree) -> bool:
-    """A parent of the path is itself one tracked entry, and not a link."""
+    """A parent of the path is a submodule, not a tracked file or link."""
     parts = relative.split("/")
-    parents = ("/".join(parts[:cut]) for cut in range(1, len(parts)))
-    return any(parent in tracked[0] and not (repo / parent).is_symlink() for parent in parents)
+    parent = next((name for cut in range(1, len(parts)) if (name := "/".join(parts[:cut])) in tracked[0]), None)
+    if parent is None:
+        return False
+    status, entry = _git_answer(repo, "ls-files", "-s", "--", f":(literal){parent}")
+    return status == 0 and entry.startswith("160000 ")
 
 
 def _shared_tail(first: str, second: str) -> int:
