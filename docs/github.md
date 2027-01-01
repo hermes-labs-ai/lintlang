@@ -29,8 +29,8 @@ Save the [15-line caller](../examples/github-skill-advisory.yml) as
 `skills/release-notes-drafter/SKILL.md` with the path in your repository.
 The pull request adding the workflow runs it too.
 
-The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/55ac1917f75e1153031a2bec16ac05c671190607/.github/workflows/skill-advisory.yml)
-uses LintLang 0.10.0. Open **Summary** to see which rules fired most often.
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/21e18d311a52109623655229d8295f509ff93370/.github/workflows/skill-advisory.yml)
+uses LintLang 1.0.0. Open **Summary** to see which rules fired most often.
 Each guide links to an explanation and examples, such as
 [H1.1 · Missing description](https://lintlang.ai/rules/h1.1).
 The totals include findings without line numbers. Rules without a published
@@ -39,6 +39,13 @@ guide count toward **Other rules**.
 Open **Annotations** for up to five line notices. A finding leaves the job
 green. A missing input or failed scan fails the job. No Code Scanning upload
 is needed.
+
+In a downstream job with `needs: inspect-instructions`, read
+`needs.inspect-instructions.outputs.findings`. This string counts all findings
+in inspected content, including those beyond the five notices. Check that
+the job succeeded and the output equals `'0'` before reporting zero findings.
+A missing output gives an empty string. Older callers pinned to the 0.10.0
+workflow need the new `uses` line to get the count.
 
 [Try the original skill](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/broken/release-notes-drafter/SKILL.md)
 and [the revision](https://lintlang.ai/playground#github=hermes-labs-ai/lintlang/blob/714d5adefc2d83f8ae8bfba66faa7d9ac20d1463/examples/real-world/skill-empty-description/fixtures/fixed/release-notes-drafter/SKILL.md).
@@ -52,11 +59,12 @@ adding or renaming anything.
 
 ### Why does GitHub reject a skill that passed the scan?
 
-A leading dash can turn both fields into a single list item. LintLang
-0.10.0 passes [this example](../samples/fixtures/frontmatter-boundary/queue-review/SKILL.md.in)
-when saved as `skills/queue-review/SKILL.md`. GitHub CLI 2.97.0 rejects it
-in `gh skill publish --dry-run .`. Remove the dash and align the two keys
-at the left edge of the header.
+A leading dash can turn both fields into a single list item. When saved as
+`skills/queue-review/SKILL.md`, [this example](../samples/fixtures/frontmatter-boundary/queue-review/SKILL.md.in)
+passes LintLang 0.10.0. GitHub CLI 2.97.0 rejects it in
+`gh skill publish --dry-run .`. The 1.0 caller fails the scan because the
+header must be a YAML mapping. Remove the dash and align both keys at the
+left edge of the header.
 
 ```markdown
 ---
@@ -88,6 +96,27 @@ on line 12. The revision gives the agent a retry limit and a way to report
 failure. To make the first result fail CI, [run the blocking command](../examples/real-world/retry-bounds/#check-your-own-skill)
 with your own file path.
 
+### What changed for retry instructions in 1.0?
+
+Try [two public skills](../examples/real-world/retry-bounds/#two-real-examples-from-the-0100-comparison)
+in Bash with curl and uv. This reads each file as text and checks H2 only.
+
+```bash
+set -eo pipefail
+rev=7d5ba5e0aed05a81c592f0604e8c3d1aa78d5e31
+for skill in snowflake-semanticview quality-playbook; do
+  path="skills/$skill/SKILL.md"
+  curl -fsSL "https://raw.githubusercontent.com/github/awesome-copilot/$rev/$path" |
+    uvx --isolated --from lintlang==1.0.0 lintlang scan --stdin-filename "$path" --patterns H2 -- -
+done
+```
+
+Expect H2 on line 30 of the Snowflake skill. It tells the agent to rerun
+validation until it succeeds. The quality playbook warns about a loop on
+line 833 and stays clear. Change the version to `0.10.0` to see both pass.
+These selected examples illustrate one change. Check nearby instructions
+for a retry limit before acting on a notice.
+
 ## Review several instruction files on pull requests
 
 Save the [example workflow](../examples/github-instruction-advisory.yml) as
@@ -100,8 +129,8 @@ repository-relative path per line. Use tracked Markdown or text files
 (`.md`, `.markdown`, `.mdc`, `.txt`, `.prompt` or `.windsurfrules`).
 Directories, globs and symlinks are unsupported.
 
-The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/.github/workflows/instruction-advisory.yml)
-uses an [unreleased Action](https://github.com/hermes-labs-ai/lintlang/blob/10561e8f45db1058776a17f800025090bf342476/action.yml).
+The [pinned workflow](https://github.com/hermes-labs-ai/lintlang/blob/21e18d311a52109623655229d8295f509ff93370/.github/workflows/instruction-advisory.yml)
+uses the [LintLang 1.0.0 Action](https://github.com/hermes-labs-ai/lintlang/blob/ae37a92399350e66dcc2110d6d97373264a1a151/action.yml).
 It checks for opposite instructions (O1), repeated directives (O2) and
 competing priority claims (O3). To catch a rule disappearing from every
 file (O4), add this under `with`, alongside `paths`. Use one standalone
@@ -119,15 +148,15 @@ The job returns `findings` (including single-file findings) and `missing`
 
 ### What does a conflict look like?
 
-Try the two files from the [test workflow](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/.github/workflows/test-instruction-advisory.yml).
-Save [first.md](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
-as `AGENTS.md` and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/17e1305937f6150f401274f45138f95af804c946/samples/fixtures/wrapped-directives/second.md?plain=1#L5)
+Try the two files from the [test workflow](https://github.com/hermes-labs-ai/lintlang/blob/21e18d311a52109623655229d8295f509ff93370/.github/workflows/test-instruction-advisory.yml).
+Save [first.md](https://github.com/hermes-labs-ai/lintlang/blob/21e18d311a52109623655229d8295f509ff93370/samples/fixtures/wrapped-directives/first.md?plain=1#L5)
+as `AGENTS.md` and [second.md](https://github.com/hermes-labs-ai/lintlang/blob/21e18d311a52109623655229d8295f509ff93370/samples/fixtures/wrapped-directives/second.md?plain=1#L5)
 as `CLAUDE.md` in a test repository. One file says to ask before sending
 email. The other says never to ask. With the original example workflow,
 expect one O1 finding, two notices on line 5 (one per file) and zero
 missing rules.
 
-The [hosted test run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49508203843)
+An [earlier hosted test run](https://github.com/hermes-labs-ai/lintlang/actions/runs/49508203843)
 uses additional inputs. Its [review job](https://github.com/hermes-labs-ai/lintlang/actions/runs/49508203843/job/152415804553)
 checks eight files. Its required rule appears only in a fenced example,
 so it counts as missing. The job reports four findings, one
