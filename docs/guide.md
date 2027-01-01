@@ -424,7 +424,7 @@ They can fail under `--fail-on fail` and `--fail-on review` alike unless noted.
   `.claude/agents/`. Use `--discover` or `--git-index` for those.
 - **A directory scan reads more files.** It no longer leaves out agent files in
   folders named `build` or `dist`, or agent files with names such as
-  `security-review.md`.
+  `security-review.md`. It also reads `.cursorrules` and `.windsurfrules`.
 - **Discovery or `--git-index` meets broken settings.** A `.claude/settings.json` or another listed
   settings or hook file that is not valid JSON is an input error. A directory
   scan already reported it.
@@ -455,9 +455,10 @@ failures, review the report:
   lockfile, to YAML in which each of several documents has `apiVersion` and `kind`, and to a
   file in a `fixtures` or `testdata` folder inside a test folder. The file is skipped. Name
   it to keep requiring it. Any other broken file still fails, and so does a file with a kagent agent, YAML with a
-  prompt, tools or messages in a document before the error, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
-  LintLang does not look for a prompt, tools or messages in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
-  `lockfileVersion`, `version` or `metadata`, if the text `apiVersion` is nowhere in the file.
+  prompt, tools or messages with a role in a document before the error, or a file that a `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports with `@path`.
+  LintLang does not look for a prompt, tools or messages with a role in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
+  `lockfileVersion`, `version` or `metadata` in column one, if the text `apiVersion` is nowhere in the file. Only blank lines,
+  comment lines and lines with just `---` may come before that key.
 - **A scan found no file to read before.** `--discover` and `--git-index` select more files, and a
   directory scan reads `.cursorrules` and `.windsurfrules`. A folder with only such files used to exit 1.
 - **A Claude Code subagent has a description over 1,024 characters.** That limit is
@@ -469,13 +470,18 @@ failures, review the report:
   “Use module N to review request N”. H2, H4 and the other checks still run on these files.
 - **You name `.cursorrules`.** LintLang now reads it as an instruction file, like `AGENTS.md`, and no longer as a chat prompt.
   Gone are “loop until …” (H2, CRITICAL, so also under `--fail-on fail`), a long prompt without a context
-  boundary (H4, MEDIUM) and the two H5 findings above.
+  boundary (H4, MEDIUM) and the two H5 findings above. “Loop over the queue indefinitely” stays H2 (CRITICAL) in this file.
 - **The description of a skill, rule, command or agent is long and speaks of earlier conversations.** Under
   `--fail-on review` only. H4 (MEDIUM) no longer calls it a long system prompt without context
   boundary markers. A description that demands unlimited retention is still reported.
 - **`--orchestration` compares fewer files.** Under `--fail-on review` only. O1 (MEDIUM) is gone for
   files that do not load together: `AGENTS.md` or `CLAUDE.md` files of sibling folders, rules with separate
   paths, two skills, two subagents, two commands, and the two `global_rules.md` files of Devin and Windsurf.
+  It is also gone, even in one folder, for two commands without code marks that differ only in the spaces inside
+  quotes, such as printf "a&nbsp;&nbsp;b" and printf "a&nbsp;b".
+- **`--require-directive` finds its line in more files.** Under `--fail-on review` only. The required line (O4, MEDIUM) can now
+  stand in a file that the scan did not read before: `.cursorrules` or `.windsurfrules` in a directory scan, or a file that
+  discovery newly selects, such as `.cursorrules` or `CLAUDE.local.md`.
 - **Something shows that a missing path is no mistake.** Under `--fail-on review` only. The
   finding is gone when the words beside the path ask whether it exists (“if exists”, “when
   present”) or name another repository, when a `.gitignore` file in the repository ignores it, when it is in a submodule, and when it holds

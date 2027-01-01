@@ -800,6 +800,8 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
 
     # Check for dangerous unbounded patterns
     scope = step_scope = None
+    # Published versions judge "loop over ... forever" in .cursorrules as in a chat prompt. Keep that.
+    is_cursorrules = Path(config.source_file).name == ".cursorrules"
     for pattern, message in DANGEROUS_PATTERNS:
         source = text
         if pattern == _UNLIMITED_LOOP and config.kind != "instructions":
@@ -834,7 +836,12 @@ def detect_h2(config: AgentConfig) -> list[Finding]:
                 continue
             if pattern == _RETRY_UNTIL_PATTERN and _is_controller_status(text, match, match_scope):
                 continue
-            if pattern != _UNLIMITED_LOOP and config.kind == "instructions" and _is_ordinary_loop_in_document(text, match):
+            if (
+                pattern != _UNLIMITED_LOOP
+                and config.kind == "instructions"
+                and not (is_cursorrules and pattern == _LOOP_OVER_THROUGH_PATTERN)
+                and _is_ordinary_loop_in_document(text, match)
+            ):
                 continue
             if pattern == _LOOP_OVER_THROUGH_PATTERN and not _is_unbounded_loop_traversal(text, match):
                 continue

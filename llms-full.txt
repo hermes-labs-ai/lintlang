@@ -270,7 +270,7 @@ and CLAUDE.md, use `--discover .` with your own rules. For example, add
 second rule. Use only text suitable for command history and scan reports.
 
 O4 searches inspected instruction or prompt text in `.md`, `.markdown`,
-`.mdc`, `.prompt`, `.txt` and `.windsurfrules` files. It excludes skipped
+`.mdc`, `.prompt`, `.txt`, `.cursorrules` and `.windsurfrules` files. It excludes skipped
 files, YAML and JSON configs, and Python source. Name a loose text file
 explicitly if a directory scan skips it.
 
@@ -443,7 +443,8 @@ skipped this way. These are the ones in a scanned folder or above it in the chec
 JSON file in these cases whose text has an `apiVersion` of `kagent.dev` or a subdomain and a `kind` that ends in `Agent` or
 `AgentTemplate`, or a YAML file with a document before the error that holds a prompt, tools or messages with a `role` that LintLang reads.
 LintLang does not look for these in a `pnpm-lock.yaml` or `conda-lock.yml` that meets two conditions. Its first key is
-`lockfileVersion`, `version` or `metadata` without quotes; only blank lines, comments and `---` may come before it. And
+`lockfileVersion`, `version` or `metadata`, without quotes and in column one. Only blank lines, comment lines and lines with
+just `---` may come before it; `--- # note` does not count as one. And
 the text `apiVersion` is nowhere in the file, not even in a comment. The skip fails no gate and blocks no
 baseline. Its reason names the case and
 the parse error. Terminal output lists these apart from other skips, SARIF has an
@@ -901,6 +902,10 @@ other Markdown files that do not look like a chat prompt. Such another file look
 "Act as" or "Your role is", also below one heading, or has a heading that begins with "Prompt" or "System prompt",
 and its front matter holds no metadata that LintLang checks. There H2 still reports "Loop until all tests pass." as
 CRITICAL, for example in `CLAUDE.local.md`, `.cursor/commands/fix.md` and `.github/prompts/fix.prompt.md`.
+In `.cursorrules` and in chat prompts, H2 reports "loop over" or "loop through" something "indefinitely", "forever",
+"endlessly", "perpetually", "continuously", "non-stop", "without end" or "without limit", as in "Loop over the queue
+indefinitely." It can also report a sentence that only describes or warns about such a loop. Other instruction documents
+do not get this finding.
 For chat prompts only
 (`.txt`, `.prompt`, a config's system prompt, an extracted Python literal, and a Markdown file that looks like a chat
 prompt) H5 also

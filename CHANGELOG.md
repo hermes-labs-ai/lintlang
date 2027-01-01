@@ -21,7 +21,8 @@ Before you upgrade a blocking check, read
   `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` imports it with `@path`, and when its text shows a kagent
   agent or a YAML document before the error holds a prompt, tools or messages with a role, also in a fixture or under a lockfile name.
   LintLang does not look for a prompt, tools or messages in a `pnpm-lock.yaml` or `conda-lock.yml` whose first key is an unquoted
-  `lockfileVersion`, `version` or `metadata`, if the text `apiVersion` is nowhere in the file. The terminal, Markdown and JSON reports give the
+  `lockfileVersion`, `version` or `metadata` in column one, if the text `apiVersion` is nowhere in the file. Only blank lines,
+  comment lines and lines with just `---` may come before that key. The terminal, Markdown and JSON reports give the
   reason for a skip, and SARIF names each skipped file. The review and GitLab reports do not name it. With
   them, a warning on stderr gives the number and up to three names. Every other file that cannot be parsed stays an
   error, and so does a file with a value that LintLang rejects.
@@ -37,8 +38,11 @@ Before you upgrade a blocking check, read
   as no match for `--allow-empty`.
 - `.cursorrules` is read as an instruction file, like `AGENTS.md`, and no longer as a chat prompt. H2 no longer
   reports "loop until ..." there, H4 no long prompt without a context boundary, and H5 no missing priority order
-  and no number of negatives. A check that names the file can pass now.
-- A directory scan reads `.windsurfrules` and `.cursorrules`. A caller of
+  and no number of negatives. A check that names the file can pass now. As in 1.0.1, H2 still reports
+  "loop over" or "loop through" something "forever", "indefinitely" or with a similar word there, also where the
+  text only describes or warns about such a loop. Other instruction files do not report it, as before.
+- A directory scan reads `.windsurfrules` and `.cursorrules`. A line there can now satisfy
+  `--require-directive`. A caller of
   `scan_directory` that passes its own `extensions` still gets only those.
 - A folder named `build` or `dist`, or a file named like a security policy or a
   license, is no longer left out where an agent loads it, for example
